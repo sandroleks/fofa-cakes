@@ -127,7 +127,9 @@ window.C = (function () {
   }
 
   /* Where the money goes. Heaviest first, tail merged so the bar stays readable. */
-  var SHARE_COLOURS = ['#F0A6B6', '#8A4B2A', '#29578C', '#4A1F3D', '#D98BA0', '#B97A52', '#6B8CB8'];
+  /* Every entry has to be tellable from every other at 8px — the fifth used
+     to be another pink and read as the first. */
+  var SHARE_COLOURS = ['#F0A6B6', '#8A4B2A', '#29578C', '#4A1F3D', '#7FA98C', '#D9A05B', '#A67BA0'];
   var TAIL_COLOUR = 'rgba(42,33,30,.22)';
   var MAX_SEGMENTS = 6;
 

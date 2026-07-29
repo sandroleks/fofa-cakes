@@ -34,6 +34,18 @@
   --r-sm:10px;
   --tap:44px;
   --gut:clamp(16px,4vw,28px);
+
+  /* One container scale. Every view picks one of these, and the topbar
+     picks the same one as the view below it. */
+  --col:760px;
+  --col-narrow:560px;
+  --col-wide:1080px;
+  --col-now:var(--col);
+
+  /* Measured by UI.syncChrome() — sticky offsets derive from these
+     instead of guessing at header heights. */
+  --topbar-h:0px;
+  --chrome-h:0px;
 }
 
 *,*::before,*::after{box-sizing:border-box}
@@ -77,10 +89,17 @@ input,select,textarea{font:inherit;color:inherit}
 .skip-link:focus{left:12px}
 
 /* ── layout ────────────────────────────────────────────── */
-.wrap{max-width:760px;margin:0 auto;padding:0 var(--gut) 132px}
-.wrap--narrow{max-width:560px}
+.wrap{max-width:var(--col-now);margin:0 auto;padding:0 var(--gut) 40px}
+.wrap--narrow{max-width:var(--col-narrow)}
 .stack>*+*{margin-top:12px}
 .viewhead+.stack{margin-top:8px}
+/* A sectitle's own bottom margin is deliberately small (2px) — the block
+   below is expected to carry its own top margin, the way .card does
+   (margin-top:14px), and adjacent margins collapse to the larger of the
+   two rather than summing. A bare .stack carries none of its own, so
+   without this the first row lands right under the title instead of at
+   the same 14px rhythm every sectitle-then-card pairing collapses to. */
+.sectitle+.stack{margin-top:14px}
 
 /* ── top bar ───────────────────────────────────────────── */
 .topbar{
@@ -89,7 +108,7 @@ input,select,textarea{font:inherit;color:inherit}
   border-bottom:1px solid var(--hair-soft);
 }
 .topbar__in{
-  max-width:760px;margin:0 auto;
+  max-width:var(--col-now);margin:0 auto;
   padding:14px var(--gut) 12px;
   display:flex;align-items:center;justify-content:space-between;gap:12px;
 }
@@ -144,8 +163,15 @@ input,select,textarea{font:inherit;color:inherit}
   .iconbtn--settings.is-on:hover svg{transform:rotate(-28deg)}
 }
 
+/* Each drilled-in view narrows or widens the shared column, and the topbar
+   follows it — otherwise the brand floats inside the content's own edge. */
+body.is-settings{--col-now:var(--col-narrow)}
+@media (min-width:900px){
+  body.is-recipe{--col-now:var(--col-wide)}
+}
+
 .tabs{
-  max-width:760px;margin:0 auto;padding:2px var(--gut) 18px;
+  max-width:var(--col-now);margin:0 auto;padding:2px var(--gut) 18px;
 }
 .tabs[hidden]{display:none}
 .tabtrack{
@@ -179,6 +205,7 @@ input,select,textarea{font:inherit;color:inherit}
 }
 .viewhead__title{font-size:clamp(30px,8vw,40px);font-variation-settings:"SOFT" 100,"WONK" 1,"opsz" 72}
 .viewhead__sub{margin:6px 0 20px;color:var(--ink-70);font-size:15px;max-width:44ch}
+.viewhead__sub--flush{margin-top:-4px}
 
 /* ── buttons ───────────────────────────────────────────── */
 .btn{
@@ -385,7 +412,8 @@ input,select,textarea{font:inherit;color:inherit}
   display:block;font-size:13.5px;font-weight:700;
   color:var(--ink-70);margin-bottom:6px;letter-spacing:.005em;
 }
-.field__hint{margin-top:6px;font-size:12.5px;color:var(--ink-52)}
+/* Block, so it sits under the control rather than beside a narrow one. */
+.field__hint{display:block;margin-top:6px;font-size:12.5px;color:var(--ink-52)}
 .input,.select{
   width:100%;min-height:var(--tap);
   padding:10px 12px;
@@ -395,6 +423,15 @@ input,select,textarea{font:inherit;color:inherit}
 }
 .input{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .input--text{font-family:var(--body)}
+.input--textarea{
+  min-height:88px;resize:none;overflow:hidden;line-height:1.45;
+  font-family:var(--body);font-variant-numeric:normal;
+}
+
+/* Short values ("1,2 kg", "18 cm") shouldn't sit in a 780px box on desktop. */
+.field--tight .affix,
+.field--tight>.input,
+.field--tight>.select{max-width:22ch}
 .select{font-family:var(--body);appearance:none;
   background-image:linear-gradient(45deg,transparent 49%,var(--ink-52) 50%),linear-gradient(-45deg,transparent 49%,var(--ink-52) 50%);
   background-size:7px 7px,7px 7px;
@@ -409,6 +446,9 @@ input,select,textarea{font:inherit;color:inherit}
 .fieldgrid .span2{grid-column:1/-1}
 
 .affix{position:relative}
+/* Inside a field the affix wraps a full-width control, so it has to be a
+   block — an inline box ignores max-width. */
+.field .affix{display:block}
 .affix__unit{
   position:absolute;right:12px;top:50%;transform:translateY(-50%);
   font-family:var(--mono);font-size:14px;color:var(--ink-38);pointer-events:none;
@@ -428,31 +468,76 @@ input,select,textarea{font:inherit;color:inherit}
 .blockmsg b{font-weight:700}
 
 /* ── recipe editor ─────────────────────────────────────── */
-.ed{max-width:760px;margin:0 auto;padding:0 var(--gut)}
+.ed{max-width:var(--col);margin:0 auto;padding:0 var(--gut)}
 .ed__pad{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 
-.backbar{
-  display:flex;align-items:center;gap:6px;
-  padding:12px 0 2px;
-}
-.backbar__btn{
-  background:none;border:0;min-height:var(--tap);padding:0 4px 0 0;
-  display:inline-flex;align-items:center;gap:6px;
-  color:var(--azulejo);font-weight:600;font-size:15px;cursor:pointer;
-  transition:color .15s ease,opacity .12s ease;
-}
-.backbar__btn svg{flex:none}
-@media (hover:hover){
-  .backbar__btn:hover{color:#1f456f}
-}
-.backbar__btn:active{opacity:.72}
+.ed__main{padding-top:14px}
 
-.ed__head{
-  display:flex;align-items:center;justify-content:space-between;gap:12px;
-  padding:10px 0 4px;
+/* Tab panels. Only one is in flow at a time, so a tall Recipe tab never
+   pads out a short Price tab. */
+.ed__panel{display:none}
+.ed__panel.is-on{display:block}
+/* A panel that opens on a section title shouldn't inherit its full gap. */
+.ed__panel>.sectitle:first-child{margin-top:6px}
+
+/* ── drilled-in view chrome (editor, settings) ──────────
+   One sticky block, one back button, one title. Sits under the topbar
+   where there is one, and owns the notch where there isn't. */
+.chrome{
+  position:sticky;top:var(--topbar-h);z-index:28;
+  margin-inline:calc(var(--gut) * -1);
+  padding:6px var(--gut) 8px;
+  background:rgba(253,247,244,.94);
+  backdrop-filter:blur(12px);
+  -webkit-backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--hair-soft);
 }
-.ed__head .btn{flex:none;min-height:var(--tap)}
-.ed__name{display:block;margin-top:12px}
+.subhead{
+  display:flex;align-items:center;gap:8px;
+  min-height:var(--tap);
+}
+.subhead__back{
+  width:var(--tap);height:var(--tap);flex:none;
+  display:flex;align-items:center;justify-content:center;
+  margin-left:-10px;
+  background:none;border:0;border-radius:999px;
+  color:var(--azulejo);cursor:pointer;
+  transition:background-color .12s ease,color .15s ease;
+}
+.subhead__back svg{flex:none}
+@media (hover:hover){
+  .subhead__back:hover{color:#1f456f;background:var(--blue-wash)}
+}
+.subhead__back:active{background:var(--blue-wash);opacity:.8}
+.subhead__title{
+  flex:1;min-width:0;
+  font-family:var(--display);font-size:17px;font-weight:600;
+  letter-spacing:-.01em;
+  font-variation-settings:"SOFT" 80,"WONK" 1,"opsz" 24;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.subhead__title--placeholder{color:var(--ink-38)}
+.subhead .btn{flex:none;min-height:var(--tap)}
+.subhead .iconbtn{flex:none}
+
+/* The editor's tab switch. Segmented on a neutral track, not the pink pills
+   of the top-level nav — two tab bars must never read as the same scope.
+   (The default .segbtns track is paper, which would vanish on the chrome.) */
+.segbtns--tabs{margin-top:8px;background:rgba(42,33,30,.085)}
+/* Full width is right on a phone; on desktop it would be two huge slabs. */
+@media (min-width:600px){
+  .segbtns--tabs{max-width:340px}
+}
+
+/* Ticket appears exactly once per breakpoint: in the chrome on a phone,
+   in the summary sidebar on desktop. */
+.out__ticket{display:none}
+@media (min-width:900px){
+  .subhead__ticket{display:none}
+  .out__ticket{display:inline-flex}
+}
+
+.ed__name{display:block;margin-top:4px}
 .ed__titlefield{
   width:100%;border:0;background:none;padding:4px 0 8px;
   font-family:var(--display);font-size:clamp(28px,7.5vw,38px);font-weight:600;
@@ -478,18 +563,14 @@ input,select,textarea{font:inherit;color:inherit}
 }
 .ed__danger .linkbtn{min-height:var(--tap);padding:0 4px}
 
-/* Phone: one sticky editor chrome, room for the summary bar, full-width tools. */
+/* Phone: the chrome replaces the topbar entirely and owns the notch. */
 @media (max-width:899px){
-  body.is-recipe .topbar{display:none}
+  body.is-recipe .topbar,
+  body.is-settings .topbar{display:none}
 
-  .ed__head{
-    position:sticky;top:0;z-index:28;
-    background:rgba(253,247,244,.94);
-    backdrop-filter:blur(12px);
-    -webkit-backdrop-filter:blur(12px);
-    margin-inline:calc(var(--gut) * -1);
-    padding:max(10px, env(safe-area-inset-top)) var(--gut) 10px;
-    border-bottom:1px solid var(--hair-soft);
+  body.is-recipe .chrome,
+  body.is-settings .chrome{
+    padding-top:max(6px, env(safe-area-inset-top));
   }
   .ed__meta{
     grid-template-columns:1fr;
@@ -673,11 +754,15 @@ input,select,textarea{font:inherit;color:inherit}
 }
 .out.is-open .out__fullclip{
   overflow:auto;
+  /* Two different scrollbars to stay clear of: gutter handles the kind that
+     takes layout width, the right padding handles the kind drawn on top.
+     Everything in here shifts together, so the inset doesn't show. */
+  scrollbar-gutter:stable;
+  padding:14px 12px 18px 0;
   max-height:min(58vh,560px);
   max-height:min(58dvh,560px);
   overscroll-behavior:contain;
   -webkit-overflow-scrolling:touch;
-  padding:14px 0 18px;
 }
 
 @media (max-width:899px){
@@ -724,12 +809,13 @@ input,select,textarea{font:inherit;color:inherit}
 .pair__v{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:18px;font-weight:600;margin-top:2px}
 
 @media (min-width:900px){
-  .ed{max-width:1080px;display:grid;grid-template-columns:minmax(0,1fr) 336px;gap:32px;align-items:start}
+  .ed{max-width:var(--col-wide);display:grid;grid-template-columns:minmax(0,1fr) 336px;gap:32px;align-items:start}
   .ed__main{min-width:0}
   .ed__pad{padding-bottom:48px}
-  .backbar,.ed__head{grid-column:1/-1}
+  .chrome{grid-column:1/-1}
   .out{
-    position:sticky;top:112px;bottom:auto;z-index:1;
+    /* Derived from the measured chrome, not a guess at its height. */
+    position:sticky;top:calc(var(--topbar-h) + var(--chrome-h) + 24px);bottom:auto;z-index:1;
     border:1px solid var(--hair-soft);border-radius:var(--r-lg);
     box-shadow:var(--lift-2);padding:6px 0 0;
   }
@@ -892,11 +978,104 @@ input,select,textarea{font:inherit;color:inherit}
   border:3px solid var(--surface);box-shadow:0 2px 8px rgba(160,86,104,.44);
 }
 .slider:focus-visible{outline-offset:-4px}
-.markuprow{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.markupfield{flex:0 0 auto;width:118px}
+/* Label above the field, like every other field in the app. */
+.markuprow{display:block;margin-bottom:4px}
+.markupfield{display:inline-block;width:118px}
 .markupinput{
   font-family:var(--mono);font-variant-numeric:tabular-nums;
   font-size:19px;font-weight:600;text-align:right;
+}
+
+/* ── switch ────────────────────────────────────────────── */
+.switch{
+  position:relative;flex-shrink:0;width:52px;height:32px;
+  background:var(--hair);border-radius:999px;
+  transition:background-color .2s ease;
+}
+.switch__input{
+  position:absolute;inset:0;width:100%;height:100%;
+  opacity:0;cursor:pointer;z-index:1;
+}
+.switch::after{
+  content:"";position:absolute;top:4px;left:4px;
+  width:24px;height:24px;border-radius:50%;
+  background:var(--surface);box-shadow:0 1px 3px rgba(160,86,104,.28);
+  transition:transform .2s ease,background-color .2s ease;
+  pointer-events:none;
+}
+.switch:has(.switch__input:checked){background:var(--glaze)}
+.switch:has(.switch__input:checked)::after{
+  transform:translateX(20px);background:#fff;
+}
+.switch:has(.switch__input:focus-visible){
+  outline:3px solid var(--azulejo);outline-offset:2px;
+}
+
+/* ── menu tab rows ─────────────────────────────────────
+   Body expands in place to hold weight and description — the job is
+   batch, so a sheet per cake would cost more than one long scroll. */
+.menurow{
+  /* 18px horizontal inset, matching .card/.ing/.cake — every other
+     surface in the app opens its content at the same offset. */
+  background:var(--surface);border-radius:var(--r);
+  box-shadow:var(--lift);padding:0 18px;
+  transition:box-shadow .15s ease;
+}
+@media (hover:hover){
+  .menurow:hover{box-shadow:var(--lift-2)}
+}
+.menurow__top{display:flex;align-items:center;gap:12px}
+.menurow__open{
+  flex:1;min-width:0;
+  display:flex;align-items:center;gap:10px;text-align:left;
+  background:none;border:0;padding:14px 0;cursor:pointer;
+  border-radius:var(--r-sm);
+}
+.menurow__body{flex:1;min-width:0}
+.menurow__name{
+  font-family:var(--display);font-weight:600;font-size:17px;
+  font-variation-settings:"SOFT" 70,"WONK" 1,"opsz" 44;
+  overflow-wrap:anywhere;
+}
+.menurow__meta{
+  margin-top:4px;font-family:var(--mono);font-size:13px;
+  font-variant-numeric:tabular-nums;color:var(--caramel);
+}
+.menurow__desc{
+  margin-top:6px;font-size:13.5px;color:var(--ink-70);
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+/* The field below says it verbatim once the row is open. */
+.menurow.is-open .menurow__desc{display:none}
+.menurow__prompt{
+  margin-top:6px;font-size:13px;font-weight:600;color:var(--azulejo);
+  text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:3px;
+}
+.menurow__chev{flex:none;display:flex;align-items:center;color:var(--ink-38)}
+.menurow__chev svg{flex:none}
+.menurow__fields{
+  /* Symmetric with .menurow__open's own 14px top/bottom, above it. */
+  padding:14px 0;
+  border-top:1px solid var(--hair-soft);
+}
+.menurow__fields[hidden]{display:none}
+
+.menuacts{margin-top:24px;display:flex;justify-content:flex-start}
+
+.menupreview{margin-top:28px}
+.menupreview__hint{
+  margin:0 auto 16px;font-size:13px;color:var(--ink-52);
+  text-align:center;max-width:36ch;
+}
+.menupreview__slide{margin-bottom:28px}
+.menupreview__label{
+  text-align:center;font-family:var(--mono);font-size:12px;
+  color:var(--ink-52);margin-bottom:10px;
+}
+.menupreview__img{
+  display:block;width:min(100%,280px);height:auto;margin:0 auto 14px;
+  border-radius:var(--r-sm);
+  filter:drop-shadow(0 12px 32px rgba(160,86,104,.32));
 }
 
 @media (prefers-reduced-motion:reduce){

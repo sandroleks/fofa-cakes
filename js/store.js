@@ -14,10 +14,15 @@ window.S = (function () {
     markup: 60
   };
 
+  /* Settings that aren't numbers, so they skip the numeric clamp. */
+  var DEFAULT_TEXT_SETTINGS = {
+    menuTitle: 'Menu'
+  };
+
   function seed() {
     return {
       version: 1,
-      settings: Object.assign({}, DEFAULT_SETTINGS),
+      settings: Object.assign({}, DEFAULT_SETTINGS, DEFAULT_TEXT_SETTINGS),
       ingredients: [
         { id: 'i-flour',    name: 'Flour T55 1 kg',                price: 0.89,  amount: 1,   unit: 'kg',    note: 'Continente',    checked: '2026-07-18' },
         { id: 'i-butter',   name: 'Unsalted butter 250 g',         price: 2.49,  amount: 250, unit: 'g',     note: 'Mimosa',        checked: '2026-07-18' },
@@ -33,6 +38,9 @@ window.S = (function () {
           id: 'r-basque',
           name: 'Basque cheesecake',
           tinCm: 18,
+          description: 'Burnt top, creamy centre, barely set.',
+          weightLabel: '1,2 kg',
+          menuVisible: true,
           lines: [
             { id: 'l1', ingredientId: 'i-cheese', amount: 600, unit: 'g'  },
             { id: 'l2', ingredientId: 'i-sugar',  amount: 150, unit: 'g'  },
@@ -101,6 +109,10 @@ window.S = (function () {
     Object.keys(DEFAULT_SETTINGS).forEach(function (k) {
       out.settings[k] = n(rs[k], DEFAULT_SETTINGS[k]);
     });
+    Object.keys(DEFAULT_TEXT_SETTINGS).forEach(function (k) {
+      var v = typeof rs[k] === 'string' ? rs[k].trim().slice(0, 40) : '';
+      out.settings[k] = v || DEFAULT_TEXT_SETTINGS[k];
+    });
 
     (Array.isArray(raw.ingredients) ? raw.ingredients : []).forEach(function (i) {
       if (!i || typeof i !== 'object') return;
@@ -132,6 +144,9 @@ window.S = (function () {
         id: String(r.id || uid('r')),
         name: String(r.name || 'Untitled cake'),
         tinCm: Math.max(0, n(r.tinCm, 18)),
+        description: String(r.description || '').slice(0, 160),
+        weightLabel: String(r.weightLabel || '').slice(0, 40),
+        menuVisible: r.menuVisible === false ? false : true,
         lines: lines,
         box: Math.max(0, n(r.box, out.settings.box)),
         energy: Math.max(0, n(r.energy, out.settings.energy)),
@@ -170,6 +185,12 @@ window.S = (function () {
 
   /* ── settings ────────────────────────────────────────── */
   function setSetting(key, value) {
+    if (Object.prototype.hasOwnProperty.call(DEFAULT_TEXT_SETTINGS, key)) {
+      var text = String(value === null || value === undefined ? '' : value).trim().slice(0, 40);
+      state.settings[key] = text || DEFAULT_TEXT_SETTINGS[key];
+      commit();
+      return;
+    }
     if (!Object.prototype.hasOwnProperty.call(DEFAULT_SETTINGS, key)) return;
     state.settings[key] = Math.max(0, n(value, DEFAULT_SETTINGS[key]));
     commit();
@@ -224,6 +245,9 @@ window.S = (function () {
       id: uid('r'),
       name: '',
       tinCm: 18,
+      description: '',
+      weightLabel: '',
+      menuVisible: true,
       lines: [],
       box: st.box,
       energy: st.energy,

@@ -32,6 +32,7 @@ window.UI = (function () {
     download: 'Download',
     duplicate: 'Copy',
     edit: 'Pencil',
+    image: 'Image',
     plus: 'Plus',
     scale: 'Scaling',
     settings: 'Settings',
@@ -96,9 +97,15 @@ window.UI = (function () {
         : input,
       opts.hint ? el('span', { class: 'field__hint', text: opts.hint }) : null
     ];
-    var wrap = el('label', { class: 'field' }, body);
+    var wrap = el('label', { class: fieldClass(opts) }, body);
     wrap.input = input;
     return wrap;
+  }
+
+  /* `tight: true` caps the control's width — a field holding "18" or "1,2 kg"
+     shouldn't stretch across a desktop column. */
+  function fieldClass(opts) {
+    return 'field' + (opts.tight ? ' field--tight' : '');
   }
 
   function textField(opts) {
@@ -107,6 +114,7 @@ window.UI = (function () {
       type: 'text',
       value: opts.value || '',
       placeholder: opts.placeholder || '',
+      maxlength: opts.maxlength || null,
       autocomplete: 'off',
       'aria-label': opts.ariaLabel || opts.label || ''
     });
@@ -114,13 +122,88 @@ window.UI = (function () {
       input.addEventListener('input', function () { opts.onValue(input.value, input); });
     }
     if (opts.bare) return input;
-    var wrap = el('label', { class: 'field' }, [
+    var wrap = el('label', { class: fieldClass(opts) }, [
       opts.label ? el('span', { class: 'field__label', text: opts.label }) : null,
       input,
       opts.hint ? el('span', { class: 'field__hint', text: opts.hint }) : null
     ]);
     wrap.input = input;
     return wrap;
+  }
+
+  /* Grows to fit its content, so there's no native resize handle sitting
+     inside a rounded field. */
+  function textArea(opts) {
+    var ta = el('textarea', {
+      class: 'input input--textarea',
+      rows: String(opts.rows || 3),
+      maxlength: opts.maxlength ? String(opts.maxlength) : null,
+      placeholder: opts.placeholder || '',
+      'aria-label': opts.ariaLabel || opts.label || ''
+    });
+    ta.value = opts.value || '';
+
+    function grow() {
+      /* scrollHeight is 0 while an ancestor is hidden — leave the height
+         alone rather than collapsing it, and let the caller re-grow on
+         reveal. Otherwise overflow:hidden would clip the text. */
+      ta.style.height = 'auto';
+      if (!ta.scrollHeight) return;
+      /* border-box height has to carry the borders too — scrollHeight
+         doesn't count them, and the difference clips the last line. */
+      ta.style.height = (ta.scrollHeight + (ta.offsetHeight - ta.clientHeight)) + 'px';
+    }
+    ta.addEventListener('input', function () {
+      grow();
+      if (opts.onValue) opts.onValue(ta.value, ta);
+    });
+    /* Height needs a laid-out element to measure. */
+    requestAnimationFrame(grow);
+
+    var wrap = el('label', { class: fieldClass(opts) }, [
+      opts.label ? el('span', { class: 'field__label', text: opts.label }) : null,
+      ta,
+      opts.hint ? el('span', { class: 'field__hint', text: opts.hint }) : null
+    ]);
+    wrap.input = ta;
+    wrap.grow = grow;
+    return wrap;
+  }
+
+  /* Segmented switch — used for the editor's tabs and the scale modes.
+     Visually distinct from the top-level pink pill nav on purpose. */
+  function segmented(opts) {
+    var value = opts.value;
+    var host = el('div', {
+      class: 'segbtns' + (opts.class ? ' ' + opts.class : ''),
+      role: 'tablist',
+      'aria-label': opts.ariaLabel || ''
+    });
+
+    opts.options.forEach(function (o) {
+      var btn = el('button', {
+        class: 'segbtn' + (o.value === value ? ' is-on' : ''),
+        type: 'button', role: 'tab', text: o.label,
+        'aria-selected': o.value === value ? 'true' : 'false',
+        onclick: function () { pick(o.value); }
+      });
+      btn.dataset.value = o.value;
+      host.appendChild(btn);
+    });
+
+    function pick(v) {
+      if (v === value) return;
+      value = v;
+      $$('.segbtn', host).forEach(function (b) {
+        var on = b.dataset.value === v;
+        b.classList.toggle('is-on', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      if (opts.onValue) opts.onValue(v);
+    }
+
+    host.pick = pick;
+    return host;
   }
 
   function dateField(opts) {
@@ -257,6 +340,41 @@ window.UI = (function () {
     scheduleToastInset();
   }
 
+  /* ── sticky chrome heights ─────────────────────────────
+     The summary sidebar parks below the topbar and the view's own chrome.
+     Measure them instead of hardcoding a total that quietly goes stale. */
+  var chromeObserver;
+
+  /* Every view carries its own .chrome, so only the visible one counts. */
+  function chromeNodes() {
+    return [$('.topbar'), $('.view.is-on .chrome')];
+  }
+
+  function syncChrome() {
+    var nodes = chromeNodes();
+    var root = document.documentElement;
+    ['--topbar-h', '--chrome-h'].forEach(function (name, i) {
+      var node = nodes[i];
+      var h = node ? Math.round(node.getBoundingClientRect().height) : 0;
+      root.style.setProperty(name, h + 'px');
+    });
+  }
+
+  function watchChrome() {
+    if (chromeObserver) { chromeObserver.disconnect(); chromeObserver = null; }
+    syncChrome();
+    if (!window.ResizeObserver) return;
+    chromeObserver = new ResizeObserver(function () { syncChrome(); });
+    chromeNodes().forEach(function (node) {
+      if (node) chromeObserver.observe(node);
+    });
+  }
+
+  function initChrome() {
+    window.addEventListener('resize', syncChrome, { passive: true });
+    watchChrome();
+  }
+
   function toast(opts) {
     var host = $('#toasts');
     var node = el('div', { class: 'toast' + (opts.tone === 'pink' ? ' toast--pink' : ''), role: 'status' }, [
@@ -297,13 +415,36 @@ window.UI = (function () {
     });
     $('#tabs').hidden = (name === 'recipe' || name === 'settings');
     document.body.classList.toggle('is-recipe', name === 'recipe');
+    document.body.classList.toggle('is-settings', name === 'settings');
     scheduleToastInset();
+    watchChrome();
     var settingsBtn = $('#nav-settings');
     if (settingsBtn) {
       settingsBtn.classList.toggle('is-on', name === 'settings');
       settingsBtn.setAttribute('aria-pressed', name === 'settings' ? 'true' : 'false');
     }
     window.scrollTo(0, 0);
+  }
+
+  /* The one back-nav component: icon-only back, title, optional trailing
+     action. Used by the recipe editor and by Settings. */
+  function subhead(opts) {
+    var kids = [
+      el('button', {
+        class: 'subhead__back', type: 'button',
+        'aria-label': opts.backLabel || 'Back',
+        title: opts.backLabel || 'Back',
+        onclick: opts.onBack
+      }, [icon('arrowLeft', { size: 20 })]),
+      el('div', {
+        class: 'subhead__title' + (opts.placeholder ? ' subhead__title--placeholder' : ''),
+        text: opts.title
+      })
+    ];
+    if (opts.action) kids.push(opts.action);
+    var node = el('div', { class: 'subhead' }, kids);
+    node.titleEl = kids[1];
+    return node;
   }
 
   function emptyState(opts) {
@@ -317,10 +458,12 @@ window.UI = (function () {
 
   return {
     el: el, $: $, $$: $$, clear: clear, icon: icon,
-    numberField: numberField, textField: textField, dateField: dateField, select: select,
+    numberField: numberField, textField: textField, textArea: textArea,
+    dateField: dateField, select: select, segmented: segmented,
     openSheet: openSheet, closeSheet: closeSheet, initSheet: initSheet, isSheetOpen: isSheetOpen,
     initToasts: initToasts, syncToastInset: syncToastInset, scheduleToastInset: scheduleToastInset,
     watchToastAnchor: watchToastAnchor, unwatchToastAnchor: unwatchToastAnchor,
-    toast: toast, showView: showView, emptyState: emptyState
+    initChrome: initChrome, syncChrome: syncChrome, watchChrome: watchChrome,
+    toast: toast, showView: showView, subhead: subhead, emptyState: emptyState
   };
 })();

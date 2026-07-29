@@ -47,6 +47,12 @@ window.Recipes = (function () {
         text: c.problems.length + (c.problems.length === 1 ? ' issue' : ' issues')
       }));
     }
+    /* Menu membership is set on the Menu tab now, so it's surfaced here —
+       where all the cakes are being scanned anyway. It rides the specs line
+       rather than taking a badge row of its own on every cake. */
+    var specs = [];
+    if (r.tinCm > 0) specs.push(F.num(r.tinCm, 1) + ' cm tin');
+    if (r.menuVisible) specs.push('on menu');
 
     var open = el('button', {
       class: 'cake__open', type: 'button',
@@ -58,7 +64,7 @@ window.Recipes = (function () {
         el('div', { class: 'cake__price', text: F.eur(c.my ? c.my.price : c.price) })
       ]),
       badges.length ? el('div', { class: 'cake__badges' }, badges) : null,
-      r.tinCm > 0 ? el('div', { class: 'cake__specs', text: F.num(r.tinCm, 1) + ' cm tin' }) : null,
+      specs.length ? el('div', { class: 'cake__specs', text: specs.join('  ·  ') }) : null,
       el('div', {
         class: 'cake__money',
         text: F.eur(c.totalCost) + ' cost  ·  ' + F.pct(c.my ? c.my.margin : c.margin) + ' margin'
@@ -133,21 +139,79 @@ window.Recipes = (function () {
 
     var r = current;
 
-    /* ── top nav: where you are, how to leave, main action ── */
-    var head = el('div', { class: 'ed__head' }, [
-      el('button', {
-        class: 'backbar__btn', type: 'button',
-        'aria-label': 'Back to all cakes',
-        onclick: leave
-      }, [UI.icon('arrowLeft', { size: 16 }), 'All cakes']),
-      el('button', {
-        class: 'btn btn--sm btn--blue', type: 'button',
+    /* ── sticky chrome: which cake, how to leave, the ticket ──
+       Ticket is icon-only here and labelled in the summary sidebar, so it
+       shows up exactly once at any width. */
+    var head = UI.subhead({
+      title: r.name || 'Untitled cake',
+      placeholder: !r.name,
+      backLabel: 'Back to all cakes',
+      onBack: leave,
+      action: el('button', {
+        class: 'iconbtn subhead__ticket', type: 'button',
+        'aria-label': 'Order ticket', title: 'Ticket',
         onclick: function () { openTicket(r.id); }
-      }, [UI.icon('ticket'), 'Ticket'])
-    ]);
+      }, [UI.icon('ticket', { size: 18 })])
+    });
+    refs.headTitle = head.titleEl;
 
-    /* ── main column ── */
+    refs.tabs = UI.segmented({
+      class: 'segbtns--tabs',
+      ariaLabel: 'Cake sections',
+      value: 'recipe',
+      options: [
+        { value: 'recipe', label: 'Recipe' },
+        { value: 'price', label: 'Price' }
+      ],
+      onValue: showPanel
+    });
+
+    var chrome = el('div', { class: 'chrome' }, [head, refs.tabs]);
+
+    /* ── main column: one panel visible at a time ── */
     var main = el('div', { class: 'ed__main ed__pad' });
+    refs.panels = {
+      recipe: el('div', { class: 'ed__panel is-on', role: 'tabpanel', 'aria-label': 'Recipe' }),
+      price: el('div', { class: 'ed__panel', role: 'tabpanel', 'aria-label': 'Price' })
+    };
+    buildRecipePanel(refs.panels.recipe);
+    buildPricePanel(refs.panels.price);
+    main.appendChild(refs.panels.recipe);
+    main.appendChild(refs.panels.price);
+
+    /* ── outputs ── */
+    var out = buildOut();
+
+    host.appendChild(el('div', { class: 'ed' }, [chrome, main, out]));
+    UI.watchToastAnchor(out);
+    UI.watchChrome();
+
+    /* On a phone, collapse the summary when she focuses a field so the
+       keyboard does not trap the input behind the bottom sheet. */
+    main.addEventListener('focusin', function (e) {
+      if (!e.target || !e.target.closest) return;
+      if (!e.target.closest('input,select,textarea')) return;
+      if (window.matchMedia('(min-width:900px)').matches) return;
+      setOutOpen(false);
+    });
+
+    renderLines();
+    update();
+    setOutOpen(window.matchMedia('(min-width:900px)').matches);
+  }
+
+  function showPanel(name) {
+    if (!refs || !refs.panels) return;
+    Object.keys(refs.panels).forEach(function (k) {
+      refs.panels[k].classList.toggle('is-on', k === name);
+    });
+    window.scrollTo(0, 0);
+  }
+
+  /* ── Recipe: what's in it and how big ─────────────────── */
+
+  function buildRecipePanel(panel) {
+    var r = current;
 
     var nameInput = el('input', {
       class: 'ed__titlefield', id: 'ed-name', type: 'text',
@@ -156,15 +220,19 @@ window.Recipes = (function () {
     });
     nameInput.addEventListener('input', function () {
       S.updateRecipe(r.id, { name: nameInput.value });
+      /* The chrome carries the name on both tabs — keep it in step. */
+      if (refs.headTitle) {
+        refs.headTitle.textContent = nameInput.value || 'Untitled cake';
+        refs.headTitle.classList.toggle('subhead__title--placeholder', !nameInput.value);
+      }
     });
-    main.appendChild(el('label', { class: 'ed__name' }, [
-      el('span', { class: 'field__label', text: 'Name' }),
-      nameInput
-    ]));
+    /* No label — the chrome already names the cake, and display-size type
+       with a "Name this cake" placeholder says what it is. */
+    panel.appendChild(el('label', { class: 'ed__name' }, [nameInput]));
 
-    main.appendChild(el('div', { class: 'ed__meta' }, [
+    panel.appendChild(el('div', { class: 'ed__meta' }, [
       UI.numberField({
-        label: 'Tin size', value: r.tinCm, unit: 'cm', placeholder: '18',
+        label: 'Tin size', value: r.tinCm, unit: 'cm', placeholder: '18', tight: true,
         onValue: function (v) { S.updateRecipe(r.id, { tinCm: nonNeg(v, 0) }); update(); }
       }),
       el('div', { class: 'ed__tools' }, [
@@ -180,16 +248,16 @@ window.Recipes = (function () {
     ]));
 
     /* ── ingredient lines ── */
-    main.appendChild(el('div', { class: 'sectitle' }, [
+    panel.appendChild(el('div', { class: 'sectitle' }, [
       el('h2', { text: 'Ingredients' }),
       refs.ingTotal = el('div', { class: 'sectitle__note', text: '' })
     ]));
 
     refs.linesHost = el('div', {});
-    main.appendChild(refs.linesHost);
+    panel.appendChild(refs.linesHost);
 
     var pantryEmpty = S.ingredients().length === 0;
-    main.appendChild(el('div', { style: 'margin-top:12px' }, [
+    panel.appendChild(el('div', { style: 'margin-top:12px' }, [
       pantryEmpty
         ? el('div', { class: 'blockmsg' }, [
             el('b', { text: 'Pantry is empty. ' }),
@@ -208,11 +276,25 @@ window.Recipes = (function () {
 
     /* ── share bar ── */
     refs.share = el('div', { class: 'share' });
-    main.appendChild(refs.share);
+    panel.appendChild(refs.share);
+
+    /* ── delete ── */
+    panel.appendChild(el('div', { class: 'ed__danger' }, [
+      el('button', {
+        class: 'linkbtn linkbtn--danger', type: 'button', text: 'Delete cake',
+        onclick: function () { removeCake(r); }
+      })
+    ]));
+  }
+
+  /* ── Price: what it costs and what she charges ─────────── */
+
+  function buildPricePanel(panel) {
+    var r = current;
 
     /* ── extras ── */
-    main.appendChild(el('div', { class: 'sectitle' }, [el('h2', { text: 'Extra costs' })]));
-    main.appendChild(el('div', { class: 'card' }, [
+    panel.appendChild(el('div', { class: 'sectitle' }, [el('h2', { text: 'Extra costs' })]));
+    panel.appendChild(el('div', { class: 'card' }, [
       el('div', { class: 'fieldgrid fieldgrid--2' }, [
         UI.numberField({
           label: 'Box & packaging', value: r.box, unit: '€',
@@ -231,8 +313,8 @@ window.Recipes = (function () {
     ]));
 
     /* ── labour ── */
-    main.appendChild(el('div', { class: 'sectitle' }, [el('h2', { text: 'Labour' })]));
-    main.appendChild(el('div', { class: 'card' }, [
+    panel.appendChild(el('div', { class: 'sectitle' }, [el('h2', { text: 'Labour' })]));
+    panel.appendChild(el('div', { class: 'card' }, [
       el('div', { class: 'fieldgrid fieldgrid--2' }, [
         UI.numberField({
           label: 'Hours', value: r.labourHours, unit: 'h',
@@ -253,7 +335,7 @@ window.Recipes = (function () {
     ]));
 
     /* ── markup ── */
-    main.appendChild(el('div', { class: 'sectitle' }, [el('h2', { text: 'Markup' })]));
+    panel.appendChild(el('div', { class: 'sectitle' }, [el('h2', { text: 'Markup' })]));
     var slider;
     function sliderTop(v) { return Math.max(200, Math.ceil(v / 10) * 10); }
 
@@ -280,9 +362,9 @@ window.Recipes = (function () {
       update();
     });
 
-    main.appendChild(el('div', { class: 'card' }, [
+    panel.appendChild(el('div', { class: 'card' }, [
       el('div', { class: 'markuprow' }, [
-        el('span', { class: 'field__label', style: 'margin:0', text: 'Percent on top of cost' }),
+        el('span', { class: 'field__label', text: 'Percent on top of cost' }),
         el('span', { class: 'affix markupfield' }, [
           markupInput,
           el('span', { class: 'affix__unit', text: '%' })
@@ -292,11 +374,11 @@ window.Recipes = (function () {
     ]));
 
     /* ── her own price ── */
-    main.appendChild(el('div', { class: 'sectitle' }, [el('h2', { text: 'Your price' })]));
+    panel.appendChild(el('div', { class: 'sectitle' }, [el('h2', { text: 'Your price' })]));
     refs.myResult = el('div', {});
     var myInput = UI.numberField({
-      label: 'Price', value: r.myPrice, unit: '€',
-      placeholder: '55',
+      label: 'Set it by hand', value: r.myPrice, unit: '€',
+      placeholder: '55', tight: true,
       hint: 'Optional. Replaces the calculated price on the ticket.'
     });
     myInput.input.addEventListener('input', function () {
@@ -305,34 +387,7 @@ window.Recipes = (function () {
       S.updateRecipe(r.id, { myPrice: raw === '' || v === null ? null : Math.max(0, v) });
       update();
     });
-    main.appendChild(el('div', { class: 'card' }, [myInput, refs.myResult]));
-
-    /* ── delete ── */
-    main.appendChild(el('div', { class: 'ed__danger' }, [
-      el('button', {
-        class: 'linkbtn linkbtn--danger', type: 'button', text: 'Delete cake',
-        onclick: function () { removeCake(r); }
-      })
-    ]));
-
-    /* ── outputs ── */
-    var out = buildOut();
-
-    host.appendChild(el('div', { class: 'ed' }, [head, main, out]));
-    UI.watchToastAnchor(out);
-
-    /* On a phone, collapse the summary when she focuses a field so the
-       keyboard does not trap the input behind the bottom sheet. */
-    main.addEventListener('focusin', function (e) {
-      if (!e.target || !e.target.closest) return;
-      if (!e.target.closest('input,select,textarea')) return;
-      if (window.matchMedia('(min-width:900px)').matches) return;
-      setOutOpen(false);
-    });
-
-    renderLines();
-    update();
-    setOutOpen(window.matchMedia('(min-width:900px)').matches);
+    panel.appendChild(el('div', { class: 'card' }, [myInput, refs.myResult]));
   }
 
   function removeCake(r) {
@@ -731,7 +786,7 @@ window.Recipes = (function () {
     }
 
     host.appendChild(el('button', {
-      class: 'btn btn--blue btn--wide', style: 'margin-top:14px', type: 'button',
+      class: 'btn btn--blue btn--wide out__ticket', style: 'margin-top:14px', type: 'button',
       onclick: function () { openTicket(current.id); }
     }, [UI.icon('ticket'), 'Ticket']));
   }
