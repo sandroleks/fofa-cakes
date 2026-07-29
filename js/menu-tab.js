@@ -38,7 +38,7 @@ window.MenuTab = (function () {
 
     host.appendChild(el('p', {
       class: 'viewhead__sub viewhead__sub--flush',
-      text: 'Pick cakes for Instagram stories. Tap a cake to set the weight and description shown on the card.'
+      text: 'Pick cakes for Instagram stories. Each story holds up to 3 cakes; longer menus split automatically.'
     }));
 
     host.appendChild(el('div', { class: 'sectitle' }, [
@@ -59,7 +59,7 @@ window.MenuTab = (function () {
         UI.textField({
           label: 'Title on the card',
           value: title(),
-          placeholder: 'Menu',
+          placeholder: 'Cake menu',
           maxlength: 40,
           tight: true,
           onValue: function (v) { S.setSetting('menuTitle', v); }
