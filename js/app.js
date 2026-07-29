@@ -48,18 +48,17 @@
   addIng.addEventListener('click', function () { Pantry.openForm(null); });
 
   /* Settings is reached from the header, so give it a way back — the same
-     sticky chrome the recipe editor uses. */
-  var settingsView = UI.$('#view-settings');
-  var settingsWrap = settingsView.querySelector('.wrap');
-  settingsWrap.insertBefore(
+     sticky chrome the recipe editor uses. It lives in its own full-width
+     host (not the narrow reading column below it) so the back arrow lines
+     up under the brand mark, the way the topbar and editor chrome do. */
+  UI.$('#settings-chrome').appendChild(
     UI.el('div', { class: 'chrome' }, [
       UI.subhead({
         title: 'Settings',
         backLabel: 'Back to all cakes',
         onBack: function () { Recipes.renderList(); UI.showView('cakes'); }
       })
-    ]),
-    settingsWrap.querySelector('.viewhead')
+    ])
   );
 
   UI.initChrome();

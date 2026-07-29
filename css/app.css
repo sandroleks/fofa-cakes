@@ -91,6 +91,11 @@ input,select,textarea{font:inherit;color:inherit}
 /* ── layout ────────────────────────────────────────────── */
 .wrap{max-width:var(--col-now);margin:0 auto;padding:0 var(--gut) 40px}
 .wrap--narrow{max-width:var(--col-narrow)}
+
+/* Hosts a view's .chrome outside its (possibly narrower) reading column,
+   so the back arrow stays under the brand mark like every other chrome
+   does — a narrow view's content shouldn't drag its own nav bar in with it. */
+.chromewrap{max-width:var(--col-now);margin:0 auto;padding:0 var(--gut)}
 .stack>*+*{margin-top:12px}
 .viewhead+.stack{margin-top:8px}
 /* A sectitle's own bottom margin is deliberately small (2px) — the block
@@ -163,9 +168,12 @@ input,select,textarea{font:inherit;color:inherit}
   .iconbtn--settings.is-on:hover svg{transform:rotate(-28deg)}
 }
 
-/* Each drilled-in view narrows or widens the shared column, and the topbar
-   follows it — otherwise the brand floats inside the content's own edge. */
-body.is-settings{--col-now:var(--col-narrow)}
+/* The topbar widens to match the recipe editor's own desktop grid — that's
+   a real overhang otherwise (content wider than the header above it).
+   Settings uses .wrap--narrow for its own column instead of --col-now, so
+   its topbar stays at the default width: narrower content needs no
+   matching overhang fix, and shrinking the topbar just to shrink it is
+   what made it visibly jump on desktop when Settings opened and closed. */
 @media (min-width:900px){
   body.is-recipe{--col-now:var(--col-wide)}
 }
