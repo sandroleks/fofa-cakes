@@ -173,7 +173,14 @@ window.Settings = (function () {
 
   function init() {
     render();
-    UI.$('#export-json').addEventListener('click', exportFile);
+    var exportBtn = UI.$('#export-json');
+    exportBtn.appendChild(UI.icon('download'));
+    exportBtn.appendChild(document.createTextNode('Export backup file'));
+    exportBtn.addEventListener('click', exportFile);
+
+    var importBtn = UI.$('#import-pick');
+    importBtn.appendChild(UI.icon('upload'));
+    importBtn.appendChild(document.createTextNode('Choose a backup to import'));
     initImport();
     initReset();
   }

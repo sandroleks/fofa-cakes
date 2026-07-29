@@ -92,10 +92,10 @@ window.Pantry = (function () {
         el('span', { text: F.num(ing.amount, 2) + ' ' + U.label(ing.unit) })
       ]),
       el('button', {
-        class: 'ing__edit', type: 'button', text: 'Edit',
+        class: 'btn btn--sm btn--ghost ing__edit', type: 'button',
         'aria-label': 'Edit ' + ing.name,
         onclick: function () { openForm(ing); }
-      })
+      }, [UI.icon('edit'), 'Edit'])
     ]);
   }
 

@@ -21,11 +21,13 @@
       <span class="brand__mark" aria-hidden="true"></span>
       <span class="brand__name">Fofa Cost</span>
     </div>
-    <button class="iconbtn" id="nav-settings" type="button" aria-label="Settings">Settings</button>
+    <button class="iconbtn iconbtn--settings" id="nav-settings" type="button" aria-label="Settings" aria-pressed="false" title="Settings"></button>
   </div>
   <nav class="tabs" id="tabs" aria-label="Sections">
-    <button class="tab is-on" type="button" data-view="cakes" aria-current="page">Cakes</button>
-    <button class="tab" type="button" data-view="pantry">Pantry</button>
+    <div class="tabtrack">
+      <button class="tab is-on" type="button" data-view="cakes" aria-current="page">Cakes</button>
+      <button class="tab" type="button" data-view="pantry">Pantry</button>
+    </div>
   </nav>
 </header>
 
@@ -36,7 +38,7 @@
     <div class="wrap">
       <div class="viewhead">
         <h1 class="viewhead__title">Cakes</h1>
-        <button class="btn btn--primary" type="button" id="add-cake">Add a cake</button>
+        <button class="btn btn--primary" type="button" id="add-cake"></button>
       </div>
       <div id="cakes-list" class="stack"></div>
     </div>
@@ -47,7 +49,7 @@
     <div class="wrap">
       <div class="viewhead">
         <h1 class="viewhead__title">Pantry</h1>
-        <button class="btn btn--primary" type="button" id="add-ingredient">Add ingredient</button>
+        <button class="btn btn--primary" type="button" id="add-ingredient"></button>
       </div>
       <p class="viewhead__sub">Enter what you paid for the package. Fofa works out the cost per gram.</p>
       <div id="pantry-list" class="stack"></div>
@@ -72,8 +74,8 @@
         <h2 class="card__title">Backup</h2>
         <p class="hint hint--lead">Your pantry and cakes live on this device only. Export a file to keep a copy or move to another phone.</p>
         <div class="row row--wrap">
-          <button class="btn btn--blue" type="button" id="export-json">Export backup file</button>
-          <button class="btn btn--ghost" type="button" id="import-pick">Choose a backup to import</button>
+          <button class="btn btn--blue" type="button" id="export-json"></button>
+          <button class="btn btn--ghost" type="button" id="import-pick"></button>
           <input type="file" id="import-file" accept="application/json,.json" hidden>
         </div>
         <div id="import-preview" class="importbox" hidden></div>
@@ -100,7 +102,7 @@
   <div class="sheet__panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
     <div class="sheet__bar">
       <h2 class="sheet__title" id="sheet-title"></h2>
-      <button class="iconbtn iconbtn--close" type="button" data-close aria-label="Close">Close</button>
+      <button class="iconbtn iconbtn--close" type="button" data-close aria-label="Close" title="Close"></button>
     </div>
     <div class="sheet__body" id="sheet-body"></div>
   </div>
@@ -108,6 +110,7 @@
 
 <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
 
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
 <script src="js/format.js"></script>
 <script src="js/units.js"></script>
 <script src="js/store.js"></script>

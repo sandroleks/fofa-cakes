@@ -38,35 +38,49 @@ window.Recipes = (function () {
 
   function listRow(r) {
     var c = costOf(r);
-    var meta = [
-      F.num(r.tinCm, 1) + ' cm',
-      c.slices + ' slices',
-      F.eur(c.pricePerSlice) + '/slice',
-      F.pct(c.margin) + ' margin'
-    ];
+    var name = r.name || 'Untitled cake';
+
+    var badges = [];
+    if (c.floorApplied && !c.my) badges.push(el('span', { class: 'badge badge--floor', text: 'Your minimum' }));
+    if (c.problems.length) {
+      badges.push(el('span', {
+        class: 'badge badge--warn',
+        text: c.problems.length + (c.problems.length === 1 ? ' line needs a look' : ' lines need a look')
+      }));
+    }
 
     var open = el('button', {
       class: 'cake__open', type: 'button',
-      'aria-label': 'Open ' + (r.name || 'Untitled cake'),
+      'aria-label': 'Open ' + name,
       onclick: function () { open_(r.id); }
     }, [
       el('div', { class: 'cake__top' }, [
-        el('div', { class: 'cake__name', text: r.name || 'Untitled cake' }),
+        el('div', { class: 'cake__name', text: name }),
         el('div', { class: 'cake__price', text: F.eur(c.my ? c.my.price : c.price) })
       ]),
-      el('div', { class: 'cake__meta' }, [
-        el('span', { text: meta.join('  ·  ') }),
-        c.floorApplied && !c.my ? el('span', { class: 'cake__floor', text: 'your minimum' }) : null,
-        c.problems.length ? el('span', { class: 'cake__warn', text: c.problems.length + (c.problems.length === 1 ? ' line needs a look' : ' lines need a look') }) : null
-      ])
+      badges.length ? el('div', { class: 'cake__badges' }, badges) : null,
+      el('div', { class: 'cake__specs', text: F.num(r.tinCm, 1) + ' cm  ·  ' + c.slices + ' slices' }),
+      el('div', { class: 'cake__money', text: F.eur(c.pricePerSlice) + '/slice  ·  ' + F.pct(c.margin) + ' margin' })
     ]);
 
     return el('div', { class: 'cake' }, [
       open,
       el('div', { class: 'cake__acts' }, [
-        el('button', { class: 'btn btn--sm btn--ghost', type: 'button', text: 'Duplicate', onclick: function () { duplicate(r.id); } }),
-        el('button', { class: 'btn btn--sm btn--pink', type: 'button', text: 'Scale', onclick: function () { openScale(r.id); } }),
-        el('button', { class: 'btn btn--sm btn--ghost', type: 'button', text: 'Ticket', onclick: function () { openTicket(r.id); } })
+        el('button', { class: 'btn btn--sm btn--ghost', type: 'button', onclick: function () { duplicate(r.id); } }, [
+          UI.icon('duplicate'), 'Duplicate'
+        ]),
+        el('button', { class: 'btn btn--sm btn--ghost', type: 'button', onclick: function () { openScale(r.id); } }, [
+          UI.icon('scale'), 'Scale'
+        ]),
+        el('button', { class: 'btn btn--sm btn--ghost', type: 'button', onclick: function () { openTicket(r.id); } }, [
+          UI.icon('ticket'), 'Ticket'
+        ]),
+        el('div', { class: 'cake__actspacer' }),
+        el('button', {
+          class: 'cake__del', type: 'button', title: 'Delete this cake',
+          'aria-label': 'Delete ' + name,
+          onclick: function () { removeCake(r); }
+        }, [UI.icon('trash')])
       ])
     ]);
   }
@@ -118,7 +132,9 @@ window.Recipes = (function () {
 
     /* ── back bar ── */
     var backbar = el('div', { class: 'backbar' }, [
-      el('button', { class: 'backbar__btn', type: 'button', text: '← Cakes', onclick: leave })
+      el('button', { class: 'backbar__btn', type: 'button', onclick: leave }, [
+        UI.icon('arrowLeft', { size: 16 }), 'Cakes'
+      ])
     ]);
 
     /* ── main column ── */
@@ -146,9 +162,15 @@ window.Recipes = (function () {
     ]));
 
     main.appendChild(el('div', { class: 'ed__actions' }, [
-      el('button', { class: 'btn btn--sm btn--pink', type: 'button', text: 'Scale', onclick: function () { openScale(r.id); } }),
-      el('button', { class: 'btn btn--sm btn--ghost', type: 'button', text: 'Duplicate', onclick: function () { duplicate(r.id); } }),
-      el('button', { class: 'btn btn--sm btn--blue', type: 'button', text: 'Open order ticket', onclick: function () { openTicket(r.id); } })
+      el('button', { class: 'btn btn--sm btn--ghost', type: 'button', onclick: function () { openScale(r.id); } }, [
+        UI.icon('scale'), 'Scale'
+      ]),
+      el('button', { class: 'btn btn--sm btn--ghost', type: 'button', onclick: function () { duplicate(r.id); } }, [
+        UI.icon('duplicate'), 'Duplicate'
+      ]),
+      el('button', { class: 'btn btn--sm btn--ghost', type: 'button', onclick: function () { openTicket(r.id); } }, [
+        UI.icon('ticket'), 'Ticket'
+      ])
     ]));
 
     /* ── ingredient lines ── */
@@ -168,14 +190,14 @@ window.Recipes = (function () {
             document.createTextNode('Add an ingredient there first, then it shows up here.')
           ])
         : el('button', {
-            class: 'btn btn--ghost btn--wide', type: 'button', text: '+ Add ingredient line',
+            class: 'btn btn--ghost btn--wide', type: 'button',
             onclick: function () {
               var first = S.ingredients()[0];
               S.addLine(r.id, first ? first.id : '');
               renderLines();
               update();
             }
-          })
+          }, [UI.icon('plus'), 'Add ingredient line'])
     ]));
 
     /* ── share bar ── */
@@ -277,6 +299,7 @@ window.Recipes = (function () {
 
     renderLines();
     update();
+    setOutOpen(window.matchMedia('(min-width:900px)').matches);
   }
 
   function removeCake(r) {
@@ -368,7 +391,7 @@ window.Recipes = (function () {
     unitSel.className += ' ln-unit';
 
     var del = el('button', {
-      class: 'line__del ln-del', type: 'button', text: '✕',
+      class: 'line__del ln-del', type: 'button',
       title: 'Remove this line',
       'aria-label': 'Remove ' + (ing ? ing.name : 'this line'),
       onclick: function () {
@@ -385,7 +408,7 @@ window.Recipes = (function () {
           });
         }
       }
-    });
+    }, [UI.icon('close', { size: 16 })]);
 
     var perEl = el('span', { text: '' });
     var costEl = el('b', { text: '' });
@@ -414,34 +437,109 @@ window.Recipes = (function () {
     var out = el('div', { class: 'out', id: 'out' });
     refs.out = out;
 
+    refs.peekLabel = el('span', { class: 'out__label', text: 'Cake costing' });
     refs.peekCost = el('span', { class: 'out__v', text: '' });
     refs.peekPrice = el('span', { class: 'out__price', text: '' });
-    refs.chev = el('span', { class: 'out__chev', text: 'Details ▲' });
+    refs.chevText = el('span', { class: 'out__chevtext', text: 'Details' });
+    refs.chevIcon = el('span', { class: 'out__chevicon' }, [UI.icon('chevronUp', { size: 18 })]);
+    refs.chev = el('span', { class: 'out__chev' }, [refs.chevText, refs.chevIcon]);
 
     var peek = el('button', {
-      class: 'out__peek', type: 'button', 'aria-expanded': 'false',
-      onclick: function () {
-        var open = out.classList.toggle('is-open');
-        peek.setAttribute('aria-expanded', open ? 'true' : 'false');
-        refs.chev.textContent = open ? 'Details ▼' : 'Details ▲';
-      }
+      class: 'out__peek', type: 'button',
+      'aria-expanded': 'false',
+      'aria-controls': 'out-full',
+      onclick: function () { setOutOpen(!out.classList.contains('is-open')); }
     }, [
-      el('span', { class: 'out__peekcell' }, [
-        el('span', { class: 'out__k', text: 'Total cost' }),
-        refs.peekCost
-      ]),
-      el('span', { class: 'out__peekcell' }, [
-        el('span', { class: 'out__k', text: 'Charge' }),
-        refs.peekPrice
+      refs.peekLabel,
+      el('span', { class: 'out__peeksum' }, [
+        el('span', { class: 'out__peekcell' }, [
+          el('span', { class: 'out__k', text: 'Total cost' }),
+          refs.peekCost
+        ]),
+        el('span', { class: 'out__peekcell out__peekcell--charge' }, [
+          el('span', { class: 'out__k', text: 'Charge' }),
+          refs.peekPrice
+        ])
       ]),
       refs.chev
     ]);
+    refs.peek = peek;
 
-    refs.outFull = el('div', { class: 'out__full' });
+    refs.outFull = el('div', { class: 'out__full', id: 'out-full' });
+    refs.outFullClip = el('div', { class: 'out__fullclip' });
+    refs.outFull.appendChild(refs.outFullClip);
 
-    out.appendChild(el('div', { class: 'out__grab', 'aria-hidden': 'true' }));
+    var grab = el('div', {
+      class: 'out__grab',
+      'aria-hidden': 'true',
+      onclick: function (e) {
+        e.stopPropagation();
+        setOutOpen(!out.classList.contains('is-open'));
+      }
+    });
+
+    out.appendChild(grab);
     out.appendChild(el('div', { class: 'out__inner' }, [peek, refs.outFull]));
+    bindOutGestures(out);
     return out;
+  }
+
+  function setOutOpen(open) {
+    if (!refs.out) return;
+    /* On wide screens the panel is always expanded — don't fight the layout. */
+    if (window.matchMedia('(min-width:900px)').matches) open = true;
+    refs.out.classList.toggle('is-open', open);
+    if (refs.peek) {
+      refs.peek.setAttribute('aria-expanded', open ? 'true' : 'false');
+      var cost = refs.peekCost ? refs.peekCost.textContent : '';
+      var price = refs.peekPrice ? refs.peekPrice.textContent : '';
+      if (cost && price) {
+        refs.peek.setAttribute(
+          'aria-label',
+          'Cake costing. Total cost ' + cost + ', charge ' + price +
+            '. ' + (open ? 'Hide details' : 'Show details')
+        );
+      }
+    }
+    if (refs.chevText) refs.chevText.textContent = open ? 'Hide' : 'Details';
+    if (refs.chevIcon) {
+      UI.clear(refs.chevIcon);
+      refs.chevIcon.appendChild(UI.icon(open ? 'chevronDown' : 'chevronUp', { size: 18 }));
+    }
+  }
+
+  function bindOutGestures(out) {
+    var startY = null;
+    var dragging = false;
+
+    out.addEventListener('touchstart', function (e) {
+      if (window.matchMedia('(min-width:900px)').matches) return;
+      if (!e.touches || !e.touches.length) return;
+      /* A swipe that starts on the scrollable breakdown belongs to the scroll,
+         unless it is already at the top and being pulled down to close. */
+      var clip = refs.outFullClip;
+      if (clip && e.target.closest && e.target.closest('.out__fullclip') && clip.scrollTop > 0) return;
+      startY = e.touches[0].clientY;
+      dragging = true;
+    }, { passive: true });
+
+    out.addEventListener('touchmove', function (e) {
+      if (!dragging || startY === null) return;
+      var dy = e.touches[0].clientY - startY;
+      /* Pull up to open, pull down to close — require a deliberate swipe. */
+      if (dy < -48) {
+        setOutOpen(true);
+        dragging = false;
+      } else if (dy > 48) {
+        setOutOpen(false);
+        dragging = false;
+      }
+    }, { passive: true });
+
+    out.addEventListener('touchend', function () {
+      dragging = false;
+      startY = null;
+    });
   }
 
   function update() {
@@ -499,6 +597,14 @@ window.Recipes = (function () {
 
     refs.peekCost.textContent = F.eur(c.totalCost);
     refs.peekPrice.textContent = F.eur(c.my ? c.my.price : c.price);
+    if (refs.peek) {
+      refs.peek.setAttribute(
+        'aria-label',
+        'Cake costing. Total cost ' + F.eur(c.totalCost) +
+          ', charge ' + F.eur(c.my ? c.my.price : c.price) +
+          '. ' + (refs.out.classList.contains('is-open') ? 'Hide details' : 'Show details')
+      );
+    }
   }
 
   function renderShare(c) {
@@ -556,7 +662,7 @@ window.Recipes = (function () {
   }
 
   function renderOutFull(c) {
-    var host = refs.outFull;
+    var host = refs.outFullClip;
     UI.clear(host);
 
     if (c.problems.length) {
@@ -609,9 +715,8 @@ window.Recipes = (function () {
 
     host.appendChild(el('button', {
       class: 'btn btn--blue btn--wide', style: 'margin-top:14px', type: 'button',
-      text: 'Open order ticket',
       onclick: function () { openTicket(current.id); }
-    }));
+    }, [UI.icon('ticket'), 'Open order ticket']));
   }
 
   function row(label, value, opts) {
@@ -657,9 +762,14 @@ window.Recipes = (function () {
       function segBtn(label, value) {
         return el('button', {
           class: 'segbtn' + (mode === value ? ' is-on' : ''), type: 'button', text: label,
+          'aria-pressed': mode === value ? 'true' : 'false',
           onclick: function () {
             mode = value;
-            UI.$$('.segbtn', seg).forEach(function (b) { b.classList.toggle('is-on', b.textContent === label); });
+            UI.$$('.segbtn', seg).forEach(function (b) {
+              var on = b.textContent === label;
+              b.classList.toggle('is-on', on);
+              b.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
             renderFields();
           }
         });
@@ -779,13 +889,13 @@ window.Recipes = (function () {
       body.appendChild(preview);
 
       applyBtn = el('button', {
-        class: 'btn btn--primary btn--wide', type: 'button', text: 'Scale this cake',
+        class: 'btn btn--primary btn--wide', type: 'button',
         onclick: function () { apply(false); }
-      });
+      }, [UI.icon('scale'), 'Scale this cake']);
       newBtn = el('button', {
-        class: 'btn btn--ghost btn--wide', type: 'button', text: 'Save as a new cake',
+        class: 'btn btn--ghost btn--wide', type: 'button',
         onclick: function () { apply(true); }
-      });
+      }, [UI.icon('duplicate'), 'Save as a new cake']);
 
       body.appendChild(el('div', { class: 'stack', style: 'margin-top:20px' }, [applyBtn, newBtn]));
 
@@ -842,16 +952,16 @@ window.Recipes = (function () {
 
         var actions = el('div', { class: 'stack' }, [
           el('button', {
-            class: 'btn btn--primary btn--wide', type: 'button', text: 'Save the ticket image',
+            class: 'btn btn--primary btn--wide', type: 'button',
             onclick: function () { download(res); }
-          })
+          }, [UI.icon('download'), 'Save the ticket image'])
         ]);
 
         if (navigator.share && navigator.canShare) {
           actions.appendChild(el('button', {
-            class: 'btn btn--ghost btn--wide', type: 'button', text: 'Share the ticket',
+            class: 'btn btn--ghost btn--wide', type: 'button',
             onclick: function () { share(res, r); }
-          }));
+          }, [UI.icon('share'), 'Share the ticket']));
         }
         wrap.appendChild(actions);
       }).catch(function () {

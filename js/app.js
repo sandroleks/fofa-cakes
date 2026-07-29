@@ -23,17 +23,34 @@
     });
   });
 
-  UI.$('#nav-settings').addEventListener('click', function () { Settings.open(); });
-  UI.$('#add-cake').addEventListener('click', function () { Recipes.newCake(); });
-  UI.$('#add-ingredient').addEventListener('click', function () { Pantry.openForm(null); });
+  var settingsBtn = UI.$('#nav-settings');
+  settingsBtn.appendChild(UI.icon('settings', { size: 20 }));
+  settingsBtn.addEventListener('click', function () {
+    if (UI.$('#view-settings').classList.contains('is-on')) {
+      Recipes.renderList();
+      UI.showView('cakes');
+    } else {
+      Settings.open();
+    }
+  });
+
+  var addCake = UI.$('#add-cake');
+  addCake.appendChild(UI.icon('plus'));
+  addCake.appendChild(document.createTextNode('Add a cake'));
+  addCake.addEventListener('click', function () { Recipes.newCake(); });
+
+  var addIng = UI.$('#add-ingredient');
+  addIng.appendChild(UI.icon('plus'));
+  addIng.appendChild(document.createTextNode('Add ingredient'));
+  addIng.addEventListener('click', function () { Pantry.openForm(null); });
 
   /* Settings is reached from the header, so give it a way back. */
   var settingsView = UI.$('#view-settings');
   var back = UI.el('div', { class: 'backbar' }, [
     UI.el('button', {
-      class: 'backbar__btn', type: 'button', text: '← Cakes',
+      class: 'backbar__btn', type: 'button',
       onclick: function () { Recipes.renderList(); UI.showView('cakes'); }
-    })
+    }, [UI.icon('arrowLeft', { size: 16 }), 'Cakes'])
   ]);
   settingsView.querySelector('.wrap').insertBefore(back, settingsView.querySelector('.viewhead'));
 

@@ -22,6 +22,46 @@ window.UI = (function () {
     return node;
   }
 
+  /* ── icons (Lucide) ────────────────────────────────────
+     https://lucide.dev — stroke icons, currentColor. */
+  var LUCIDE = {
+    arrowLeft: 'ArrowLeft',
+    chevronDown: 'ChevronDown',
+    chevronUp: 'ChevronUp',
+    close: 'X',
+    download: 'Download',
+    duplicate: 'Copy',
+    edit: 'Pencil',
+    plus: 'Plus',
+    scale: 'Scaling',
+    settings: 'Settings',
+    share: 'Share',
+    ticket: 'Ticket',
+    trash: 'Trash2',
+    upload: 'Upload'
+  };
+  function icon(name, opts) {
+    var size = (opts && opts.size) || 16;
+    var lib = window.lucide;
+    var key = LUCIDE[name] || name;
+    var def = lib && (lib[key] || (lib.icons && lib.icons[key.charAt(0).toLowerCase() + key.slice(1)]));
+    if (!lib || !lib.createElement || !def) return el('span', { 'aria-hidden': 'true' });
+    var kebab = key.replace(/([a-z0-9])([A-Z])/g, '$1-$2').replace(/([A-Z])([A-Z][a-z])/g, '$1-$2').toLowerCase();
+    var svg = lib.createElement([
+      def[0],
+      Object.assign({}, def[1], {
+        width: size,
+        height: size,
+        'stroke-width': 1.75,
+        'aria-hidden': 'true',
+        class: 'lucide lucide-' + kebab
+      }),
+      def[2]
+    ]);
+    if (opts && opts.color) svg.style.color = opts.color;
+    return svg;
+  }
+
   function $(sel, root) { return (root || document).querySelector(sel); }
   function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
   function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
@@ -156,8 +196,13 @@ window.UI = (function () {
     sheetEl = $('#sheet');
     sheetBody = $('#sheet-body');
     sheetTitle = $('#sheet-title');
+    var closeBtn = $('.iconbtn--close', sheetEl);
+    if (closeBtn && !closeBtn.querySelector('svg')) {
+      clear(closeBtn);
+      closeBtn.appendChild(icon('close', { size: 18 }));
+    }
     sheetEl.addEventListener('click', function (e) {
-      if (e.target.hasAttribute('data-close')) closeSheet();
+      if (e.target.closest && e.target.closest('[data-close]')) closeSheet();
     });
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && sheetEl && !sheetEl.hidden) closeSheet();
@@ -206,6 +251,11 @@ window.UI = (function () {
       if (on) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
     });
     $('#tabs').hidden = (name === 'recipe' || name === 'settings');
+    var settingsBtn = $('#nav-settings');
+    if (settingsBtn) {
+      settingsBtn.classList.toggle('is-on', name === 'settings');
+      settingsBtn.setAttribute('aria-pressed', name === 'settings' ? 'true' : 'false');
+    }
     window.scrollTo(0, 0);
   }
 
@@ -219,7 +269,7 @@ window.UI = (function () {
   }
 
   return {
-    el: el, $: $, $$: $$, clear: clear,
+    el: el, $: $, $$: $$, clear: clear, icon: icon,
     numberField: numberField, textField: textField, dateField: dateField, select: select,
     openSheet: openSheet, closeSheet: closeSheet, initSheet: initSheet, isSheetOpen: isSheetOpen,
     toast: toast, showView: showView, emptyState: emptyState
