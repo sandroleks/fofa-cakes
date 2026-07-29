@@ -73,8 +73,6 @@ window.MenuTab = (function () {
         onclick: generate
       }, [UI.icon('image'), 'Generate poster'])
     ]));
-
-    host.appendChild(el('div', { id: 'menu-preview', class: 'menupreview', hidden: true }));
   }
 
   /* A row is a body you can expand plus a switch that stays its own target —
@@ -174,6 +172,8 @@ window.MenuTab = (function () {
     return row;
   }
 
+  /* Same sheet component as Add ingredient and the order ticket — bottom
+     backdrop on a phone, centered modal on desktop. */
   function generate() {
     var selected = S.recipes().filter(function (r) { return r.menuVisible; });
     if (!selected.length) {
@@ -181,63 +181,57 @@ window.MenuTab = (function () {
       return;
     }
 
-    var preview = UI.$('#menu-preview');
-    preview.hidden = false;
-    UI.clear(preview);
-    preview.appendChild(el('p', { class: 'menupreview__hint', text: 'Drawing…' }));
-
     var items = selected.map(itemModel);
 
-    Menu.render({ title: title(), items: items }).then(function (res) {
-      UI.clear(preview);
+    UI.openSheet('Poster', function (body) {
+      var wrap = el('div', { class: 'postersheet' }, [
+        el('p', { class: 'menupreview__hint', text: 'Drawing…' })
+      ]);
+      body.appendChild(wrap);
 
-      if (res.slideCount > 1) {
-        preview.appendChild(el('p', {
-          class: 'menupreview__hint',
-          text: res.slideCount + ' slides — swipe through on Instagram, or save each image.'
-        }));
-      } else {
-        preview.appendChild(el('p', {
-          class: 'menupreview__hint',
-          text: 'Press and hold to save, then post to your story.'
-        }));
-      }
+      Menu.render({ title: title(), items: items }).then(function (res) {
+        UI.clear(wrap);
 
-      res.slides.forEach(function (slide) {
-        var wrap = el('div', { class: 'menupreview__slide' }, [
-          res.slideCount > 1
-            ? el('div', {
-                class: 'menupreview__label',
-                text: 'Slide ' + slide.index + ' of ' + res.slideCount
-              })
-            : null,
-          el('img', {
-            src: slide.dataURL,
-            alt: 'Menu poster slide ' + slide.index + ' of ' + res.slideCount,
-            class: 'menupreview__img'
-          }),
-          el('div', { class: 'stack' }, [
-            el('button', {
-              class: 'btn btn--primary btn--wide', type: 'button',
-              onclick: function () { download(slide, res.slideCount); }
-            }, [UI.icon('download'), 'Save image']),
-            canShareFiles()
-              ? el('button', {
-                  class: 'btn btn--ghost btn--wide', type: 'button',
-                  onclick: function () { share(slide, res.slideCount); }
-                }, [UI.icon('share'), 'Share'])
-              : null
-          ])
-        ]);
-        preview.appendChild(wrap);
+        wrap.appendChild(el('p', {
+          class: 'menupreview__hint',
+          text: res.slideCount > 1
+            ? res.slideCount + ' slides — swipe through on Instagram, or save each image.'
+            : 'Press and hold to save, then post to your story.'
+        }));
+
+        res.slides.forEach(function (slide) {
+          wrap.appendChild(el('div', { class: 'menupreview__slide' }, [
+            res.slideCount > 1
+              ? el('div', {
+                  class: 'menupreview__label',
+                  text: 'Slide ' + slide.index + ' of ' + res.slideCount
+                })
+              : null,
+            el('img', {
+              src: slide.dataURL,
+              alt: 'Menu poster slide ' + slide.index + ' of ' + res.slideCount,
+              class: 'menupreview__img'
+            }),
+            el('div', { class: 'stack' }, [
+              el('button', {
+                class: 'btn btn--primary btn--wide', type: 'button',
+                onclick: function () { download(slide, res.slideCount); }
+              }, [UI.icon('download'), 'Save image']),
+              canShareFiles()
+                ? el('button', {
+                    class: 'btn btn--ghost btn--wide', type: 'button',
+                    onclick: function () { share(slide, res.slideCount); }
+                  }, [UI.icon('share'), 'Share'])
+                : null
+            ])
+          ]));
+        });
+      }).catch(function () {
+        UI.clear(wrap);
+        wrap.appendChild(el('div', { class: 'blockmsg' }, [
+          document.createTextNode('Could not draw the poster. Close and try again.')
+        ]));
       });
-
-      preview.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }).catch(function () {
-      UI.clear(preview);
-      preview.appendChild(el('div', { class: 'blockmsg' }, [
-        document.createTextNode('Could not draw the poster. Try again.')
-      ]));
     });
   }
 

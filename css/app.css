@@ -1070,7 +1070,8 @@ input,select,textarea{font:inherit;color:inherit}
 
 .menuacts{margin-top:24px;display:flex;justify-content:flex-start}
 
-.menupreview{margin-top:28px}
+/* Poster sheet — same shape as .ticketwrap, drawn inside UI.openSheet. */
+.postersheet{text-align:center}
 .menupreview__hint{
   margin:0 auto 16px;font-size:13px;color:var(--ink-52);
   text-align:center;max-width:36ch;
