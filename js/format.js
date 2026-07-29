@@ -63,16 +63,16 @@ window.F = (function () {
     return isFinite(v) ? v : null;
   }
 
-  /** For prefilling inputs: 1.5 -> "1,5" (comma, because that's her keyboard) */
+  /**
+   * For prefilling inputs: 1.5 -> "1,5" (comma, because that's her keyboard).
+   * A scaled amount like 149.38271604938272 is truthful but unreadable in a
+   * field, so the prefill shows four decimals — far past any kitchen scale.
+   * The stored value stays exact until she types over it.
+   */
   function toInput(n) {
     if (n === null || n === undefined || !isFinite(n)) return '';
-    return String(n).replace('.', ',');
-  }
-
-  /** Round up to the nearest step. ceilTo(64.9, 5) -> 65 */
-  function ceilTo(n, step) {
-    if (!step || step <= 0) return n;
-    return Math.ceil((n - 1e-9) / step) * step;
+    var v = Math.abs(n) >= 1e-4 ? Math.round(n * 1e4) / 1e4 : n;
+    return String(v).replace('.', ',');
   }
 
   /** "20 Jul 2026" — short, unambiguous, no locale month-name surprises. */
@@ -95,7 +95,7 @@ window.F = (function () {
 
   return {
     eur: eur, eurDelta: eurDelta, unitCost: unitCost, num: num, pct: pct,
-    factor: factor, parseNum: parseNum, toInput: toInput, ceilTo: ceilTo,
+    factor: factor, parseNum: parseNum, toInput: toInput,
     shortDate: shortDate, todayISO: todayISO
   };
 })();

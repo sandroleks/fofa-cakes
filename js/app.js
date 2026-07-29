@@ -3,6 +3,7 @@
 
   S.load();
   UI.initSheet();
+  UI.initToasts();
 
   Pantry.render();
   Recipes.renderList();
@@ -50,7 +51,7 @@
     UI.el('button', {
       class: 'backbar__btn', type: 'button',
       onclick: function () { Recipes.renderList(); UI.showView('cakes'); }
-    }, [UI.icon('arrowLeft', { size: 16 }), 'Cakes'])
+    }, [UI.icon('arrowLeft', { size: 16 }), 'All cakes'])
   ]);
   settingsView.querySelector('.wrap').insertBefore(back, settingsView.querySelector('.viewhead'));
 

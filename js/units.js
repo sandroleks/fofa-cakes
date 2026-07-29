@@ -46,11 +46,11 @@ window.U = (function () {
   function mismatchMessage(ingredientName, pricedFamily) {
     var f = FAMILIES[pricedFamily];
     var name = ingredientName || 'This ingredient';
-    if (!f) return name + ' has no usable unit. Open it in the pantry and set the package amount.';
+    if (!f) return name + ' has no unit set. Fix it in the pantry.';
     if (pricedFamily === 'count') {
-      return name + ' is priced per piece. Enter the amount in pieces.';
+      return name + ' is priced per piece. Use pieces.';
     }
-    return name + ' is priced by ' + f.word + '. Enter the amount in ' + f.enter + '.';
+    return name + ' is priced by ' + f.word + '. Use ' + f.enter + '.';
   }
 
   /** A sensible unit to offer for an ingredient's family. */

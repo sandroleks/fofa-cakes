@@ -178,6 +178,7 @@ window.UI = (function () {
     buildBody(sheetBody);
     sheetEl.hidden = false;
     document.body.style.overflow = 'hidden';
+    scheduleToastInset();
     var focusable = sheetBody.querySelector('input,select,button,textarea');
     if (focusable) focusable.focus();
     else $('.iconbtn--close', sheetEl).focus();
@@ -187,6 +188,7 @@ window.UI = (function () {
     if (!sheetEl || sheetEl.hidden) return;
     sheetEl.hidden = true;
     document.body.style.overflow = '';
+    scheduleToastInset();
     clear(sheetBody);
     if (lastFocus && lastFocus.isConnected) lastFocus.focus();
     lastFocus = null;
@@ -212,6 +214,49 @@ window.UI = (function () {
   function isSheetOpen() { return sheetEl && !sheetEl.hidden; }
 
   /* ── toasts ────────────────────────────────────────────── */
+  var toastInsetTimer;
+  var toastAnchorObserver;
+
+  function syncToastInset() {
+    var inset = 12;
+    if (window.matchMedia('(max-width:899px)').matches && document.body.classList.contains('is-recipe')) {
+      var out = document.getElementById('out');
+      if (out) inset = Math.ceil(out.getBoundingClientRect().height) + 8;
+    }
+    document.documentElement.style.setProperty('--toast-inset', inset + 'px');
+  }
+
+  function scheduleToastInset() {
+    syncToastInset();
+    requestAnimationFrame(syncToastInset);
+    clearTimeout(toastInsetTimer);
+    toastInsetTimer = setTimeout(syncToastInset, 320);
+  }
+
+  function watchToastAnchor(node) {
+    if (toastAnchorObserver) {
+      toastAnchorObserver.disconnect();
+      toastAnchorObserver = null;
+    }
+    if (!node || !window.ResizeObserver) return;
+    toastAnchorObserver = new ResizeObserver(function () { syncToastInset(); });
+    toastAnchorObserver.observe(node);
+    scheduleToastInset();
+  }
+
+  function unwatchToastAnchor() {
+    if (toastAnchorObserver) {
+      toastAnchorObserver.disconnect();
+      toastAnchorObserver = null;
+    }
+    scheduleToastInset();
+  }
+
+  function initToasts() {
+    window.addEventListener('resize', scheduleToastInset, { passive: true });
+    scheduleToastInset();
+  }
+
   function toast(opts) {
     var host = $('#toasts');
     var node = el('div', { class: 'toast' + (opts.tone === 'pink' ? ' toast--pink' : ''), role: 'status' }, [
@@ -251,6 +296,8 @@ window.UI = (function () {
       if (on) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
     });
     $('#tabs').hidden = (name === 'recipe' || name === 'settings');
+    document.body.classList.toggle('is-recipe', name === 'recipe');
+    scheduleToastInset();
     var settingsBtn = $('#nav-settings');
     if (settingsBtn) {
       settingsBtn.classList.toggle('is-on', name === 'settings');
@@ -272,6 +319,8 @@ window.UI = (function () {
     el: el, $: $, $$: $$, clear: clear, icon: icon,
     numberField: numberField, textField: textField, dateField: dateField, select: select,
     openSheet: openSheet, closeSheet: closeSheet, initSheet: initSheet, isSheetOpen: isSheetOpen,
+    initToasts: initToasts, syncToastInset: syncToastInset, scheduleToastInset: scheduleToastInset,
+    watchToastAnchor: watchToastAnchor, unwatchToastAnchor: unwatchToastAnchor,
     toast: toast, showView: showView, emptyState: emptyState
   };
 })();

@@ -30,11 +30,11 @@ window.C = (function () {
 
     if (!line.ingredientId) {
       return { cost: 0, ok: false, problem: 'no-ingredient', name: '',
-        message: 'Pick an ingredient for this line.' };
+        message: 'Choose an ingredient.' };
     }
     if (!ing) {
       return { cost: 0, ok: false, problem: 'gone', name: '',
-        message: 'This ingredient is no longer in the pantry. Pick another one, or remove the line.' };
+        message: 'This ingredient was removed from the pantry.' };
     }
     if (!U.compatible(line.unit, ing.unit)) {
       return { cost: 0, ok: false, problem: 'unit', ingredient: ing, name: ing.name,
@@ -44,23 +44,24 @@ window.C = (function () {
     var per = unitCostOf(ing);
     if (per === null) {
       return { cost: 0, ok: false, problem: 'no-price', ingredient: ing, name: ing.name,
-        message: ing.name + ' has no usable package price yet. Open it in the pantry and set the price and package amount.' };
+        message: 'Set the package price and amount for ' + ing.name + ' in the pantry.' };
     }
     if (line.amount === null || line.amount === undefined || !isFinite(line.amount)) {
       return { cost: 0, ok: false, problem: 'no-amount', ingredient: ing, name: ing.name,
-        message: 'Enter how much ' + ing.name + ' this cake uses.' };
+        message: 'Enter an amount.' };
     }
     if (line.amount < 0) {
       return { cost: 0, ok: false, problem: 'negative', ingredient: ing, name: ing.name,
-        message: 'Amounts can\'t be negative. Enter a positive amount.' };
+        message: 'Amount cannot be negative.' };
     }
     var base = U.toBase(line.amount, line.unit);
     return { cost: per * base, ok: true, problem: null, ingredient: ing, name: ing.name, perBase: per };
   }
 
   /**
-   * Full costing for a recipe.
-   * settings supplies hourly rate, floor and rounding step.
+   * Full costing for a recipe. settings supplies the hourly rate.
+   * Nothing is rounded, floored or capped — the price is the total cost
+   * plus the markup, to the cent.
    */
   function costRecipe(recipe, lookup, settings) {
     var lines = recipe.lines.map(function (l) {
@@ -84,17 +85,9 @@ window.C = (function () {
     var totalCost = ingredientCost + extrasCost + labourCost;
 
     var markup = num(recipe.markup);
-    var rawPrice = totalCost * (1 + markup / 100);
-    var roundedPrice = F.ceilTo(rawPrice, num(settings.roundTo) || 5);
-
-    var floor = num(settings.floor);
-    var floorApplied = roundedPrice < floor;
-    var price = floorApplied ? floor : roundedPrice;
-
-    var slices = Math.max(1, Math.round(num(recipe.slices) || 1));
+    var price = totalCost * (1 + markup / 100);
 
     var profit = price - totalCost;
-    var margin = price > 0 ? (profit / price) * 100 : 0;
 
     var out = {
       lines: lines,
@@ -104,16 +97,9 @@ window.C = (function () {
       hours: hours, rate: rate, labourCost: labourCost,
       totalCost: totalCost,
       markup: markup,
-      rawPrice: rawPrice,
-      roundedPrice: roundedPrice,
-      floor: floor,
-      floorApplied: floorApplied,
       price: price,
-      slices: slices,
-      costPerSlice: totalCost / slices,
-      pricePerSlice: price / slices,
       profit: profit,
-      margin: margin,
+      margin: marginOf(profit, price),
       share: shareOf(lines, ingredientCost)
     };
 
@@ -123,9 +109,7 @@ window.C = (function () {
       out.my = {
         price: mp,
         profit: mp - totalCost,
-        margin: mp > 0 ? ((mp - totalCost) / mp) * 100 : 0,
-        perSlice: mp / slices,
-        belowFloor: mp < floor,
+        margin: marginOf(mp - totalCost, mp),
         belowCost: mp < totalCost
       };
     }
@@ -135,6 +119,11 @@ window.C = (function () {
 
   function num(v) {
     return (typeof v === 'number' && isFinite(v)) ? v : 0;
+  }
+
+  /* Share of the price she keeps. Undefined at a price of nothing. */
+  function marginOf(profit, price) {
+    return price === 0 ? 0 : (profit / price) * 100;
   }
 
   /* Where the money goes. Heaviest first, tail merged so the bar stays readable. */
@@ -165,7 +154,7 @@ window.C = (function () {
 
     if (tail.length) {
       var rest = tail.reduce(function (s, it) { return s + it.cost; }, 0);
-      segs.push({ name: 'everything else', cost: rest, pct: (rest / total) * 100, colour: TAIL_COLOUR });
+      segs.push({ name: 'Other', cost: rest, pct: (rest / total) * 100, colour: TAIL_COLOUR });
     }
     return segs;
   }

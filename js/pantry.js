@@ -31,17 +31,14 @@ window.Pantry = (function () {
     });
 
     if (!changed.length) {
-      UI.toast({
-        title: 'Saved ' + ingredientName,
-        body: 'No cake prices moved — the change was too small to cross a 5 € step.'
-      });
+      UI.toast({ title: 'Saved ' + ingredientName });
       return;
     }
 
     UI.toast({
       tone: 'pink',
-      title: changed.length === 1 ? '1 cake repriced' : changed.length + ' cakes repriced',
-      body: 'Because ' + ingredientName + ' changed.',
+      title: changed.length === 1 ? '1 cake updated' : changed.length + ' cakes updated',
+      body: ingredientName + ' changed.',
       lines: changed,
       ms: 9000
     });
@@ -56,9 +53,9 @@ window.Pantry = (function () {
     var items = S.ingredients();
     if (!items.length) {
       host.appendChild(UI.emptyState({
-        title: 'Fill the pantry first',
-        body: 'Add the things you buy — flour, butter, that expensive pistachio paste. Prices from the package, not per gram.',
-        action: 'Add your first ingredient',
+        title: 'No ingredients yet',
+        body: 'Add what you buy: flour, butter, cream. Use the package price and size.',
+        action: 'Add ingredient',
         onAction: function () { openForm(null); }
       }));
       return;
@@ -71,32 +68,28 @@ window.Pantry = (function () {
 
   function row(ing) {
     var derived = C.unitCostLabel(ing);
-    var used = S.recipesUsing(ing.id).length;
+    var hasCost = !!derived;
 
-    var meta = [];
-    if (ing.note) meta.push(ing.note);
-    if (ing.checked) meta.push('checked ' + F.shortDate(ing.checked));
-    if (used) meta.push('in ' + used + (used === 1 ? ' cake' : ' cakes'));
-
-    return el('div', { class: 'ing' }, [
-      el('div', { class: 'ing__main' }, [
+    var open = el('button', {
+      class: 'ing__open', type: 'button',
+      'aria-label': 'Edit ' + ing.name,
+      onclick: function () { openForm(ing); }
+    }, [
+      el('div', { class: 'ing__top' }, [
         el('div', { class: 'ing__name', text: ing.name }),
         el('div', {
-          class: 'ing__derived',
-          text: derived || 'No unit cost yet — add the package amount'
-        }),
-        meta.length ? el('div', { class: 'ing__note', text: meta.join(' · ') }) : null
+          class: 'ing__cost' + (hasCost ? '' : ' ing__cost--missing'),
+          text: derived || 'No unit cost'
+        })
       ]),
-      el('div', { class: 'ing__pkg' }, [
-        el('b', { text: F.eur(ing.price) }),
-        el('span', { text: F.num(ing.amount, 2) + ' ' + U.label(ing.unit) })
-      ]),
-      el('button', {
-        class: 'btn btn--sm btn--ghost ing__edit', type: 'button',
-        'aria-label': 'Edit ' + ing.name,
-        onclick: function () { openForm(ing); }
-      }, [UI.icon('edit'), 'Edit'])
+      el('div', {
+        class: 'ing__pkg',
+        text: F.eur(ing.price) + ' · ' + F.num(ing.amount, 2) + ' ' + U.label(ing.unit)
+      }),
+      ing.note ? el('div', { class: 'ing__note', text: ing.note }) : null
     ]);
+
+    return el('div', { class: 'ing' }, [open]);
   }
 
   /* ── add / edit form ──────────────────────────────────── */
@@ -115,15 +108,14 @@ window.Pantry = (function () {
         var fake = { price: draft.price, amount: draft.amount, unit: draft.unit };
         var lbl = C.unitCostLabel(fake);
         derivedNote.textContent = lbl
-          ? 'That works out at ' + lbl + '. Fofa uses this everywhere — you never divide.'
-          : 'Enter the package price and amount, and the cost per ' + (U.baseOf(draft.unit) || 'unit') + ' appears here.';
+          ? 'Unit cost: ' + lbl
+          : 'Enter price and amount to see the unit cost.';
       }
 
       var nameF = UI.textField({
         label: 'Name',
         value: draft.name,
         placeholder: 'Mascarpone Galbani 500 g',
-        hint: 'Put the package size in the name if it helps you recognise it in the shop.',
         onValue: function (v) { draft.name = v; }
       });
 
@@ -146,11 +138,11 @@ window.Pantry = (function () {
         label: 'Unit',
         value: draft.unit,
         options: [
-          { value: 'g', label: 'g — grams' },
-          { value: 'kg', label: 'kg — kilograms' },
-          { value: 'ml', label: 'ml — millilitres' },
-          { value: 'L', label: 'L — litres' },
-          { value: 'piece', label: 'piece — eggs, bases, boxes' }
+          { value: 'g', label: 'g' },
+          { value: 'kg', label: 'kg' },
+          { value: 'ml', label: 'ml' },
+          { value: 'L', label: 'L' },
+          { value: 'piece', label: 'piece' }
         ],
         onValue: function (v) { draft.unit = v; refreshDerived(); }
       });
@@ -158,13 +150,13 @@ window.Pantry = (function () {
       var noteF = UI.textField({
         label: 'Shop or brand',
         value: draft.note,
-        placeholder: 'Continente · Mercado do Bolhão',
+        placeholder: 'Continente',
         hint: 'Optional.',
         onValue: function (v) { draft.note = v; }
       });
 
       var dateF = UI.dateField({
-        label: 'Price last checked',
+        label: 'Last checked',
         value: draft.checked,
         onValue: function (v) { draft.checked = v; }
       });
@@ -192,7 +184,7 @@ window.Pantry = (function () {
         body.appendChild(el('div', { class: 'row row--end', style: 'margin-top:6px' }, [
           el('button', {
             class: 'linkbtn linkbtn--danger', type: 'button',
-            text: 'Remove from pantry',
+            text: 'Remove',
             onclick: function () { remove(existing); }
           })
         ]));
@@ -201,13 +193,12 @@ window.Pantry = (function () {
       function submit() {
         UI.clear(errBox);
         var problems = [];
-        if (!draft.name.trim()) problems.push('Give the ingredient a name so you can find it in a recipe.');
-        if (draft.price === null || draft.price < 0) problems.push('Enter what you paid for the package, in euros.');
-        if (draft.amount === null || !(draft.amount > 0)) problems.push('Enter how much is in the package — more than zero.');
+        if (!draft.name.trim()) problems.push('Name is required.');
+        if (draft.price === null || draft.price < 0) problems.push('Enter the package price.');
+        if (draft.amount === null || !(draft.amount > 0)) problems.push('Enter the package amount.');
         if (problems.length) {
           errBox.appendChild(el('div', { class: 'blockmsg' }, [
-            el('b', { text: problems.length === 1 ? 'One thing missing' : 'A few things missing' }),
-            el('div', { text: ' ' + problems.join(' ') })
+            document.createTextNode(problems.join(' '))
           ]));
           return;
         }
@@ -217,7 +208,7 @@ window.Pantry = (function () {
         if (isNew) {
           S.addIngredient(draft);
           UI.closeSheet();
-          UI.toast({ title: 'Saved ' + draft.name, body: 'It\'s in the pantry, ready to use in a cake.' });
+          UI.toast({ title: 'Saved ' + draft.name });
           return;
         }
 
@@ -240,8 +231,8 @@ window.Pantry = (function () {
     UI.closeSheet();
 
     var body = using.length
-      ? 'Its lines in ' + using.map(function (r) { return r.name || 'Untitled cake'; }).join(', ') +
-        ' are now blocked until you pick another ingredient.'
+      ? 'Used in ' + using.map(function (r) { return r.name || 'Untitled cake'; }).join(', ') +
+        '. Those lines need a new ingredient.'
       : null;
 
     UI.toast({
@@ -249,10 +240,10 @@ window.Pantry = (function () {
       body: body,
       ms: 9000,
       action: {
-        label: 'Put it back',
+        label: 'Undo',
         run: function () {
           S.restoreIngredient(removed.item, removed.index);
-          UI.toast({ title: ing.name + ' is back in the pantry.' });
+          UI.toast({ title: 'Restored ' + ing.name });
         }
       }
     });

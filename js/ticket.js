@@ -285,37 +285,31 @@ window.Ticket = (function () {
     var price = usingMy ? costed.my.price : costed.price;
     var profit = usingMy ? costed.my.profit : costed.profit;
     var margin = usingMy ? costed.my.margin : costed.margin;
-    var perSlice = usingMy ? costed.my.perSlice : costed.pricePerSlice;
 
     var priceNote = null, priceColour = CARAMEL, priceNoteColour = CARAMEL;
     if (usingMy) {
       if (costed.my.belowCost) {
-        priceNote = 'This is under what the cake costs you. Fofa suggests ' + F.eur(costed.price) + '.';
+        priceNote = 'Below cost. Calculated: ' + F.eur(costed.price) + '.';
         priceColour = BERRY; priceNoteColour = BERRY;
-      } else if (costed.my.belowFloor) {
-        priceNote = 'Below your ' + F.eur(costed.floor) + ' minimum. Fofa suggests ' + F.eur(costed.price) + '.';
-        priceNoteColour = BERRY;
+      } else {
+        priceNote = 'Calculated: ' + F.eur(costed.price) + '.';
       }
-    } else if (costed.floorApplied) {
-      priceNote = 'This is your ' + F.eur(costed.floor) + ' minimum, not the maths. The markup worked out at ' + F.eur(costed.roundedPrice) + '.';
     }
 
     return {
       name: recipe.name || 'Untitled cake',
-      eyebrow: F.num(recipe.tinCm, 1) + ' cm · ' + costed.slices + ' slices',
+      eyebrow: recipe.tinCm > 0 ? F.num(recipe.tinCm, 1) + ' cm tin' : 'Full cake',
       date: F.shortDate(F.todayISO()),
       rows: rows,
       totalCost: F.eur(costed.totalCost),
-      priceLabel: usingMy ? 'Your price' : 'Suggested price',
+      priceLabel: usingMy ? 'Your price' : 'Price',
       price: F.eur(price),
       priceColour: priceColour,
       priceNote: priceNote,
       priceNoteColour: priceNoteColour,
       footRows: [
-        { label: 'Cost per slice', value: F.eur(costed.costPerSlice) },
-        { label: 'Price per slice', value: F.eur(perSlice) },
         { label: 'Profit', value: F.eur(profit), opts: { valueColour: profit < 0 ? BERRY : INK } },
-        { label: 'Real margin', value: F.pct(margin), opts: { valueColour: margin < 0 ? BERRY : INK } }
+        { label: 'Margin', value: F.pct(margin), opts: { valueColour: margin < 0 ? BERRY : INK } }
       ],
       share: costed.share
     };

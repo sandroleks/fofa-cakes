@@ -4,12 +4,11 @@ window.Settings = (function () {
   var el = UI.el;
 
   var FIELDS = [
-    { key: 'hourlyRate', label: 'Your hourly rate', unit: '€', hint: 'What an hour of your work is worth. Used on every cake.' },
-    { key: 'box',        label: 'Box & packaging',  unit: '€', hint: 'Default per cake. You can change it on a single cake.' },
-    { key: 'energy',     label: 'Electricity & gas', unit: '€', hint: 'Rough cost of one bake.' },
-    { key: 'delivery',   label: 'Delivery',         unit: '€', hint: 'Leave at 0 if they collect it themselves.' },
-    { key: 'markup',     label: 'Default markup',   unit: '%', hint: 'Where the slider starts on a new cake.' },
-    { key: 'floor',      label: 'Your minimum price', unit: '€', hint: 'No cake is ever priced below this, whatever the maths says.' }
+    { key: 'hourlyRate', label: 'Hourly rate', unit: '€', hint: 'Used for labour on every cake.' },
+    { key: 'box',        label: 'Box & packaging',  unit: '€', hint: 'Default per cake.' },
+    { key: 'energy',     label: 'Electricity & gas', unit: '€', hint: 'Default per bake.' },
+    { key: 'delivery',   label: 'Delivery',         unit: '€', hint: '0 if they collect it.' },
+    { key: 'markup',     label: 'Markup',           unit: '%', hint: 'Added on top of total cost.' }
   ];
 
   function render() {
@@ -51,8 +50,7 @@ window.Settings = (function () {
     setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
     UI.toast({
       title: 'Backup saved',
-      body: payload.ingredients.length + ' ingredients and ' + payload.recipes.length +
-        ' cakes. Keep the file somewhere you\'ll find it again.'
+      body: payload.ingredients.length + ' ingredients, ' + payload.recipes.length + ' cakes.'
     });
   }
 
@@ -71,14 +69,14 @@ window.Settings = (function () {
       if (!file) return;
 
       var reader = new FileReader();
-      reader.onerror = function () { showError('That file couldn\'t be read. Try choosing it again.'); };
+      reader.onerror = function () { showError('Could not read that file. Try again.'); };
       reader.onload = function () {
         var data;
         try { data = JSON.parse(String(reader.result)); }
-        catch (e) { showError('That isn\'t a Fofa Cost backup — it isn\'t valid JSON. Choose the .json file you exported.'); return; }
+        catch (e) { showError('Not a valid backup file.'); return; }
 
         if (!data || typeof data !== 'object' || (!Array.isArray(data.ingredients) && !Array.isArray(data.recipes))) {
-          showError('That file has no pantry or cakes in it. Choose the .json file you exported from Fofa Cost.');
+          showError('That file has no pantry or cakes.');
           return;
         }
 
@@ -104,18 +102,18 @@ window.Settings = (function () {
         el('b', { text: fileName }),
         el('div', { style: 'margin-top:6px' }, [
           document.createTextNode(
-            'Holds ' + preview.ingredients.length + ' ingredients and ' + preview.recipes.length + ' cakes.'
+            preview.ingredients.length + ' ingredients, ' + preview.recipes.length + ' cakes.'
           )
         ]),
         el('div', { style: 'margin-top:6px' }, [
           document.createTextNode(
-            'Importing replaces what\'s on this device now — ' + now.ingredients.length +
-            ' ingredients and ' + now.recipes.length + ' cakes. This one can\'t be undone.'
+            'Replaces what is on this device now (' + now.ingredients.length +
+            ' ingredients, ' + now.recipes.length + ' cakes). This cannot be undone.'
           )
         ]),
         el('div', { class: 'importbox__row' }, [
           el('button', {
-            class: 'btn btn--danger', type: 'button', text: 'Replace my data',
+            class: 'btn btn--danger', type: 'button', text: 'Replace data',
             onclick: function () {
               S.replaceAll(preview);
               box.hidden = true;
@@ -125,12 +123,12 @@ window.Settings = (function () {
               Pantry.render();
               UI.toast({
                 title: 'Backup imported',
-                body: preview.ingredients.length + ' ingredients and ' + preview.recipes.length + ' cakes are in place.'
+                body: preview.ingredients.length + ' ingredients, ' + preview.recipes.length + ' cakes.'
               });
             }
           }),
           el('button', {
-            class: 'btn btn--ghost', type: 'button', text: 'Keep what I have',
+            class: 'btn btn--ghost', type: 'button', text: 'Cancel',
             onclick: function () { box.hidden = true; UI.clear(box); }
           })
         ])
@@ -148,7 +146,7 @@ window.Settings = (function () {
     btn.addEventListener('click', function () {
       if (!armed) {
         armed = true;
-        btn.textContent = 'Tap again to reset everything';
+        btn.textContent = 'Tap again to confirm';
         btn.classList.remove('btn--danger-ghost');
         btn.classList.add('btn--danger');
         timer = setTimeout(disarm, 5000);
@@ -160,12 +158,12 @@ window.Settings = (function () {
       render();
       Recipes.renderList();
       Pantry.render();
-      UI.toast({ title: 'Back to the starting data', body: 'The pantry and the Basque cheesecake are as they came.' });
+      UI.toast({ title: 'Data reset' });
     });
 
     function disarm() {
       armed = false;
-      btn.textContent = 'Reset to the starting data';
+      btn.textContent = 'Reset all data';
       btn.classList.add('btn--danger-ghost');
       btn.classList.remove('btn--danger');
     }
@@ -175,12 +173,12 @@ window.Settings = (function () {
     render();
     var exportBtn = UI.$('#export-json');
     exportBtn.appendChild(UI.icon('download'));
-    exportBtn.appendChild(document.createTextNode('Export backup file'));
+    exportBtn.appendChild(document.createTextNode('Export'));
     exportBtn.addEventListener('click', exportFile);
 
     var importBtn = UI.$('#import-pick');
     importBtn.appendChild(UI.icon('upload'));
-    importBtn.appendChild(document.createTextNode('Choose a backup to import'));
+    importBtn.appendChild(document.createTextNode('Import'));
     initImport();
     initReset();
   }

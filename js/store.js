@@ -11,9 +11,7 @@ window.S = (function () {
     box: 1.50,
     energy: 0.80,
     delivery: 0,
-    markup: 60,
-    floor: 40,
-    roundTo: 5
+    markup: 60
   };
 
   function seed() {
@@ -27,7 +25,7 @@ window.S = (function () {
         { id: 'i-masc',     name: 'Mascarpone Galbani 500 g',      price: 4.29,  amount: 500, unit: 'g',     note: 'Continente',    checked: '2026-07-22' },
         { id: 'i-cheese',   name: 'Cream cheese Philadelphia 300 g', price: 3.19, amount: 300, unit: 'g',    note: 'Pingo Doce',    checked: '2026-07-25' },
         { id: 'i-sugar',    name: 'White sugar 1 kg',              price: 1.09,  amount: 1,   unit: 'kg',    note: 'Sidul',         checked: '2026-07-18' },
-        { id: 'i-pistachio',name: 'Pistachio paste 200 g',         price: 12.90, amount: 200, unit: 'g',     note: 'Casa Oriental — the expensive one', checked: '2026-07-11' },
+        { id: 'i-pistachio',name: 'Pistachio paste 200 g',         price: 12.90, amount: 200, unit: 'g',     note: 'Casa Oriental', checked: '2026-07-11' },
         { id: 'i-cream',    name: 'Whipping cream 33% 500 ml',     price: 2.19,  amount: 500, unit: 'ml',    note: 'Parmalat',      checked: '2026-07-25' }
       ],
       recipes: [
@@ -35,7 +33,6 @@ window.S = (function () {
           id: 'r-basque',
           name: 'Basque cheesecake',
           tinCm: 18,
-          slices: 8,
           lines: [
             { id: 'l1', ingredientId: 'i-cheese', amount: 600, unit: 'g'  },
             { id: 'l2', ingredientId: 'i-sugar',  amount: 150, unit: 'g'  },
@@ -135,7 +132,6 @@ window.S = (function () {
         id: String(r.id || uid('r')),
         name: String(r.name || 'Untitled cake'),
         tinCm: Math.max(0, n(r.tinCm, 18)),
-        slices: Math.max(1, Math.round(n(r.slices, 8))),
         lines: lines,
         box: Math.max(0, n(r.box, out.settings.box)),
         energy: Math.max(0, n(r.energy, out.settings.energy)),
@@ -228,7 +224,6 @@ window.S = (function () {
       id: uid('r'),
       name: '',
       tinCm: 18,
-      slices: 8,
       lines: [],
       box: st.box,
       energy: st.energy,
@@ -341,9 +336,9 @@ window.S = (function () {
   }
 
   /**
-   * Scale ingredient amounts. `patch` may also carry tinCm / slices.
-   * Amounts are rounded to 1 decimal for grams/ml and whole numbers for pieces —
-   * nobody weighs 133,3333 g.
+   * Scale ingredient amounts. `patch` may also carry tinCm / name.
+   * Every amount is simply multiplied — no rounding, so the cost after
+   * scaling is the cost before scaling times the factor, exactly.
    */
   function scaleRecipe(id, factor, patch, asNew) {
     var r = recipe(id);
@@ -355,12 +350,10 @@ window.S = (function () {
     }
     target.lines.forEach(function (l) {
       if (typeof l.amount !== 'number' || !isFinite(l.amount)) return;
-      var v = l.amount * factor;
-      l.amount = l.unit === 'piece' ? Math.max(1, Math.round(v)) : Math.round(v * 10) / 10;
+      l.amount = l.amount * factor;
     });
     if (patch) {
       if (patch.tinCm !== undefined) target.tinCm = patch.tinCm;
-      if (patch.slices !== undefined) target.slices = patch.slices;
       if (patch.name !== undefined) target.name = patch.name;
     }
     commit();
