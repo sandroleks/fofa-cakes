@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fofa Cost</title>
+<meta name="description" content="What a cake costs, and what to charge for it.">
+<meta name="theme-color" content="#FDF7F4">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT,WONK@0,9..144,300..900,0..100,0..1;1,9..144,300..900,0..100,0..1&family=IBM+Plex+Mono:wght@400;500;600&family=Karla:ital,wght@0,300..800;1,300..800&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <div class="topbar__in">
+    <div class="brand">
+      <span class="brand__mark" aria-hidden="true"></span>
+      <span class="brand__name">Fofa Cost</span>
+    </div>
+    <button class="iconbtn" id="nav-settings" type="button" aria-label="Settings">Settings</button>
+  </div>
+  <nav class="tabs" id="tabs" aria-label="Sections">
+    <button class="tab is-on" type="button" data-view="cakes" aria-current="page">Cakes</button>
+    <button class="tab" type="button" data-view="pantry">Pantry</button>
+  </nav>
+</header>
+
+<main id="main">
+
+  <!-- ───────────── Cakes ───────────── -->
+  <section class="view is-on" id="view-cakes" aria-label="Cakes">
+    <div class="wrap">
+      <div class="viewhead">
+        <h1 class="viewhead__title">Cakes</h1>
+        <button class="btn btn--primary" type="button" id="add-cake">Add a cake</button>
+      </div>
+      <div id="cakes-list" class="stack"></div>
+    </div>
+  </section>
+
+  <!-- ───────────── Pantry ───────────── -->
+  <section class="view" id="view-pantry" aria-label="Pantry">
+    <div class="wrap">
+      <div class="viewhead">
+        <h1 class="viewhead__title">Pantry</h1>
+        <button class="btn btn--primary" type="button" id="add-ingredient">Add ingredient</button>
+      </div>
+      <p class="viewhead__sub">Enter what you paid for the package. Fofa works out the cost per gram.</p>
+      <div id="pantry-list" class="stack"></div>
+    </div>
+  </section>
+
+  <!-- ───────────── Settings ───────────── -->
+  <section class="view" id="view-settings" aria-label="Settings">
+    <div class="wrap wrap--narrow">
+      <div class="viewhead">
+        <h1 class="viewhead__title">Settings</h1>
+      </div>
+      <p class="viewhead__sub">Set these once. Every new cake starts from them.</p>
+
+      <div class="card">
+        <h2 class="card__title">Your defaults</h2>
+        <div class="fieldgrid" id="settings-fields"></div>
+        <p class="hint">Changing a default here does not touch cakes you already saved — each cake keeps its own numbers.</p>
+      </div>
+
+      <div class="card">
+        <h2 class="card__title">Backup</h2>
+        <p class="hint hint--lead">Your pantry and cakes live on this device only. Export a file to keep a copy or move to another phone.</p>
+        <div class="row row--wrap">
+          <button class="btn btn--blue" type="button" id="export-json">Export backup file</button>
+          <button class="btn btn--ghost" type="button" id="import-pick">Choose a backup to import</button>
+          <input type="file" id="import-file" accept="application/json,.json" hidden>
+        </div>
+        <div id="import-preview" class="importbox" hidden></div>
+      </div>
+
+      <div class="card">
+        <h2 class="card__title">Start over</h2>
+        <p class="hint hint--lead">Puts back the starting pantry and the Basque cheesecake. Everything you added is removed.</p>
+        <button class="btn btn--danger-ghost" type="button" id="reset-seed">Reset to the starting data</button>
+      </div>
+
+      <p class="foot">Fofa Cost · @fofa.porto · desserts that feel like a hug</p>
+    </div>
+  </section>
+
+  <!-- ───────────── Recipe editor ───────────── -->
+  <section class="view view--editor" id="view-recipe" aria-label="Cake costing"></section>
+
+</main>
+
+<!-- sheets -->
+<div class="sheet" id="sheet" hidden>
+  <div class="sheet__scrim" data-close></div>
+  <div class="sheet__panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="sheet__bar">
+      <h2 class="sheet__title" id="sheet-title"></h2>
+      <button class="iconbtn iconbtn--close" type="button" data-close aria-label="Close">Close</button>
+    </div>
+    <div class="sheet__body" id="sheet-body"></div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
+
+<script src="js/format.js"></script>
+<script src="js/units.js"></script>
+<script src="js/store.js"></script>
+<script src="js/costing.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/ticket.js"></script>
+<script src="js/pantry.js"></script>
+<script src="js/recipe.js"></script>
+<script src="js/settings.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
