@@ -450,7 +450,7 @@ window.Recipes = (function () {
         )
       }],
       onValue: function (v) {
-        S.updateLine(r.id, line.id, { ingredientId: v });
+        S.setLineIngredient(r.id, line.id, v);
         replaceRow(line);
         update();
       }

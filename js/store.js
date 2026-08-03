@@ -128,15 +128,29 @@ window.S = (function () {
       });
     });
 
+    var pantryUnits = {};
+    out.ingredients.forEach(function (i) { pantryUnits[i.id] = i.unit; });
+
     (Array.isArray(raw.recipes) ? raw.recipes : []).forEach(function (r) {
       if (!r || typeof r !== 'object') return;
       var lines = (Array.isArray(r.lines) ? r.lines : []).map(function (l) {
         if (!l || typeof l !== 'object') return null;
+        var ingredientId = l.ingredientId ? String(l.ingredientId) : '';
+        var pantryUnit = pantryUnits[ingredientId];
+        var lineHasUnit = U.isUnit(l.unit);
+        var lineUnit = lineHasUnit ? l.unit : 'g';
+
+        /* Repair old recipe lines that were created with the default `g`.
+           Compatible choices such as g/kg and ml/L remain untouched because
+           they may be intentional recipe measurements. */
+        if (pantryUnit && (!lineHasUnit || !U.compatible(lineUnit, pantryUnit))) {
+          lineUnit = pantryUnit;
+        }
         return {
           id: String(l.id || uid('l')),
-          ingredientId: l.ingredientId ? String(l.ingredientId) : '',
+          ingredientId: ingredientId,
           amount: n(l.amount, null),
-          unit: U.isUnit(l.unit) ? l.unit : 'g'
+          unit: lineUnit
         };
       }).filter(Boolean);
 
@@ -215,9 +229,23 @@ window.S = (function () {
   function updateIngredient(id, data) {
     var ing = ingredient(id);
     if (!ing) return null;
+    var oldUnit = ing.unit;
     ['name', 'price', 'amount', 'unit', 'note', 'checked'].forEach(function (k) {
       if (Object.prototype.hasOwnProperty.call(data, k)) ing[k] = data[k];
     });
+
+    /* When a pantry item changes measurement family, keep every cake that
+       uses it valid immediately. Preserve compatible recipe units. */
+    if (U.isUnit(ing.unit) && ing.unit !== oldUnit) {
+      state.recipes.forEach(function (r) {
+        r.lines.forEach(function (line) {
+          if (line.ingredientId !== id) return;
+          if (!U.isUnit(line.unit) || !U.compatible(line.unit, ing.unit)) {
+            line.unit = ing.unit;
+          }
+        });
+      });
+    }
     commit();
     return ing;
   }
@@ -319,11 +347,21 @@ window.S = (function () {
     var r = recipe(recipeId);
     if (!r) return null;
     var ing = ingredient(ingredientId);
-    var unit = ing ? U.defaultUnitFor(U.familyOf(ing.unit)) : 'g';
+    var unit = ing && U.isUnit(ing.unit) ? ing.unit : 'g';
     var line = { id: uid('l'), ingredientId: ingredientId || '', amount: null, unit: unit };
     r.lines.push(line);
     commit();
     return line;
+  }
+
+  /* Selecting a pantry ingredient also selects the exact unit used to price
+     it there. Keep the two values together so a new recipe line never starts
+     with a stale or merely compatible unit. */
+  function setLineIngredient(recipeId, lineId, ingredientId) {
+    var ing = ingredient(ingredientId);
+    var patch = { ingredientId: ingredientId || '' };
+    if (ing && U.isUnit(ing.unit)) patch.unit = ing.unit;
+    return updateLine(recipeId, lineId, patch);
   }
 
   function updateLine(recipeId, lineId, data) {
@@ -416,7 +454,8 @@ window.S = (function () {
     removeIngredient: removeIngredient, restoreIngredient: restoreIngredient,
     addRecipe: addRecipe, updateRecipe: updateRecipe, duplicateRecipe: duplicateRecipe,
     removeRecipe: removeRecipe, restoreRecipe: restoreRecipe,
-    addLine: addLine, updateLine: updateLine, removeLine: removeLine, restoreLine: restoreLine,
+    addLine: addLine, setLineIngredient: setLineIngredient,
+    updateLine: updateLine, removeLine: removeLine, restoreLine: restoreLine,
     scaleRecipe: scaleRecipe,
     exportPayload: exportPayload, replaceAll: replaceAll, resetToSeed: resetToSeed,
     normalise: normalise, uid: uid
