@@ -8,8 +8,6 @@ window.MenuTab = (function () {
 
   function costOf(r) { return C.costRecipe(r, S.ingredient, S.settings()); }
 
-  function title() { return S.settings().menuTitle || 'Menu'; }
-
   function itemModel(r) {
     var c = costOf(r);
     return {
@@ -38,7 +36,7 @@ window.MenuTab = (function () {
 
     host.appendChild(el('p', {
       class: 'viewhead__sub viewhead__sub--flush',
-      text: 'Pick cakes for Instagram stories. Each story holds up to 3 cakes; longer menus split automatically.'
+      text: 'Pick cakes for Instagram stories. Each story holds up to 5 cakes; longer menus split automatically.'
     }));
 
     host.appendChild(el('div', { class: 'sectitle' }, [
@@ -52,20 +50,6 @@ window.MenuTab = (function () {
     var list = el('div', { class: 'stack' });
     recipes.forEach(function (r) { list.appendChild(menuRow(r)); });
     host.appendChild(list);
-
-    host.appendChild(el('div', { class: 'sectitle' }, [el('h2', { text: 'Poster' })]));
-    host.appendChild(el('div', { class: 'card' }, [
-      el('div', { class: 'fieldgrid' }, [
-        UI.textField({
-          label: 'Title on the card',
-          value: title(),
-          placeholder: 'Cake menu',
-          maxlength: 40,
-          tight: true,
-          onValue: function (v) { S.setSetting('menuTitle', v); }
-        })
-      ])
-    ]));
 
     host.appendChild(el('div', { class: 'menuacts' }, [
       el('button', {
@@ -189,7 +173,7 @@ window.MenuTab = (function () {
       ]);
       body.appendChild(wrap);
 
-      Menu.render({ title: title(), items: items }).then(function (res) {
+      Menu.render({ items: items }).then(function (res) {
         UI.clear(wrap);
 
         wrap.appendChild(el('p', {
@@ -254,7 +238,7 @@ window.MenuTab = (function () {
       if (!blob) return;
       var file = new File([blob], Menu.fileName(slide.index, total), { type: 'image/png' });
       if (!navigator.canShare({ files: [file] })) { download(slide, total); return; }
-      navigator.share({ files: [file], title: title() }).catch(function () { /* cancelled */ });
+      navigator.share({ files: [file], title: 'Fofa cake menu' }).catch(function () { /* cancelled */ });
     }, 'image/png');
   }
 
