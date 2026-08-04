@@ -13,6 +13,8 @@ window.MenuTab = (function () {
     return {
       id: r.id,
       name: r.name || 'Untitled cake',
+      type: r.type,
+      typeLabel: S.recipeTypeLabel(r.type),
       weightLabel: r.weightLabel || '',
       price: F.eur(c.my ? c.my.price : c.price),
       description: r.description || ''
@@ -36,7 +38,7 @@ window.MenuTab = (function () {
 
     host.appendChild(el('p', {
       class: 'viewhead__sub viewhead__sub--flush',
-      text: 'Pick cakes for Instagram stories. Each story holds up to 5 cakes; longer menus split automatically.'
+      text: 'Pick cakes for Instagram stories. Posters group them by type and split automatically.'
     }));
 
     host.appendChild(el('div', { class: 'sectitle' }, [
@@ -67,6 +69,7 @@ window.MenuTab = (function () {
     var isOpen = !!open[r.id];
 
     var meta = [];
+    meta.push(S.recipeTypeLabel(r.type));
     if (r.weightLabel) meta.push(r.weightLabel);
     meta.push(F.eur(c.my ? c.my.price : c.price));
 
@@ -173,7 +176,7 @@ window.MenuTab = (function () {
       ]);
       body.appendChild(wrap);
 
-      Menu.render({ items: items }).then(function (res) {
+      Menu.render({ items: items, types: S.RECIPE_TYPES }).then(function (res) {
         UI.clear(wrap);
 
         wrap.appendChild(el('p', {
@@ -210,7 +213,8 @@ window.MenuTab = (function () {
             ])
           ]));
         });
-      }).catch(function () {
+      }).catch(function (error) {
+        if (window.console && console.error) console.error('Poster rendering failed', error);
         UI.clear(wrap);
         wrap.appendChild(el('div', { class: 'blockmsg' }, [
           document.createTextNode('Could not draw the poster. Close and try again.')

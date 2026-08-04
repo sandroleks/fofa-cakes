@@ -51,6 +51,7 @@ window.Recipes = (function () {
        where all the cakes are being scanned anyway. It rides the specs line
        rather than taking a badge row of its own on every cake. */
     var specs = [];
+    specs.push(S.recipeTypeLabel(r.type));
     if (r.tinCm > 0) specs.push(F.num(r.tinCm, 1) + ' cm tin');
     if (r.menuVisible) specs.push('on menu');
 
@@ -231,10 +232,16 @@ window.Recipes = (function () {
     panel.appendChild(el('label', { class: 'ed__name' }, [nameInput]));
 
     panel.appendChild(el('div', { class: 'ed__meta' }, [
-      UI.numberField({
-        label: 'Tin size', value: r.tinCm, unit: 'cm', placeholder: '18', tight: true,
-        onValue: function (v) { S.updateRecipe(r.id, { tinCm: nonNeg(v, 0) }); update(); }
-      }),
+      el('div', { class: 'ed__facts' }, [
+        UI.select({
+          label: 'Type', value: r.type, options: S.RECIPE_TYPES,
+          onValue: function (v) { S.updateRecipe(r.id, { type: v }); }
+        }),
+        UI.numberField({
+          label: 'Tin size', value: r.tinCm, unit: 'cm', placeholder: '18', tight: true,
+          onValue: function (v) { S.updateRecipe(r.id, { tinCm: nonNeg(v, 0) }); update(); }
+        })
+      ]),
       el('div', { class: 'ed__tools' }, [
         el('button', {
           class: 'btn btn--sm btn--ghost', type: 'button',

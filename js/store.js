@@ -19,6 +19,24 @@ window.S = (function () {
     menuTitle: 'Menu'
   };
 
+  var RECIPE_TYPES = [
+    { value: 'cheesecake', label: 'Cheesecakes' },
+    { value: 'cake', label: 'Cakes' },
+    { value: 'dessert', label: 'Desserts' }
+  ];
+  var DEFAULT_RECIPE_TYPE = 'cake';
+
+  function isRecipeType(value) {
+    return RECIPE_TYPES.some(function (type) { return type.value === value; });
+  }
+
+  function recipeTypeLabel(value) {
+    for (var i = 0; i < RECIPE_TYPES.length; i++) {
+      if (RECIPE_TYPES[i].value === value) return RECIPE_TYPES[i].label;
+    }
+    return 'Cakes';
+  }
+
   function seed() {
     return {
       version: 1,
@@ -37,6 +55,7 @@ window.S = (function () {
         {
           id: 'r-basque',
           name: 'Basque cheesecake',
+          type: 'cheesecake',
           tinCm: 18,
           description: 'Burnt top, creamy centre, barely set.',
           weightLabel: '1,2 kg',
@@ -157,6 +176,7 @@ window.S = (function () {
       out.recipes.push({
         id: String(r.id || uid('r')),
         name: String(r.name || 'Untitled cake'),
+        type: isRecipeType(r.type) ? r.type : DEFAULT_RECIPE_TYPE,
         tinCm: Math.max(0, n(r.tinCm, 18)),
         description: String(r.description || '').slice(0, 160),
         weightLabel: String(r.weightLabel || '').slice(0, 40),
@@ -272,6 +292,7 @@ window.S = (function () {
     var r = {
       id: uid('r'),
       name: '',
+      type: DEFAULT_RECIPE_TYPE,
       tinCm: 18,
       description: '',
       weightLabel: '',
@@ -296,6 +317,7 @@ window.S = (function () {
     if (!r) return null;
     Object.keys(data).forEach(function (k) {
       var v = data[k];
+      if (k === 'type') v = isRecipeType(v) ? v : DEFAULT_RECIPE_TYPE;
       if (NON_NEGATIVE_RECIPE_FIELDS.indexOf(k) !== -1 && typeof v === 'number' && isFinite(v) && v < 0) {
         v = 0;
       }
@@ -446,6 +468,7 @@ window.S = (function () {
 
   return {
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
+    RECIPE_TYPES: RECIPE_TYPES,
     load: load, onChange: onChange, get: get,
     settings: settings, ingredients: ingredients, recipes: recipes,
     ingredient: ingredient, recipe: recipe, recipesUsing: recipesUsing,
@@ -458,6 +481,6 @@ window.S = (function () {
     updateLine: updateLine, removeLine: removeLine, restoreLine: restoreLine,
     scaleRecipe: scaleRecipe,
     exportPayload: exportPayload, replaceAll: replaceAll, resetToSeed: resetToSeed,
-    normalise: normalise, uid: uid
+    normalise: normalise, uid: uid, recipeTypeLabel: recipeTypeLabel
   };
 })();

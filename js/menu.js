@@ -1,12 +1,12 @@
 /*
  * Instagram story cake menus. The visual is intentionally fixed to the Fofa
- * template; content is split into predictable groups of five cakes.
+ * template; content is grouped by cake type and split into story-safe pages.
  */
 window.Menu = (function () {
 
   var W = 1080;
   var H = 1920;
-  var ITEMS_PER_SLIDE = 5;
+  var MAX_ITEMS_PER_SLIDE = 5;
 
   var HEADER_BASE = 350;
   var ARCH_CENTER_X = W / 2;
@@ -17,12 +17,14 @@ window.Menu = (function () {
   var CONTENT_WIDTH = CONTENT_RIGHT - CONTENT_LEFT;
   var BODY_TOP = 455;
   var ITEM_HEIGHT = 200;
+  var SECTION_HEADING_HEIGHT = 62;
 
-  /* Keep the footer inside Instagram's lower safe area and independent of
-     how many cake rows are drawn on the slide. */
-  var FOOTER_BADGE_Y = H - 365;
-  var FOOTER_DOTS_Y = H - 276;
-  var FOOTER_TEXT_Y = H - 234;
+  /* Anchor the preorder block in the visual footer rather than leaving a
+     large empty band below it. */
+  var FOOTER_BADGE_Y = H - 245;
+  var FOOTER_DOTS_Y = H - 156;
+  var FOOTER_TEXT_Y = H - 114;
+  var BODY_HEIGHT = FOOTER_BADGE_Y - BODY_TOP - 34;
 
   var PAPER = '#FBF5EF';
   var INK = '#171716';
@@ -60,17 +62,37 @@ window.Menu = (function () {
   function loadImage(src) {
     return new Promise(function (resolve) {
       var image = new Image();
-      image.onload = function () { resolve(image); };
+      /* A CDN or file:// origin may otherwise let the image display while
+         tainting the poster canvas, which makes toDataURL() throw. Request
+         CORS-safe pixels and verify them before using the decoration. */
+      if (src.slice(0, 5) !== 'data:') image.crossOrigin = 'anonymous';
+      image.onload = function () { resolve(exportSafeImage(image) ? image : null); };
       image.onerror = function () { resolve(null); };
       image.src = src;
     });
   }
 
+  function exportSafeImage(image) {
+    try {
+      var test = document.createElement('canvas');
+      test.width = 1;
+      test.height = 1;
+      var ctx = test.getContext('2d');
+      if (!ctx) return false;
+      ctx.drawImage(image, 0, 0, 1, 1);
+      test.toDataURL('image/png');
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
   function assetsReady() {
     if (!assetPromise) {
+      var embedded = window.MenuAssets || {};
       assetPromise = Promise.all([
-        loadImage('assets/fofa-seal.png'),
-        loadImage('assets/fofa-heart.png')
+        loadImage(embedded.logo || 'assets/fofa-seal.png?v=canvas-safe-1'),
+        loadImage(embedded.heart || 'assets/fofa-heart.png?v=canvas-safe-1')
       ]).then(function (images) {
         return { logo: images[0], heart: images[1] };
       });
@@ -126,18 +148,79 @@ window.Menu = (function () {
       if (item.price) parts.push(item.price);
       return {
         name: item.name || 'Untitled cake',
+        type: item.type || 'cake',
+        typeLabel: item.typeLabel || 'Cakes',
         metaLine: parts.join('  ·  '),
         description: item.description || ''
       };
     });
   }
 
-  function packSlides(models) {
+  function buildSections(models, types) {
+    var sections = [];
+    var byType = {};
+
+    (types || []).forEach(function (type) {
+      if (!type || !type.value || byType[type.value]) return;
+      var section = { type: type.value, label: type.label || type.value, items: [] };
+      sections.push(section);
+      byType[type.value] = section;
+    });
+
+    models.forEach(function (model) {
+      var section = byType[model.type];
+      if (!section) {
+        section = { type: model.type, label: model.typeLabel, items: [] };
+        sections.push(section);
+        byType[model.type] = section;
+      }
+      section.items.push(model);
+    });
+
+    return sections.filter(function (section) { return section.items.length; });
+  }
+
+  /* Headings consume real vertical space. Pack by both item count and height
+     so a heading is never orphaned and the footer safe area stays clear. */
+  function packSlides(sections) {
     var slides = [];
-    for (var i = 0; i < models.length; i += ITEMS_PER_SLIDE) {
-      slides.push(models.slice(i, i + ITEMS_PER_SLIDE));
+    var slide = null;
+
+    function nextSlide() {
+      slide = { sections: [], itemCount: 0, usedHeight: 0 };
+      slides.push(slide);
     }
-    return slides.length ? slides : [[]];
+
+    sections.forEach(function (section) {
+      var offset = 0;
+      while (offset < section.items.length) {
+        if (!slide) nextSlide();
+
+        var countByItems = MAX_ITEMS_PER_SLIDE - slide.itemCount;
+        var countByHeight = Math.floor(
+          (BODY_HEIGHT - slide.usedHeight - SECTION_HEADING_HEIGHT) / ITEM_HEIGHT
+        );
+        var count = Math.min(countByItems, countByHeight, section.items.length - offset);
+
+        if (count < 1) {
+          nextSlide();
+          continue;
+        }
+
+        slide.sections.push({
+          type: section.type,
+          label: section.label,
+          items: section.items.slice(offset, offset + count)
+        });
+        slide.itemCount += count;
+        slide.usedHeight += SECTION_HEADING_HEIGHT + count * ITEM_HEIGHT;
+        offset += count;
+
+        if (offset < section.items.length) nextSlide();
+      }
+    });
+
+    return slides.length ? slides : [{ sections: [], itemCount: 0, usedHeight: 0 }];
   }
 
   function paperTexture(ctx, rand) {
@@ -207,6 +290,38 @@ window.Menu = (function () {
     ctx.lineTo(W, base);
   }
 
+  function drawFallbackLogo(ctx) {
+    ctx.save();
+    ctx.translate(W / 2, 169);
+    ctx.strokeStyle = DOT;
+    ctx.fillStyle = BERRY;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(0, -38);
+    ctx.bezierCurveTo(19, -38, 33, -25, 33, -7);
+    ctx.bezierCurveTo(35, 13, 20, 37, 0, 39);
+    ctx.bezierCurveTo(-20, 37, -35, 13, -33, -7);
+    ctx.bezierCurveTo(-33, -25, -19, -38, 0, -38);
+    ctx.stroke();
+    ctx.font = '400 24px ' + DISPLAY;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('fofa', 0, 7);
+    ctx.restore();
+  }
+
+  function drawFallbackHeart(ctx, x, y) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = BERRY;
+    ctx.beginPath();
+    ctx.moveTo(0, 13);
+    ctx.bezierCurveTo(-23, -3, -15, -21, 0, -10);
+    ctx.bezierCurveTo(15, -21, 23, -3, 0, 13);
+    ctx.fill();
+    ctx.restore();
+  }
+
   function drawHeader(ctx, assets, rand) {
     ctx.fillStyle = GLAZE;
     ctx.fillRect(0, 0, W, HEADER_BASE);
@@ -246,12 +361,16 @@ window.Menu = (function () {
     ctx.restore();
 
     if (assets.logo) {
-      ctx.drawImage(
-        assets.logo,
-        190, 100, 875, 1010,
-        482, 102, 116, 134
-      );
-    }
+      if (assets.logo.naturalWidth <= 200) {
+        ctx.drawImage(assets.logo, 482, 102, 116, 134);
+      } else {
+        ctx.drawImage(
+          assets.logo,
+          190, 100, 875, 1010,
+          482, 102, 116, 134
+        );
+      }
+    } else drawFallbackLogo(ctx);
 
     ctx.fillStyle = BERRY;
     ctx.font = '400 92px ' + DISPLAY;
@@ -260,10 +379,10 @@ window.Menu = (function () {
     ctx.fillText('Menu', W / 2, 313);
   }
 
-  function dottedRule(ctx, y) {
+  function dottedRule(ctx, y, startX) {
     ctx.save();
     ctx.fillStyle = DOT;
-    for (var x = CONTENT_LEFT; x <= CONTENT_RIGHT; x += 9) {
+    for (var x = startX || CONTENT_LEFT; x <= CONTENT_RIGHT; x += 9) {
       ctx.beginPath();
       ctx.arc(x, y, 2.1, 0, Math.PI * 2);
       ctx.fill();
@@ -271,34 +390,53 @@ window.Menu = (function () {
     ctx.restore();
   }
 
-  function drawItems(ctx, items) {
-    for (var i = 0; i < items.length; i++) {
-      var item = items[i];
-      var top = BODY_TOP + i * ITEM_HEIGHT;
+  function drawSectionHeading(ctx, label, top) {
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = BERRY;
+    ctx.font = '400 31px ' + DISPLAY;
+    ctx.fillText(label, CONTENT_LEFT, top + 34);
 
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillStyle = INK;
-      ctx.font = '400 46px ' + DISPLAY;
-      ctx.fillText(truncate(ctx, item.name, CONTENT_WIDTH), CONTENT_LEFT, top + 50);
+    var ruleStart = CONTENT_LEFT + ctx.measureText(label).width + 22;
+    if (ruleStart < CONTENT_RIGHT - 20) dottedRule(ctx, top + 25, ruleStart);
+    ctx.restore();
+  }
 
-      if (item.metaLine) {
-        ctx.fillStyle = CARAMEL;
-        ctx.font = '600 26px ' + MONO;
-        ctx.fillText(truncate(ctx, item.metaLine, CONTENT_WIDTH), CONTENT_LEFT, top + 92);
-      }
+  function drawItem(ctx, item, top) {
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = INK;
+    ctx.font = '400 46px ' + DISPLAY;
+    ctx.fillText(truncate(ctx, item.name, CONTENT_WIDTH), CONTENT_LEFT, top + 50);
 
-      if (item.description) {
-        ctx.fillStyle = INK_SOFT;
-        ctx.font = '400 18px ' + MONO;
-        var lines = wrap(ctx, item.description, CONTENT_WIDTH, 2);
-        for (var d = 0; d < lines.length; d++) {
-          ctx.fillText(lines[d], CONTENT_LEFT, top + 132 + d * 23);
-        }
-      }
-
-      if (i < items.length - 1) dottedRule(ctx, top + 184);
+    if (item.metaLine) {
+      ctx.fillStyle = CARAMEL;
+      ctx.font = '600 26px ' + MONO;
+      ctx.fillText(truncate(ctx, item.metaLine, CONTENT_WIDTH), CONTENT_LEFT, top + 92);
     }
+
+    if (item.description) {
+      ctx.fillStyle = INK_SOFT;
+      ctx.font = '400 18px ' + MONO;
+      var lines = wrap(ctx, item.description, CONTENT_WIDTH, 2);
+      for (var d = 0; d < lines.length; d++) {
+        ctx.fillText(lines[d], CONTENT_LEFT, top + 132 + d * 23);
+      }
+    }
+  }
+
+  function drawSections(ctx, sections) {
+    var cursor = BODY_TOP;
+    sections.forEach(function (section) {
+      drawSectionHeading(ctx, section.label, cursor);
+      cursor += SECTION_HEADING_HEIGHT;
+
+      section.items.forEach(function (item) {
+        drawItem(ctx, item, cursor);
+        cursor += ITEM_HEIGHT;
+      });
+    });
   }
 
   function scallopedPill(ctx, x, y, width, height) {
@@ -322,7 +460,7 @@ window.Menu = (function () {
     ctx.closePath();
   }
 
-  function drawFooter(ctx, slideModel, assets) {
+  function drawFooter(ctx, assets) {
     var badgeX = 350;
     var badgeY = FOOTER_BADGE_Y;
     var badgeW = 400;
@@ -355,12 +493,16 @@ window.Menu = (function () {
     });
 
     if (assets.heart) {
-      ctx.drawImage(
-        assets.heart,
-        452, 448, 360, 350,
-        badgeX + 30, badgeY + 15, 40, 39
-      );
-    }
+      if (assets.heart.naturalWidth <= 100) {
+        ctx.drawImage(assets.heart, badgeX + 30, badgeY + 15, 40, 39);
+      } else {
+        ctx.drawImage(
+          assets.heart,
+          452, 448, 360, 350,
+          badgeX + 30, badgeY + 15, 40, 39
+        );
+      }
+    } else drawFallbackHeart(ctx, badgeX + 50, badgeY + 35);
 
     ctx.fillStyle = BERRY;
     ctx.font = '400 27px ' + DISPLAY;
@@ -380,16 +522,6 @@ window.Menu = (function () {
     ctx.textAlign = 'center';
     ctx.fillText('@fofa.porto', mid, FOOTER_TEXT_Y);
 
-    if (slideModel.slideCount > 1) {
-      ctx.fillStyle = 'rgba(109,50,30,.64)';
-      ctx.font = '500 15px ' + MONO;
-      ctx.textAlign = 'right';
-      ctx.fillText(
-        slideModel.slideIndex + ' / ' + slideModel.slideCount,
-        CONTENT_RIGHT,
-        FOOTER_TEXT_Y
-      );
-    }
     ctx.restore();
   }
 
@@ -398,8 +530,8 @@ window.Menu = (function () {
     ctx.fillRect(0, 0, W, H);
     paperTexture(ctx, rand);
     drawHeader(ctx, assets, rand);
-    drawItems(ctx, slideModel.items);
-    drawFooter(ctx, slideModel, assets);
+    drawSections(ctx, slideModel.sections);
+    drawFooter(ctx, assets);
   }
 
   function fontsReady() {
@@ -416,11 +548,15 @@ window.Menu = (function () {
     opts = opts || {};
     var rawItems = opts.items || [];
     var models = buildItemModels(rawItems);
-    var chunks = packSlides(models);
+    var chunks = packSlides(buildSections(models, opts.types));
     var slideCount = chunks.length;
-    var dpr = Math.min(3, Math.max(2, window.devicePixelRatio || 1));
+    /* W × H already is the final Instagram Story resolution. Scaling it by
+       the screen DPR creates oversized bitmaps (up to 3240 × 5760) and can
+       exhaust Safari's canvas memory when several slides are kept for save
+       and share. Render at the actual export size on every device. */
+    var dpr = 1;
     var seed = seedFrom('fofa-menu|' + rawItems.map(function (it) {
-      return it.id || it.name;
+      return (it.id || it.name) + '|' + (it.type || 'cake');
     }).join(','));
 
     return Promise.all([fontsReady(), assetsReady()]).then(function (ready) {
@@ -432,10 +568,11 @@ window.Menu = (function () {
         canvas.width = Math.round(W * dpr);
         canvas.height = Math.round(H * dpr);
         var ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Canvas is unavailable');
         ctx.scale(dpr, dpr);
 
         paintSlide(ctx, {
-          items: chunks[idx],
+          sections: chunks[idx].sections,
           slideIndex: idx + 1,
           slideCount: slideCount
         }, assets, rng(seed + idx));
