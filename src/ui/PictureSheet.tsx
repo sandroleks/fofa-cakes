@@ -130,15 +130,17 @@ function Pictures({ draw, name, describe, low, note }: Omit<PictureSheetProps, '
         </div>
       )}
       {note && <p className={styles.note}>{note}</p>}
-      <div className={styles.actions} data-many={(shareable?.length ?? 0) > 1 || undefined}>
+      <div className={styles.actions}>
+        {/* Quiet beside Share, and the main button where nothing can be shared. */}
+        <Button kind={shareable || !pictures ? 'quiet' : 'primary'} icon={shareable || !pictures ? undefined : Download}
+          disabled={!shown} onClick={() => save(shown!)}>
+          Save picture
+        </Button>
         {shareable && (
           <Button icon={Share2} disabled={sharing} onClick={() => void share(shareable)}>
             {shareable.length > 1 ? `Share ${shareable.length} pictures` : 'Share'}
           </Button>
         )}
-        <Button kind={shareable || !pictures ? 'outline' : 'primary'} icon={Download} disabled={!shown} onClick={() => save(shown!)}>
-          Save picture
-        </Button>
       </div>
     </div>
   );

@@ -48,18 +48,20 @@
 .note { color: var(--muted); font-size: 16px; text-align: center; text-wrap: balance; }
 .failed { padding: 20px 0 28px; color: var(--lose); font-weight: 600; }
 
-.actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.actions > * { flex: 1 1 0; min-width: max-content; padding-inline: 14px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: var(--button); }
+.actions > :last-child { flex: 1; min-width: max-content; }
+/* Both stay on one line at 360 px. */
+@media (max-width: 385px) {
+  .actions > button { padding-inline: 12px; }
+  .actions > button:not(:last-child) { padding-inline: 6px; }
+}
 /* The panel stands in the middle there, with as much room below it as above. */
 @media (min-width: 700px) {
   .pictures { --height: clamp(220px, 100dvh - 440px, 640px); }
   .low { --height: clamp(200px, 100dvh - 440px, 400px); }
 }
-/* Both stay on one line at 360 px. */
-@media (max-width: 385px) {
-  .actions > * { padding-inline: 10px; }
-  .actions[data-many] > :last-child svg { display: none; }
-}
+/* Zoomed to twice the size: Share first, and the quiet one under it. */
 @media (max-width: 260px) {
-  .actions > * { flex-basis: 100%; min-width: 0; }
+  .actions { flex-direction: column-reverse; align-items: stretch; }
+  .actions > :last-child { min-width: 0; }
 }

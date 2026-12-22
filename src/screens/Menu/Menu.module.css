@@ -13,17 +13,15 @@
 .faded { opacity: 0.55; filter: grayscale(0.7); }
 .cards li:has([role='switch'][aria-checked='false']) :is([data-name], .price) { color: var(--muted); }
 .price { font-size: 22px; font-weight: 800; line-height: 1.3; white-space: nowrap; }
-.missing { color: var(--muted); font-size: 15px; font-weight: 500; line-height: 1.3; }
+.missing { color: var(--muted); font-weight: 500; line-height: 1.3; }
 
-.text, .add { font-size: 15px; line-height: 1.35; }
-.text { overflow: hidden; color: var(--muted); white-space: nowrap; text-overflow: ellipsis; }
-.text b { font-weight: 600; }
-.add { color: var(--accent); font-weight: 600; }
+/* One line, so that every card is about as high. All of it is in the panel. */
+.weight { overflow: hidden; color: var(--muted); font-size: 16px; line-height: 1.3; white-space: nowrap; text-overflow: ellipsis; }
 .unsaved { display: block; color: var(--lose); font-size: 15px; font-weight: 600; }
 @media (max-width: 260px) {
   /* The name needs the room of the padding. */
   .cards li > div > button:first-child { padding-right: 2px; }
-  .text { display: -webkit-box; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+  .weight { white-space: normal; }
 }
 
 .none { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 32px 0; text-align: center; }

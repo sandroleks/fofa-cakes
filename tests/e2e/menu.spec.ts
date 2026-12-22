@@ -99,6 +99,17 @@ async function checkPage(page: Page) {
   expect(violations).toEqual([]);
 }
 
+/** One filled button on a screen, and so one thing to do. */
+async function oneMainButton(page: Page, where: string) {
+  const filled = await page.locator(where).evaluateAll((places) => {
+    const accent = 'rgb(181, 23, 75)';
+    return places.flatMap((place) => [...place.querySelectorAll('button, a, button *')])
+      .filter((element) => getComputedStyle(element).backgroundColor === accent && element.getBoundingClientRect().width > 0
+        && getComputedStyle(element).visibility === 'visible').length;
+  });
+  expect(filled).toBe(1);
+}
+
 test.describe('on every size', () => {
   test('each cake is a card with its drawing, price, weight and a switch', async ({ her: { page, client } }) => {
     await seed(client, 'sample');
@@ -106,9 +117,9 @@ test.describe('on every size', () => {
     await set(client, { on_menu: true, weight_label: '', description: '' });
     await open(page);
     await expect(cards(page)).toHaveCount(3);
-    await expect(card(page, 'Lemon cake')).toHaveText(/48,00\s€\s*1,4 kg · Fresh and light\./);
-    await expect(card(page)).toContainText('64,89 €');
-    await expect(card(page)).toContainText('Add weight and description');
+    // Only what this screen is for. The description is a tap away.
+    await expect(card(page, 'Lemon cake')).toHaveText(/^Lemon cake\s*48,00\s€\s*1,4 kg$/);
+    await expect(card(page)).toHaveText(/^Basque cheesecake\s*64,89\s€\s*$/);
     await expect(card(page).locator('svg').first()).toBeVisible();
     await expect(toggle(page, 'Lemon cake')).toBeChecked();
     await expect(toggle(page, 'Napoleon')).not.toBeChecked();
@@ -118,9 +129,14 @@ test.describe('on every size', () => {
     await expect(page.getByText('2 of 3 cakes on the menu')).toBeVisible();
     await expect(make(page)).toHaveText('Make 1 poster');
     await checkPage(page);
+    await oneMainButton(page, 'main, header');
 
     await card(page, 'Lemon cake').click();
     await expect(details(page, 'Lemon cake')).toBeVisible();
+    // A calm form: two fields and Save.
+    await expect(details(page, 'Lemon cake').getByRole('textbox')).toHaveCount(2);
+    await expect(details(page, 'Lemon cake')).toHaveText(/^Lemon cakeWeightDescriptionFresh and light\.16 of 160Save$/);
+    await oneMainButton(page, 'dialog');
     await checkPage(page);
   });
 
@@ -191,6 +207,7 @@ test.describe('on every size', () => {
     const first = (await pictures(page).first().boundingBox())!;
     expect(first.width / first.height).toBeCloseTo(9 / 16, 2);
     await expect(pictures(page).first()).toBeInViewport({ ratio: 0.99 });
+    await oneMainButton(page, 'dialog');
     await checkPage(page);
     await page.goto('/');
     await page.getByRole('main').getByRole('link').filter({ hasText: CAKE }).click();
@@ -255,11 +272,12 @@ test.describe('the menu', () => {
     await card(page).tap();
     await page.getByLabel('Weight').fill('1,2 kg');
     await page.getByLabel('Description').fill('Burnt top, creamy middle.');
-    await expect(details(page).getByText('6 of 40')).toBeVisible();
     await expect(details(page).getByText('25 of 160')).toBeVisible();
+    // Said only when there is little left.
+    await expect(details(page).getByText('of 40')).toHaveCount(0);
     await button(page, 'Save').tap();
     await expect(details(page)).toHaveCount(0);
-    await expect(card(page)).toContainText('1,2 kg · Burnt top, creamy middle.');
+    await expect(card(page)).toContainText('1,2 kg');
     await expect.poll(async () => { const { weightLabel, description } = await stored(client); return [weightLabel, description]; })
       .toEqual(['1,2 kg', 'Burnt top, creamy middle.']);
 
@@ -271,7 +289,7 @@ test.describe('the menu', () => {
     // Undo brings the old text back.
     await page.goBack();
     await button(page, 'Undo').tap();
-    await expect(card(page)).toContainText('Add weight and description');
+    await expect(card(page)).not.toContainText('1,2 kg');
     await expect.poll(async () => (await stored(client)).weightLabel).toBe('');
   });
 
@@ -280,6 +298,7 @@ test.describe('the menu', () => {
     await open(page);
     await card(page).tap();
     await page.getByLabel('Weight').fill('x'.repeat(41));
+    await expect(details(page).getByText('41 of 40')).toBeVisible();
     // Counted as the database does: this is one sign.
     await page.getByLabel('Description').fill('🍋'.repeat(161));
     await button(page, 'Save').tap();
@@ -302,7 +321,6 @@ test.describe('the menu', () => {
     await page.getByLabel('Description').fill('Baked this morning');
     await page.goBack();
     await expect(details(page)).toHaveCount(0);
-    await expect(card(page)).not.toContainText('Baked this morning');
     await button(page, 'Undo').tap();
     await expect(page.getByLabel('Description')).toHaveValue('Baked this morning');
     await page.reload();
@@ -333,7 +351,7 @@ test.describe('the menu', () => {
     await saveCake(client, { ...cake, onMenu: true, lines: cake.lines.map((line) => (line.unit === 'piece' ? { ...line, amount: null } : line)) });
     await open(page);
     await expect(card(page)).not.toContainText('€');
-    await expect(card(page)).toContainText('Not on the poster. Finish the recipe first.');
+    await expect(card(page)).toContainText('Finish the recipe first.');
     await expect(make(page)).toHaveText('Make 1 poster');
     await make(page).tap();
     await expect(posters(page)).toContainText('Basque cheesecake isn’t on it. Finish the recipe first.');
@@ -346,7 +364,7 @@ test.describe('the menu', () => {
     await toggle(page).tap();
     await expect(toggle(page)).not.toBeChecked();
     await toggle(page).tap();
-    await expect(page.getByText('Finish the recipe first.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Finish the recipe first.' })).toBeVisible();
     await expect(toggle(page)).not.toBeChecked();
   });
 

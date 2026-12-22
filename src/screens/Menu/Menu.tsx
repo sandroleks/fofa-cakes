@@ -135,7 +135,6 @@ export function Menu() {
       {open && opened && (
         <MenuDetails
           key={open.id} cake={opened} start={open.text}
-          price={hasPrice(opened) ? <strong className={styles.price}>{eur(costOf(opened).price)}</strong> : <strong>No price yet</strong>}
           locked={open.looking && offline && 'You’re offline. You can look, and change it later.'}
           onType={(typed) => keepTyped(account.id, opened.id, typed)}
           onSave={(fields, seen) => void save(opened, fields, seen)}
@@ -168,7 +167,7 @@ function Row({ cake, query, price, unsaved, locked, onOpen, onFlip }: {
   onOpen: () => void;
   onFlip: (on: boolean) => void;
 }) {
-  const { name, onMenu, weightLabel, description } = cake;
+  const { name, onMenu, weightLabel } = cake;
   return (
     <CardRow
       name={name}
@@ -176,23 +175,12 @@ function Row({ cake, query, price, unsaved, locked, onOpen, onFlip }: {
       tint={onMenu ? cakeTint(cake) : 'var(--pale)'}
       picture={<span className={onMenu ? styles.picture : `${styles.picture} ${styles.faded}`}><CakePicture cake={cake} size={88} /></span>}
       note={price === null
-        ? <span className={styles.missing}>{onMenu ? `Not on the poster. ${FINISH}` : 'No price yet'}</span>
+        ? <span className={styles.missing}>{FINISH}</span>
         : <span className={styles.price}>{price}</span>}
-      footer={<><Text weight={weightLabel} description={description} />{unsaved && <span className={styles.unsaved}>Text not saved</span>}</>}
+      footer={<>{weightLabel && <span className={styles.weight}>{weightLabel}</span>}{unsaved && <span className={styles.unsaved}>Text not saved</span>}</>}
       onClick={onOpen}
       side={<Switch label={`${name} on the menu`} on={onMenu} disabled={locked} onChange={onFlip} />}
     />
-  );
-}
-
-/** As it stands on the poster, or what is missing. The same whether it is on or off, so that no card changes its height. */
-function Text({ weight, description }: { weight: string; description: string }) {
-  if (!weight && !description) return <span className={styles.add}>Add weight and description</span>;
-  return (
-    <span className={styles.text}>
-      {weight ? <b>{weight}</b> : <span className={styles.add}>Add weight</span>}
-      {description && ` · ${description}`}
-    </span>
   );
 }
 

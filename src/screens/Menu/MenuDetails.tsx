@@ -1,9 +1,7 @@
 // The weight and the description of one cake: what a poster and a ticket say beside its price.
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useRef, useState, type KeyboardEvent } from 'react';
 import type { ShownCake } from '../../domain/types';
-import { cakeTint } from '../../drawings/choose';
 import { Button } from '../../ui/Button';
-import { CakePicture } from '../../ui/CakePicture';
 import { Field } from '../../ui/Field';
 import { Sheet } from '../../ui/Sheet';
 import styles from './MenuDetails.module.css';
@@ -15,10 +13,8 @@ type Key = keyof MenuText;
 /** As the database counts: an emoji is one or a few signs, not twice as many. */
 const lengthOf = (text: string) => [...text].length;
 
-export function MenuDetails({ cake, price, start, locked, onType, onSave, onClose }: {
+export function MenuDetails({ cake, start, locked, onType, onSave, onClose }: {
   cake: ShownCake;
-  /** Under the name, so that she sees what the text stands beside. */
-  price: ReactNode;
   /** What she had typed before and not saved. */
   start?: MenuText;
   /** Why nothing can be changed now. She can only look. */
@@ -64,22 +60,20 @@ export function MenuDetails({ cake, price, start, locked, onType, onSave, onClos
   const field = (key: Key) => ({
     error: tooLong(key) && (tried || lengthOf(text[key]) > MOST[key] + 10)
       ? `Keep the ${key === 'description' ? 'description' : 'weight'} to ${MOST[key]} characters.` : undefined,
-    hint: <span className={tooLong(key) ? styles.over : undefined}>{lengthOf(text[key])} of {MOST[key]}</span>,
+    // A weight is a few letters: its count would only be noise until there is little left.
+    hint: (key === 'description' || lengthOf(text[key]) > MOST[key] - 10)
+      && <span className={tooLong(key) ? styles.over : undefined}>{lengthOf(text[key])} of {MOST[key]}</span>,
   });
 
   return (
     <Sheet title={cake.name} open onClose={() => onClose(changed.length > 0 && !locked ? text : undefined)}>
       <div className={styles.form} onKeyDown={onKeyDown}>
-        <div className={styles.about}>
-          <span className={styles.tile} style={{ background: cakeTint(cake) }}><CakePicture cake={cake} size={72} /></span>
-          <p>{price}<span>On your posters and tickets, beside the price.</span></p>
-        </div>
         <Field label="Weight" {...field('weightLabel')}>
           {(id, describedBy) => (
             <input
               ref={weight} id={id} type="text" aria-describedby={describedBy} aria-invalid={field('weightLabel').error ? true : undefined}
               data-autofocus={locked ? undefined : true} readOnly={Boolean(locked)}
-              placeholder={locked ? undefined : '1,2 kg'} autoComplete="off" spellCheck={false} enterKeyHint="next"
+              placeholder={locked ? undefined : 'Such as 1,2 kg'} autoComplete="off" spellCheck={false} enterKeyHint="next"
               value={text.weightLabel} onChange={(event) => set({ weightLabel: event.target.value })}
               onKeyDown={(event) => {
                 if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.ctrlKey || event.metaKey) return;
