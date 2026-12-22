@@ -21,9 +21,10 @@ interface Kind {
 const KINDS: Record<'ingredient' | 'settings', Kind> = {
   ingredient: {
     start: { id: 'flour', legacyId: null, name: 'Flour', price: 0.5, amount: 1, unit: 'kg', note: '', checkedOn: null, deletedAt: null },
-    parts: [['name'], ['note'], ['price', 'amount', 'unit']],
+    // The day she checked goes with it.
+    parts: [['name'], ['note'], ['price', 'amount', 'unit', 'checkedOn']],
     change: (row, part, next, second) => (part === 0 ? { ...row, name: `Flour ${next}` } : part === 1 ? { ...row, note: `Shop ${next}` }
-      : second ? { ...row, price: next } : { ...row, amount: next }),
+      : { ...row, ...(second ? { price: next } : { amount: next }), checkedOn: `day ${next}` }),
   },
   settings: {
     start: { ...DEFAULT_SETTINGS },
@@ -56,7 +57,8 @@ async function play(kind: 'ingredient' | 'settings', seed: number) {
   const itemOf = (made: Change) => (made.type === 'ingredient' ? made.item : (made as { settings: Settings }).settings) as unknown as Row;
   const roll = dice(seed);
   const log: string[] = [];
-  let count = 0;
+  /** So that no number is one that is there already. */
+  let count = 10;
   const change = (row: Row): Row => changed(row, roll(3), count += 1, roll(2) === 1);
 
   let row = start;
@@ -69,6 +71,8 @@ async function play(kind: 'ingredient' | 'settings', seed: number) {
    */
   const hers = parts.map(() => ({ value: '', wants: false, stored: true, back: '', seen: new Set<string>() }));
   const theirs = parts.map(() => new Set<string>());
+  /** Single fields that the other device has set. */
+  const theirFields = new Set<string>();
   /** Everything that was ever stored. */
   const past = parts.map((index) => new Set([valueOf(row, index)]));
   /** What she wants is stored, whoever stored it. What happens to it later is no longer about her change. */
@@ -172,6 +176,7 @@ async function play(kind: 'ingredient' | 'settings', seed: number) {
       // Sometimes just what she wants, or what was there at the start.
       if (roll(4) === 0 && hers[index]!.value) row = { ...before, ...Object.fromEntries((JSON.parse(hers[index]!.value) as unknown[]).map((value, at) => [PARTS[index]![at], value])) };
       for (const part of parts) if (valueOf(row, part) !== valueOf(before, part)) theirs[part]!.add(valueOf(row, part));
+      for (const key of PARTS.flat()) if (row[key] !== before[key]) theirFields.add(`${key} ${String(row[key])}`);
       isThere();
       log.push(`other: ${text(row)}`);
       if (roll(2)) app.refresh();
@@ -198,7 +203,7 @@ async function play(kind: 'ingredient' | 'settings', seed: number) {
           const [mine, value] = [hers[index]!, valueOf(chosen.item, index)];
           mine.seen.add(valueOf(chosen.other, index));
           if (keep) Object.assign(mine, { value, wants: value !== valueOf(rowIn(app.saver.view()!), index), stored: false, back: '' });
-          else if (mine.value === value) Object.assign(mine, { value: '', wants: false });
+          else if (mine.value === value) Object.assign(mine, { value: '', wants: false, back: '' });
         }
         last = null;
         void (keep ? app.saver.insist(chosen.id) : app.saver.dismiss(chosen.id));
@@ -222,6 +227,14 @@ async function play(kind: 'ingredient' | 'settings', seed: number) {
     if (wants && stored !== value && !about.includes(value)) lost.push(`${value} is gone without a word`);
     if (about.length > 1) lost.push('Asked twice about the same');
     if (back && about.includes(back)) lost.push(`asked about ${back}, which she took back`);
+    if (back && value && about.length === 0) {
+      const [old, wanted] = [JSON.parse(back), JSON.parse(value)] as [unknown[], unknown[]];
+      PARTS[index]!.forEach((key, at) => {
+        if (old[at] !== wanted[at] && row[key] === old[at] && !theirFields.has(`${key} ${String(old[at])}`)) {
+          lost.push(`${key} ${String(old[at])} is still stored, although she took it back`);
+        }
+      });
+    }
     if (early || theirs[index]!.size > 0) continue;
     if (value && stored !== value && !about.includes(value)) lost.push(`${stored} is stored, and not ${value}, although nobody else changed it`);
   }

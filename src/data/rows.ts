@@ -1,6 +1,19 @@
 // Changes to an ingredient or to her usual costs, compared part by part: what she changed
 // herself, what the other device changed, and what both did. Only the last is a question.
 // Nothing here knows about storage or sending.
+//
+// An example. Flour costs 0,89 € per kg, here and in the database, and there is no connection.
+//
+// 1. She sets 0,99 €. The change waits: item 0,99, from 0,89 (what she started from),
+//    `touched` price = 0,99 (what she did herself), `news` price (0,99 isn't stored anywhere).
+// 2. She taps Undo, which is a change to 0,89 from 0,99. It takes the place of the waiting
+//    one, and starts where that one did: item 0,89, from 0,89, `touched` price = 0,89, and no
+//    `news`, because 0,89 is what is stored. Nothing of hers is left. If the other device has
+//    set 1,29 € meanwhile, that stays, and she isn't asked.
+//
+// But if the 1,29 € was on this phone before she tapped Undo, then 0,89 is something else than
+// what is stored: `news` price. So the change keeps `from` 0,99, which the database doesn't
+// have, and she is asked: "now 1,29 €, changed on another device. Yours was 0,89 €."
 import type { Ingredient, Settings } from '../domain/types';
 import type { Change } from './layers';
 import type { Entry } from './outbox';
@@ -30,9 +43,12 @@ const field = (row: Row, key: string) => {
 };
 const same = (a: Row, b: Row, part: Part) => part.every((key) => field(a, key) === field(b, key));
 const differing = (parts: readonly Part[], a: Row, b: Row) => parts.filter((part) => !same(a, b, part));
-/** `to`, with these parts of `of`. */
-const withParts = <T extends Row>(to: T, of: Row, parts: readonly Part[]): T =>
-  ({ ...to, ...Object.fromEntries(parts.flat().map((key) => [key, (of as unknown as Record<string, unknown>)[key]])) });
+/** `to`, with these parts of `of`. The day of the check goes with the price. */
+const withParts = <T extends Row>(to: T, of: Row, parts: readonly Part[]): T => {
+  const keys = parts.flat();
+  if (keys.includes('price')) keys.push('checkedOn');
+  return { ...to, ...Object.fromEntries(keys.map((key) => [key, (of as unknown as Record<string, unknown>)[key]])) };
+};
 
 /** Everything she can edit is equal, and both are deleted or neither. Null is "not there". */
 export function sameIngredient(a: Ingredient | null, b: Ingredient | null): boolean {
@@ -58,8 +74,11 @@ export function onTheirs(change: RowChange, theirs: Row): { change: RowChange; c
   const merged = withParts(theirs, value, hers);
   if (change.type === 'settings') return { change: withValue(change, merged), clash };
   const [item, start, other] = [value, from, theirs] as Ingredient[] as [Ingredient, Ingredient, Ingredient];
-  // The day of the check goes with the price, and is never a question.
-  const { checkedOn } = item.checkedOn === start.checkedOn ? other : item;
+  // The day of the check is never a question. It goes with the price; a day alone is hers
+  // only as long as the price is the one she checked.
+  const [cost] = PARTS.ingredient.filter((part) => part.includes('price')) as [Part];
+  const isHerDay = hers.includes(cost) || (item.checkedOn !== start.checkedOn && same(other, start, cost));
+  const { checkedOn } = isHerDay ? item : other;
   return {
     change: withValue(change, { ...merged as Ingredient, checkedOn, deletedAt: null }),
     clash: clash || (other.deletedAt !== null && start.deletedAt === null),
@@ -80,7 +99,7 @@ export function split(change: RowChange, theirs: Row): { asked: RowChange; rest:
   if (alone.length === 0) return { asked: all, rest: null };
   return {
     asked: withValue(all, withParts(valueOf(all), theirs, alone)),
-    rest: { ...withValue(all, withParts(theirs, value, alone)), from: theirs, touched: valuesOf(value, alone), news: alone.map(nameOf) } as RowChange,
+    rest: { ...withValue(all, withParts(theirs, valueOf(all), alone)), from: theirs, touched: valuesOf(value, alone), news: alone.map(nameOf) } as RowChange,
   };
 }
 
@@ -106,6 +125,7 @@ export function hersIn(change: RowChange): Record<string, unknown> {
  */
 export function onView(
   change: RowChange, now: Row, isHers: (part: string, value: unknown) => boolean, isNew: (part: string, value: unknown) => boolean,
+  deletedByHer = false,
 ): RowChange {
   const [value, from] = [valueOf(change), change.from!];
   const touched = differing(PARTS[change.type], value, from);
@@ -114,7 +134,8 @@ export function onView(
   const asks = touched.filter((part) => !same(now, from, part) && !same(now, value, part)
     && !isHers(nameOf(part), seen[nameOf(part)]));
   const start = withParts(now, from, asks);
-  const wasThere = change.type === 'ingredient' && (from as Ingredient).deletedAt === null;
+  // What she deleted herself comes back with her form. What was deleted elsewhere is a question.
+  const wasThere = change.type === 'ingredient' && (from as Ingredient).deletedAt === null && !deletedByHer;
   return {
     ...onTheirs(change, now).change, from: wasThere ? { ...start as Ingredient, deletedAt: null } : start,
     touched: values, news: Object.entries(values).filter(([part, mine]) => isNew(part, mine)).map(([part]) => part),
@@ -154,6 +175,16 @@ function atStake(change: RowChange, failed: Entry['failed']): readonly Part[] {
   return other ? differing(PARTS[change.type], valueOf(change), other) : PARTS[change.type];
 }
 
+/**
+ * It did arrive, and the other device has changed something else of the same part since:
+ * her price, on their package. Taking it back then takes more than leaving it.
+ */
+const isPartlyStored = (change: RowChange, failed: Entry['failed'], part: Part): boolean => {
+  const theirs = failed?.kind === 'changed-elsewhere' ? failed.theirs as Row | null : null;
+  const mine = valueOf(change);
+  return theirs !== null && part.some((key) => field(theirs, key) === field(mine, key) && field(mine, key) !== field(change.from!, key));
+};
+
 /** The next change to the row was made on top of one that has failed. */
 export function startOver(next: Change, { change, failed }: Entry): Change {
   if (!('from' in next) || !('from' in change)) return next;
@@ -161,7 +192,8 @@ export function startOver(next: Change, { change, failed }: Entry): Change {
   // Only for the parts it has from that one. The rest is as she saw it, perhaps from the
   // other device, or in the first moment after a start, before the older one was there.
   const from = next.from as Row;
-  const built = atStake(change, failed).filter((part) => same(from, valueOf(change), part));
+  const built = atStake(change, failed).filter((part) => same(from, valueOf(change), part)
+    && !(isRow(next) && same(valueOf(next), change.from!, part) && isPartlyStored(change, failed, part)));
   return isRow(next) ? takeStart(next, change, built) : { ...next, from: withParts(from, change.from, built) } as Change;
 }
 

@@ -90,6 +90,8 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
   let broken: Report[] = [];
   /** What she has saved during this visit, by row and part. Seeing it again is no change made elsewhere. */
   const own = new Map<string, unknown>();
+  /** Rows that she has deleted herself during this visit. */
+  const ownDeletes = new Set<string>();
   /** Cakes deleted during this visit, so that Undo can show them at once. */
   const removed = new Map<string, { cake: ShownCake; index: number }>();
 
@@ -176,6 +178,8 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
 
   /** Shows a change at once, writes it to the phone, and sends it when its turn comes. */
   function add(change: Change, name: string, taker?: Taker, id: string = crypto.randomUUID()): Promise<SaveOutcome> {
+    if (change.type === 'remove') ownDeletes.add(rowOf(change));
+    else ownDeletes.delete(rowOf(change));
     return new Promise((resolve) => {
       const mayAdd = allowed && !stopped;
       const older = mayAdd ? replaceable(change) : undefined;
@@ -532,7 +536,7 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     const older = replaceable(change);
     return onView(change, now,
       (part, value) => own.get(`${row}/${part}`) === value || waiting(part, value),
-      (part, value) => known[part] !== value && !waiting(part, value, older));
+      (part, value) => known[part] !== value && !waiting(part, value, older), ownDeletes.has(row));
   }
 
   /** Each promise settles after the first try, and never rejects. */

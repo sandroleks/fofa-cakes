@@ -981,6 +981,97 @@ describe('an ingredient, with the value she started from', () => {
   });
 });
 
+describe('an ingredient, Undo and the other device', () => {
+  const elsewhere = (fields: Partial<Ingredient>): Result => ({ kind: 'changed-elsewhere', theirs: { ...flour, ...fields } });
+  const item = (saver: ReturnType<typeof setup>['saver']) => saver.view()!.ingredients[0]!;
+
+  it('asks when the price she took back is stored, with a package from the other device on top', async () => {
+    const { saver, fail, answer, texts, last } = setup();
+    const mine = { ...flour, price: 103 };
+    void saver.ingredient(mine, flour);
+    await settle();
+    // It arrived, but the reply didn't.
+    await fail(offline());
+    void saver.ingredient(flour, mine);
+    await settle();
+    await answer(elsewhere({ price: 103, amount: 500, unit: 'g' }));
+    await answer(elsewhere({ price: 103, amount: 500, unit: 'g' }));
+    expect(texts()).toEqual([expect.stringMatching(/Now: price 103,00\s€, package 500 g\. Yours: price 0,89\s€, package 1 kg\.$/)]);
+    await saver.insist(saver.reports()[0]!.id);
+    await settle();
+    expect(last().change).toMatchObject({ item: { price: 0.89, amount: 1, unit: 'kg' } });
+  });
+
+  it('saves the day of the check with the price, on whichever side that goes', async () => {
+    const { saver, answer, last } = setup();
+    // Only the name clashes, so the price goes ahead, with its day.
+    void saver.ingredient({ ...flour, name: 'Hers', price: 2, checkedOn: '2026-12-22' }, flour);
+    await settle();
+    await answer(elsewhere({ name: 'Theirs', checkedOn: '2026-12-01' }));
+    expect(last().change).toMatchObject({ item: { name: 'Theirs', price: 2, checkedOn: '2026-12-22' } });
+    await answer();
+    // The name alone brings no day.
+    await saver.insist(saver.reports()[0]!.id);
+    await settle();
+    expect(last().change).toMatchObject({ item: { name: 'Hers', price: 2, checkedOn: '2026-12-22' } });
+    await answer();
+
+    // Now the price clashes, and the shop goes ahead without her day.
+    const now = item(saver);
+    void saver.ingredient({ ...now, note: 'Mill', price: 3, checkedOn: '2026-12-23' }, now);
+    await settle();
+    await answer({ kind: 'changed-elsewhere', theirs: { ...now, price: 9, checkedOn: '2026-12-20' } });
+    expect(last().change).toMatchObject({ item: { note: 'Mill', price: 9, checkedOn: '2026-12-20' } });
+  });
+
+  it('that she deleted herself comes back with an old form, without a question', async () => {
+    for (const waits of [true, false]) {
+      const { saver, answer, texts, last } = setup();
+      void saver.remove('ingredients', 'flour');
+      await settle();
+      if (!waits) await answer();
+      void saver.ingredient({ ...flour, price: 2 }, flour);
+      await settle();
+      if (waits) await answer();
+      expect(last()).toMatchObject({ change: { type: 'ingredient', item: { price: 2, deletedAt: null }, from: { deletedAt: expect.any(String) } } });
+      await answer();
+      expect(texts()).toEqual([]);
+      expect(item(saver)).toMatchObject({ price: 2, deletedAt: null });
+
+      // Deleted there after that: then it is true.
+      void saver.ingredient({ ...flour, price: 3 }, { ...flour, price: 2 });
+      await settle();
+      await answer(elsewhere({ price: 2, deletedAt: '2026-12-22T10:00:00Z' }));
+      expect(texts()).toEqual([expect.stringMatching(/^Flour was deleted on another device\./)]);
+    }
+  });
+
+  it('is as the example in rows.ts says', async () => {
+    const { saver, device, queryClient, answer, texts } = setup();
+    const kept = () => [...device.entries.values()][0]!.change;
+    const cost = (price: number) => ({ 'price,amount,unit': JSON.stringify([price, 1, 'kg']) });
+    const mine = { ...flour, price: 0.99 };
+    saver.setSending(false, true);
+    void saver.ingredient(mine, flour);
+    await settle();
+    expect(kept()).toMatchObject({ item: { price: 0.99 }, from: { price: 0.89 }, touched: cost(0.99), news: ['price,amount,unit'] });
+    void saver.ingredient(flour, mine);
+    await settle();
+    expect(kept()).toMatchObject({ item: { price: 0.89 }, from: { price: 0.89 }, touched: cost(0.89), news: [] });
+
+    // The other way: 1,29 is on this phone before she taps Undo.
+    void saver.ingredient(mine, flour);
+    queryClient.setQueryData<Workspace>(KEY, { ...stored(), ingredients: [{ ...flour, price: 1.29 }] });
+    void saver.ingredient(flour, mine);
+    await settle();
+    expect(kept()).toMatchObject({ item: { price: 0.89 }, from: { price: 0.99 }, touched: cost(0.89), news: ['price,amount,unit'] });
+    saver.setSending(true);
+    await settle();
+    await answer(elsewhere({ price: 1.29 }));
+    expect(texts()).toEqual([expect.stringMatching(/is now 1,29\s€, changed on another device\. Yours was 0,89\s€\.$/)]);
+  });
+});
+
 describe('her usual costs, with the values she started from', () => {
   const elsewhere = (fields: Partial<Settings>): Result => ({ kind: 'changed-elsewhere', theirs: { ...DEFAULT_SETTINGS, ...fields } });
   const now = (saver: ReturnType<typeof setup>['saver']) => saver.view()!.settings;
