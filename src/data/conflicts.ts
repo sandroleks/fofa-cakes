@@ -6,13 +6,20 @@ import type { Entry } from './outbox';
 
 export type CakeChange = Extract<Change, { type: 'cake' }>;
 
+/** Only her price; the rest of the cake is as she saw it, and not what she asked for. */
+export const isPrice = (change: Change): change is CakeChange =>
+  change.type === 'cake' && change.wasPrice !== undefined;
+
 /**
- * The changes a change was made from. Two cake changes can stand side by side,
- * made from the same old copy, so a newer one says nothing about an older one unless
- * it was made from it: only then does it contain it.
+ * The earlier changes that a change contains, so that they need no message or draft
+ * any more. Two cake changes can stand side by side, made from the same old copy: a
+ * newer one contains an older one only when it was made from it. A price made on top
+ * of a recipe edit does not contain that edit, only the price it `replaces`.
  */
-export const madeFrom = (change: Change): string[] =>
-  (change.type === 'cake' ? [change.cake.after, change.replaces].filter((id) => id !== undefined) : []);
+export function contained(change: Change): string[] {
+  if (change.type !== 'cake') return [];
+  return [change.wasPrice === undefined ? change.cake.after : undefined, change.replaces].filter((id) => id !== undefined);
+}
 
 /**
  * Whether a failed change no longer matters once `newer` has an outcome. For anything
@@ -20,7 +27,7 @@ export const madeFrom = (change: Change): string[] =>
  */
 export function supersedes(newer: Entry, older: Entry): boolean {
   if (!older.failed || rowOf(newer.change) !== rowOf(older.change)) return false;
-  if (newer.change.type === 'cake') return madeFrom(newer.change).includes(older.id);
+  if (newer.change.type === 'cake') return contained(newer.change).includes(older.id);
   return older.change.type !== 'cake' && older.order < newer.order;
 }
 
@@ -32,21 +39,20 @@ export interface PriceQuestion {
   theirs: Cake | null;
 }
 
-/**
- * Her price on the other device's cake, when there is nothing to ask: only the rest
- * was changed there, or the price is the same.
- */
+/** Her price on the other device's cake. */
+export const putOn = (theirs: Cake, change: CakeChange): CakeChange =>
+  ({ ...change, cake: { ...theirs, myPrice: change.cake.myPrice }, merged: true });
+
+/** The same, when there is nothing to ask: only the rest was changed there, or the price is the same. */
 export function rebased(change: Change, theirs: unknown): CakeChange | undefined {
-  if (change.type !== 'cake' || change.wasPrice === undefined || theirs === null) return undefined;
+  if (!isPrice(change) || theirs === null) return undefined;
   const cake = theirs as Cake;
-  const { myPrice } = change.cake;
-  if (cake.myPrice !== change.wasPrice && cake.myPrice !== myPrice) return undefined;
-  return { ...change, cake: { ...cake, myPrice }, merged: true };
+  return cake.myPrice === change.wasPrice || cake.myPrice === change.cake.myPrice ? putOn(cake, change) : undefined;
 }
 
 /** Undefined for everything that isn't about a price that both changed. */
 export function questionOf({ id, change, failed }: Entry): PriceQuestion | undefined {
-  if (change.type !== 'cake' || change.wasPrice === undefined || failed?.kind !== 'changed-elsewhere') return undefined;
+  if (!isPrice(change) || failed?.kind !== 'changed-elsewhere') return undefined;
   const theirs = failed.theirs as Cake | null;
   return { id, mine: { ...(theirs ?? change.cake), myPrice: change.cake.myPrice, after: id }, theirs };
 }

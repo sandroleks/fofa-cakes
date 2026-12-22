@@ -21,7 +21,8 @@ import type { PriceQuestion } from './conflicts';
 import type { Report, SaveProblem } from './reports';
 import { createSaver, UNREADABLE, type Saver, type SaveState } from './saver';
 import { sendChange } from './send';
-import { dropAllTyped, dropTyped, keepTyped, readTyped, typedFor, type Typed } from './typed';
+import { dropAllTyped, readTyped, type Typed } from './typed';
+import { createTyping, type Typing } from './typing';
 import { isMember, loadWorkspace, type Workspace } from './workspace';
 
 export type { Kind } from './layers';
@@ -165,10 +166,9 @@ interface Store {
   notice: 'offline' | 'unreachable' | null;
   saveState: SaveState;
   reports: readonly Report[];
-  /** Prices she was typing when Fofa was closed. */
+  typing: Typing;
+  /** Prices she began to type and never finished. */
   left: readonly Typed[];
-  /** She types one of them again, or it is settled. */
-  dropLeft(cakeId: string): void;
   /** True when her data was read again. */
   refresh(): Promise<boolean>;
   retry(): Promise<void>;
@@ -260,7 +260,7 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
   }));
   const view = useSyncExternalStore(saver.subscribe, saver.view);
   const saveState = useSyncExternalStore(saver.subscribe, saver.state);
-  const reports = useSyncExternalStore(saver.subscribe, saver.reports);
+  const failures = useSyncExternalStore(saver.subscribe, saver.reports);
 
   useEffect(() => {
     if (!stranger) return;
@@ -317,7 +317,7 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
   // it is online all along, so no event announces that the connection is back.
   const unreachable = notice === 'unreachable' && who.kind === 'signed-in';
   const trying = unreachable || saveState.kind !== 'idle' || saveState.unreadable
-    || reports.some((report) => report.keepOpen);
+    || failures.some((report) => report.keepOpen);
   const again = useRef(retry);
   useEffect(() => { again.current = retry; });
   useEffect(() => {
@@ -342,17 +342,18 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
     await client.cancelQueries();
     // She has confirmed that waiting changes are lost.
     await saver.discard();
-    dropAllTyped(account.id);
+    await dropAllTyped(account.id);
     await who.leave();
     // Another tab may have stored something before it heard about this.
     await saver.discard();
     await dropAllDrafts(account.id);
-    dropAllTyped(account.id);
+    await dropAllTyped(account.id);
   }, [client, saver, who, account.id]);
 
-  const [typed, setTyped] = useState<readonly Typed[]>(() => typedFor(account.id));
-  const dropLeft = useCallback((cakeId: string) => setTyped((all) => (
-    all.some(({ cake }) => cake.id === cakeId) ? all.filter(({ cake }) => cake.id !== cakeId) : all)), []);
+  const [typing] = useState(() => createTyping(account.id));
+  useEffect(() => void typing.start(), [typing]);
+  const typed = useSyncExternalStore(typing.subscribe, typing.left);
+  const unread = useSyncExternalStore(typing.subscribe, typing.reports);
   const cakes = view?.cakes;
   // Not what the cake costs already: it was saved in the moment she left.
   const left = useMemo(() => typed.filter(({ cake, price }) =>
@@ -361,14 +362,14 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
   useEffect(() => {
     for (const { cake, price } of typed) {
       if (cakes?.find((item) => item.id === cake.id)?.myPrice !== price) continue;
-      dropTyped(account.id, cake.id);
-      dropLeft(cake.id);
+      typing.done(cake.id);
     }
-  }, [typed, cakes, account.id, dropLeft]);
+  }, [typed, cakes, typing]);
+  const reports = useMemo(() => [...failures, ...unread], [failures, unread]);
 
   const store = useMemo<Store>(
-    () => ({ account, canSave, workspace, saver, notice, saveState, reports, left, dropLeft, refresh, retry, signOut }),
-    [account, canSave, workspace, saver, notice, saveState, reports, left, dropLeft, refresh, retry, signOut],
+    () => ({ account, canSave, workspace, saver, notice, saveState, reports, typing, left, refresh, retry, signOut }),
+    [account, canSave, workspace, saver, notice, saveState, reports, typing, left, refresh, retry, signOut],
   );
 
   let content = children;
@@ -434,7 +435,7 @@ export interface SaveOptions {
  * there. Her version of a cake that failed is always kept as a draft.
  */
 export function useSave() {
-  const { saver, account, dropLeft } = useStore();
+  const { saver, typing } = useStore();
   const [screen] = useState(() => ({}));
   useEffect(() => {
     saver.enter(screen);
@@ -453,8 +454,7 @@ export function useSave() {
       price: (from: ShownCake, price: number | null) => {
         const outcome = saver.price(from, price);
         // Only now: the change itself is safe on the phone.
-        dropTyped(account.id, from.id);
-        dropLeft(from.id);
+        typing.done(from.id);
         return outcome;
       },
       /** The stored version after all: the problem of `mine` is settled, and its draft goes. */
@@ -464,7 +464,7 @@ export function useSave() {
         saver.keepMine(mine, theirs, whileHere(options)),
       ingredient: saver.ingredient, settings: saver.settings, remove: saver.remove, restore: saver.restore,
     };
-  }, [saver, screen, account.id, dropLeft]);
+  }, [saver, screen, typing]);
 }
 
 /**
@@ -472,21 +472,24 @@ export function useSave() {
  * beginning of "75". Only `save.price` says that she is done.
  */
 export function useTyping() {
-  const { account, left, dropLeft } = useStore();
+  const { typing, left } = useStore();
+  const [field] = useState(() => ({}));
+  useEffect(() => () => typing.leave(field), [typing, field]);
   return useMemo(() => ({
-    /** Typed before Fofa was last closed, and never finished. Ask her, and call `save.price` or `drop`. */
+    /**
+     * Never finished: typed before Fofa was last closed, or in a field that went away
+     * since. Ask her, and call `save.price` or `drop`.
+     */
     left,
     /** With every change of the field, whatever is in it. False when this phone can't keep it. */
     keep(from: ShownCake, price: number | null): boolean {
-      dropLeft(from.id);
-      return keepTyped(account.id, from, price);
+      return typing.keep(field, from, price);
     },
     /** She goes back to the price it had. */
     drop(cakeId: string): void {
-      dropLeft(cakeId);
-      dropTyped(account.id, cakeId);
+      typing.done(cakeId);
     },
-  }), [account.id, left, dropLeft]);
+  }), [typing, field, left]);
 }
 
 /**
@@ -508,8 +511,11 @@ export function useSaveState(): SaveState & { tryNow(): void } {
 
 /** Failures that no screen took. For the shell. `insist`: her value after all. */
 export function useProblems(): { reports: readonly Report[] } & Pick<Saver, 'dismiss' | 'insist'> {
-  const { reports, saver } = useStore();
-  return useMemo(() => ({ reports, dismiss: saver.dismiss, insist: saver.insist }), [reports, saver]);
+  const { reports, saver, typing } = useStore();
+  return useMemo(() => ({
+    reports, insist: saver.insist,
+    dismiss: async (id: string) => { if (!typing.dismiss(id)) await saver.dismiss(id); },
+  }), [reports, saver, typing]);
 }
 
 /** For the notice about the connection. */
@@ -522,12 +528,11 @@ export function useSignOut() {
   const { account, saver, signOut } = useStore();
   /** What signing out would lose: drafts, and changes that aren't saved. */
   const unsaved = useCallback(async () => {
-    const [stored] = await Promise.all([readDrafts(account.id), saver.start()]);
-    const { typed, damaged } = readTyped(account.id);
+    const [stored, { typed, damaged }] = await Promise.all([readDrafts(account.id), readTyped(account.id), saver.start()]);
     const names = [
       ...(stored?.drafts ?? []).map((draft) => draft.cake.name.trim() || 'a new cake'),
       ...typed.map(({ cake }) => cake.name.trim() || 'a new cake'),
-      ...(!stored || stored.damaged + damaged > 0 ? [UNREADABLE] : []),
+      ...(!stored || stored.damaged + damaged.length > 0 ? [UNREADABLE] : []),
       ...saver.unsaved(),
     ];
     return [...new Set(names)];

@@ -1301,10 +1301,59 @@ describe('a price', () => {
     void saver.keepMine(question!.mine, null);
     await settle();
     expect(last().change.type).toBe('restore');
+    // Someone else had brought it back, with another price: now there are two sides.
     await answer({ kind: 'saved', cake: { ...lemon, version: 5, myPrice: 60 } });
     await answer(elsewhere(5, { myPrice: 60 }));
+    expect(saver.questions()).toMatchObject([{ mine: { myPrice: 48, description: 'Theirs' }, theirs: { myPrice: 60 } }]);
+    expect(texts()).toEqual([]);
+  });
+
+  it('goes on their cake, not on this phone’s old one, when it was deleted there', async () => {
+    const { saver, answer, last, versions, device } = setup();
+    saver.askPrices();
+    void saver.price(lemon, 48);
+    await settle();
+    await answer({ kind: 'changed-elsewhere', theirs: null });
+    void saver.keepMine(saver.questions()[0]!.mine, null);
+    await settle();
+    device.steps.length = 0;
+    await answer({ kind: 'saved', version: 5, cake: { ...lemon, version: 5, myPrice: 70, description: 'Theirs' } });
+    expect(last().change).toMatchObject({ cake: { version: 5, description: 'Theirs', myPrice: 48 } });
+    // On the phone before the first step is done, or a restart would send the old recipe.
+    expect(device.steps.slice(0, 2)).toEqual(['put', 'finish']);
+    await answer(saved(6));
+    expect(versions()).toEqual([1, 5]);
     expect(saver.questions()).toEqual([]);
-    expect(texts()).toEqual([LEMON_FAILED]);
+  });
+
+  describe('made on top of a recipe edit', () => {
+    it.each([
+      ['waits', 'hers', false], ['waits', 'theirs', false], ['has failed', 'hers', true], ['has failed', 'theirs', true],
+    ])('that %s keeps the edit’s message and draft, whichever price she chooses: %s', async (_what, choice, failedFirst) => {
+      const { saver, shown, answer, texts, device } = setup();
+      saver.askPrices();
+      void saver.cake({ ...shown(), description: 'Her edit' });
+      const from = shown();
+      if (!failedFirst) void saver.price(from, 48);
+      await settle();
+      await answer(elsewhere(2, { myPrice: 70 }));
+      // From the cake she saw before the edit failed.
+      if (failedFirst) void saver.price(from, 48);
+      await settle();
+      expect(texts()).toEqual([LEMON_FAILED]);
+      await answer(elsewhere(2, { myPrice: 70 }));
+      const [question] = saver.questions();
+      expect(question).toMatchObject({ mine: { myPrice: 48, description: 'Theirs' } });
+      if (choice === 'hers') {
+        void saver.keepMine(question!.mine, question!.theirs);
+        await settle();
+        await answer(saved(3));
+      } else await saver.giveUp(question!.mine);
+      expect(saver.questions()).toEqual([]);
+      expect(texts()).toEqual([LEMON_FAILED]);
+      expect(device.kept()).toMatchObject([{ description: 'Her edit', myPrice: 40 }]);
+      expect(device.entries.size).toBe(1);
+    });
   });
 
   it('can be undone, but not over a newer one from the other device', async () => {

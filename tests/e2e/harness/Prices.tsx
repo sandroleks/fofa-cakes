@@ -1,6 +1,6 @@
 // How a screen uses prices: the field and Undo, without any design. Both questions are the app's own.
 // The browser tests run on it, so what the report says about using the hooks is true.
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useSave, useTyping } from '../../../src/data/store';
 import type { ShownCake } from '../../../src/domain/types';
 import { NumberField } from '../../../src/ui/NumberField';
@@ -10,18 +10,25 @@ export function PriceField({ cake }: { cake: ShownCake }) {
   const typing = useTyping();
   /** What she types, and the cake as it was when she began. */
   const [typed, setTyped] = useState<{ from: ShownCake; price: number | null } | null>(null);
+  /** False when this phone can't keep what she types. */
+  const [kept, setKept] = useState(true);
   const [saved, setSaved] = useState<{ cake: ShownCake; before: number | null } | null>(null);
 
   const finish = async () => {
     if (!typed) return;
     const { from, price } = typed;
     setTyped(null);
+    setKept(true);
     if (price === from.myPrice) typing.drop(from.id);
     else {
       const result = await save.price(from, price);
       if (result.kind === 'saved') setSaved({ cake: result.cake!, before: from.myPrice });
     }
   };
+  // Going to another page of Fofa is leaving the field. Closing Fofa isn't: then this never runs.
+  const leave = useRef(finish);
+  useLayoutEffect(() => { leave.current = finish; });
+  useLayoutEffect(() => () => void leave.current(), []);
   return (
     <form onSubmit={(event) => event.preventDefault()}>
       <NumberField
@@ -29,10 +36,11 @@ export function PriceField({ cake }: { cake: ShownCake }) {
         onChange={(price) => {
           const from = typed?.from ?? cake;
           setTyped({ from, price });
-          typing.keep(from, price);
+          setKept(typing.keep(from, price));
         }}
         onBlur={() => void finish()}
       />
+      {!kept && <p>Keep Fofa open until you’re done.</p>}
       {saved && (
         <button type="button" onClick={() => { setSaved(null); void save.price(saved.cake, saved.before); }}>Undo price</button>
       )}
