@@ -276,7 +276,11 @@ test.describe('long pages', () => {
   test('a sheet opening and closing doesn’t move the page', async ({ page }) => {
     await page.goto(`${PARTS}/main`);
     await scrollTo(page, 700);
-    await button(page, 'Add item').click();
+    await expect(page.locator('[data-bar][data-collapsed]')).toBeVisible();
+    // Where it is on the glass: on a busy computer `click` may first scroll to a sticky button.
+    const { x, y, width, height } = await box(button(page, 'Add item'));
+    await page.touchscreen.tap(x + width / 2, y + height / 2);
+    await expect(page.getByRole('dialog')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect.poll(() => scrollY(page)).toBe(700);
@@ -598,6 +602,8 @@ test.describe('amounts', () => {
     await page.clock.install();
     await page.goto(`${PARTS}/extras`);
     await expect(amount(page)).toBeVisible();
+    // Widths are compared, and another font has others.
+    await page.evaluate(() => document.fonts.ready);
   });
 
   test('it counts to the new value in 200 ms, and says only that', async ({ page }) => {
