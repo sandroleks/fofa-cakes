@@ -1,5 +1,5 @@
 import { c } from '../palette';
-import { faces, plate, put, type Box } from '../parts';
+import { faces, plate, smallBean, type Box } from '../parts';
 import { dots } from '../shapes';
 
 const { left, right, top } = faces({ l: [32, 70], f: [103, 96], r: [168, 70], h: 41 } satisfies Box);
@@ -32,19 +32,7 @@ export default () => (
     </g>
     <path d={dots([[62, 68, 1.5], [76, 64, 1.2], [88, 58, 1.5], [70, 76, 1.5], [84, 82, 1.3], [98, 86, 1.5], [112, 83, 1.3], [124, 76, 1.5], [136, 66, 1.3], [146, 70, 1.5], [118, 60, 1.3], [50, 70, 1.3], [106, 52, 1.3]])} fill={c.mousse} />
     <path d={dots([[56, 73, 1.2], [80, 72, 1.3], [92, 78, 1.2], [128, 68, 1.2], [110, 90, 1.2], [98, 53, 1.2], [138, 74, 1.2]])} fill={c.coffeeDark} />
-    {put(94, 68, 1, -14, (
-      <>
-        <ellipse cx={1} cy={3} rx={9} ry={5} fill={c.chocolateDark} opacity={0.4} />
-        <ellipse rx={9} ry={6} fill={c.chocolateDark} />
-        <path d="M-8 1c4-4 7 1 10-1s4-2 6-2" stroke={c.milkChocolate} strokeWidth={1.5} strokeLinecap="round" fill="none" />
-      </>
-    ))}
-    {put(112, 71, 1, 32, (
-      <>
-        <ellipse cx={1} cy={3} rx={9} ry={5} fill={c.chocolateDark} opacity={0.4} />
-        <ellipse rx={9} ry={6} fill={c.chocolate} />
-        <path d="M-8 1c4-4 7 1 10-1s4-2 6-2" stroke={c.milkChocolate} strokeWidth={1.5} strokeLinecap="round" fill="none" />
-      </>
-    ))}
+    {smallBean(94, 68, 1, -14)}
+    {smallBean(112, 71, 1, 32)}
   </>
 );

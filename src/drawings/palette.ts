@@ -189,4 +189,16 @@ export const c = {
   leafGelatine: '#e6ba59',
   vanillaPod: '#5e3425',
   vanillaPodLight: '#94604a',
+
+  // Passion fruit, blackberry, mango and peach.
+  passion: '#7a3a63',
+  passionLight: '#b0749a',
+  blackberryDark: '#3a1531',
+  passionDark: '#562445',
+  passionRim: '#f7e3e0',
+  passionPulp: '#f9b525',
+  mango: '#ffa733',
+  mangoRed: '#ef6a42',
+  peach: '#ffb08a',
+  peachRed: '#f27f6b',
 } as const;

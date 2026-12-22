@@ -153,16 +153,20 @@ export function swirl(x: number, y: number, size = 1, colour: string = c.white, 
   ));
 }
 
-export function lemonSlice(x: number, y: number, size = 1, flat = 0.5, turn = 0) {
-  return (
-    <g transform={`translate(${x} ${y}) scale(${size} ${Math.round(size * flat * 100) / 100}) rotate(${turn})`}>
-      <circle cy={2.5} r={14} fill={c.lemonDark} />
-      <circle r={14} fill={c.lemon} />
-      <circle r={11.8} fill={c.white} />
-      {segments(c.lemonLight)}
-    </g>
-  );
-}
+const LEMON = [c.lemon, c.lemonDark, c.lemonLight] as const;
+const ORANGE = [c.orange, c.orangeDark, c.orangeLight] as const;
+
+/** A slice lying down, or standing if `flat` is near 1. */
+const slice = ([skin, dark, flesh]: readonly [string, string, string]) => (x: number, y: number, size = 1, flat = 0.5, turn = 0) => (
+  <g transform={`translate(${x} ${y}) scale(${size} ${Math.round(size * flat * 100) / 100}) rotate(${turn})`}>
+    <circle cy={2.5} r={14} fill={dark} />
+    <circle r={14} fill={skin} />
+    <circle r={11.8} fill={c.white} />
+    {segments(flesh)}
+  </g>
+);
+export const lemonSlice = slice(LEMON);
+export const orangeSlice = slice(ORANGE);
 
 /** The six parts of a cut lemon or orange. */
 export const segments = (colour: string) => (
@@ -232,3 +236,120 @@ export const halfFruit = (x: number, y: number, size: number, turn: number, [ski
     <path d="M-7.5-3.5l1.5-2M3 6l1.5-1" stroke={c.white} strokeWidth={1.4} strokeLinecap="round" />
   </>
 ));
+
+// Things that lie on more than one cake.
+
+/** A soft caramel. */
+export const softCaramel = (x: number, y: number, turn: number) => put(x, y, 1, turn, (
+  <>
+    <path d="M-10-4L0-9 10-4V5L0 10-10 5z" fill={c.caramelDark} />
+    <path d="M-10-4L0 1V10L-10 5z" fill={c.caramel} />
+    <path d="M-10-4L0-9 10-4 0 1z" fill={c.caramelLight} />
+  </>
+));
+
+/** Five cells of honeycomb, lying flat. */
+const COMB = [[-17, 0], [0, -5.5], [17, 0], [-8.5, 7], [8.5, 7]]
+  .map(([x, y]) => `M${x! - 8.5} ${y! - 2.5}l8.5-4 8.5 4v5l-8.5 4-8.5-4z`)
+  .join('');
+export const honeycomb = (x: number, y: number) => put(x, y, 1, 0, (
+  <>
+    <path d={COMB} transform="translate(0 5)" fill={c.honeyDark} stroke={c.honeyDark} strokeWidth={4} strokeLinejoin="round" />
+    <path d={COMB} fill={c.honeyLight} stroke={c.honey} strokeWidth={4} strokeLinejoin="round" />
+    <path d="M-20-2l5-3M-3-8l5-2.5M15-1l5-2.5" stroke={c.ivory} strokeWidth={2} strokeLinecap="round" />
+  </>
+));
+
+export const halfCoconut = (x: number, y: number, size: number, turn: number) => put(x, y, size, turn, (
+  <>
+    <path d="M-22-3C-22 12-12 21 0 21S22 12 22-3z" fill={c.husk} />
+    <path d="M22-3C22 12 12 21 0 21-2 21-4 20.8-6 20.2 6 18 14 9 15-3z" fill={c.huskDark} />
+    <path d="M-17 6l3 5M-9 9l2 6M1 11v6M-14 1l1 3M8 8l-1 5" stroke={c.shell} strokeWidth={1.4} strokeLinecap="round" />
+    <ellipse cy={-3} rx={22} ry={11} fill={c.shell} />
+    <ellipse cy={-3} rx={19.5} ry={9} fill={c.white} />
+    <ellipse cx={0.5} cy={-1.5} rx={13.5} ry={5.5} fill={c.coconutShade} />
+    <path d="M-13-1.5C-12-6 10-7 14-1.5 8-4-6-4-13-1.5z" fill={c.coconutDark} />
+  </>
+));
+
+export const smallBean = (x: number, y: number, size: number, turn: number) => put(x, y, size, turn, (
+  <>
+    <ellipse cx={1} cy={3} rx={9} ry={5} fill={c.chocolateDark} opacity={0.4} />
+    <ellipse rx={9} ry={6} fill={c.chocolateDark} />
+    <path d="M-8 1c4-4 7 1 10-1s4-2 6-2" stroke={c.milkChocolate} strokeWidth={1.5} strokeLinecap="round" fill="none" />
+  </>
+));
+
+const FOLDS = [172, 160, 148, 136, 124, 112, 100, 88, 76, 64, 52, 40, 28, 16];
+
+/** A crisp pastry case on its plate, filled up to the edge. */
+export const pastryCase = (filling: string) => (
+  <>
+    {plate(76, 2)}
+    <path d={wall(84, 113, 180, 0, 70, 18)} fill={c.spongeDark} />
+    <path d={FOLDS.map((a) => wall(86, 113, a, a - 6, 70, 18)).join('')} fill={c.orangeFlesh} />
+    <path d={wall(84, 113, 40, 0, 70, 18)} fill={c.shadow} opacity={0.12} />
+    <ellipse cx={X} cy={84} rx={73} ry={20} fill={c.crustDark} />
+    <ellipse cx={X} cy={82.5} rx={73} ry={20} fill={c.crust} />
+    <ellipse cx={X} cy={83.5} rx={65} ry={16} fill={c.toast} />
+    <ellipse cx={X} cy={84.5} rx={64} ry={15} fill={filling} />
+  </>
+);
+
+export const almond = (x: number, y: number, size: number, turn: number) => put(x, y, size, turn, (
+  <>
+    <path d="M0-27C9-19 16-6 15 6 14 17 8 23 0 23S-14 17-15 6C-16-6-9-19 0-27z" fill={c.nut} />
+    <path d="M0-27C9-19 16-6 15 6 14 17 8 23 0 23-4 23-7 21.7-9.5 19.5 6 18 10-4 0-27z" fill={c.nutDark} opacity={0.75} />
+    <path d="M-10 2C-9.5-5-6.5-12-3-16M-4 14C-6 4-3-6-1-12M4 16C6 6 4-4 2-10" stroke={c.nutLight} strokeWidth={2} strokeLinecap="round" fill="none" />
+  </>
+));
+
+export const hazelnut = (x: number, y: number, size: number, turn: number) => put(x, y, size, turn, (
+  <>
+    <path d="M0 21C-12 21-19 11-18-1-17-12-8-17 0-22 8-17 17-12 18-1 19 11 12 21 0 21z" fill={c.hazelnut} />
+    <path d="M6-18C13-14 17.5-9 18-1 19 11 12 21 0 21-6 21-10.5 18.5-13.5 15 6 16 12-2 6-18z" fill={c.hazelnutDark} />
+    <path d="M-11 2C-11-5-8-9-4-12" stroke={c.wood} strokeWidth={3.5} strokeLinecap="round" fill="none" />
+    <path d="M-15.5 11C-8 6 8 6 15.5 11 13 17 7 21 0 21S-13 17-15.5 11z" fill={c.hazelnutPale} />
+    <path d="M15.5 11C13 17 7 21 0 21-3 21-6 20.2-8.5 19 2 19 9 15 11 9 12.7 9.5 14.2 10.2 15.5 11z" fill={c.hazelnutShade} />
+  </>
+));
+
+/** Half a passion fruit, cut side up. */
+export const halfPassionFruit = (x: number, y: number, size: number, turn = 0) => put(x, y, size, turn, (
+  <>
+    <path d="M-15-1C-15 9-8 14 0 14S15 9 15-1z" fill={c.passion} />
+    <path d="M15-1C15 9 8 14 0 14-2 14-4 13.7-6 13 4 12 10 6 10.5-1z" fill={c.passionDark} />
+    <ellipse cy={-1} rx={15} ry={8.5} fill={c.passionRim} />
+    <ellipse cy={-1} rx={12} ry={6.3} fill={c.passionPulp} />
+    <path d="M-8-1.5l2-1M-4 2l2 .5M-2.5-4l2.2.3M1-1l2 .8M4-4.5l1.8.8M7-1l1.5 1M4 2.5l2-.6M-6 1l.8.8" stroke={c.chocolateDark} strokeWidth={2.2} strokeLinecap="round" />
+    <path d="M-9-3.5c1.5-1.5 3.5-2.2 5.5-2.4" stroke={c.lemonLight} strokeWidth={1.3} strokeLinecap="round" fill="none" />
+  </>
+));
+
+/** A round Maria biscuit, lying down. */
+export const mariaBiscuit = (x: number, y: number, size = 1, turn = 0) => put(x, y, size, turn, (
+  <>
+    <ellipse cy={2.5} rx={15} ry={6.5} fill={c.toastDark} />
+    <ellipse rx={15} ry={6.5} fill={c.toastLight} />
+    <ellipse rx={12} ry={4.8} fill="none" stroke={c.toast} strokeWidth={1.1} strokeDasharray="2 2.2" />
+    <path d="M-5-.5h.1M0-2h.1M5-.5h.1M0 1.6h.1" stroke={c.toastDark} strokeWidth={1.7} strokeLinecap="round" />
+  </>
+));
+
+const ROWS: [number, number, number][] = [
+  [28, 38, 7.7], [41, 35, 7.7], [55, 35, 7.7], [68, 38, 7.7], [21, 51, 7], [34, 49.5, 7.7], [48, 48.5, 7.9], [62, 49.5, 7.7], [75, 51, 7],
+  [27.5, 63.5, 7.2], [41, 63, 7.7], [55, 63, 7.7], [68.5, 63.5, 7.2], [34.5, 75, 6.8], [48, 76.5, 7.2], [61.5, 75, 6.8], [48, 87, 5],
+];
+
+/** One big berry made of many small ones. */
+export const bigBerry = ([colour, light, shade, dark]: readonly [string, string, string, string]) => (
+  <>
+    {ground(26, 50, 87)}
+    <path d="M15 46C15 24 81 24 81 46 81 68 62 91 48 91 34 91 15 68 15 46z" fill={dark} />
+    <path d={dots(ROWS)} fill={colour} />
+    <path d={dots(ROWS.filter(([x]) => x > 61).map(([x, y, r]) => [x, y, r] as const))} fill={shade} />
+    <path d={dots(ROWS.filter(([x]) => x < 61).map(([x, y]) => [x - 2.5, y - 2.8, 2.4] as const))} fill={light} />
+    <path d="M48 24C42 34 34 36 25 32 29 30 32 27 32 24 27 24 23 22 21 18 30 15 38 17 44 20L46 9C47 7 50 7 51 9L52 20C58 17 67 15 75 18 73 22 69 24 64 24 65 27 67 30 71 32 62 36 53 34 48 24z" fill={c.leaf} />
+    <path d="M48 24C53 34 62 36 71 32 67 30 65 27 64 24 69 24 73 22 75 18 67 19 57 20 48 24z" fill={c.leafDark} opacity={0.6} />
+  </>
+);

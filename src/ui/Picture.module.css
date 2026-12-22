@@ -1,5 +1,6 @@
 .cake { display: block; height: auto; aspect-ratio: 5 / 4; }
 
-/* Nothing in a tile reaches outside it, so the browser can skip it while it is off screen. */
+/* A tile has a fixed size, so its insides never affect the layout around it, nor are they drawn beyond it.
+   content-visibility: auto was measured on a list of 40: no smoother, and more work while scrolling. */
 .tile { display: grid; flex: none; place-items: center; overflow: hidden; contain: strict; }
 .tile > svg { display: block; }

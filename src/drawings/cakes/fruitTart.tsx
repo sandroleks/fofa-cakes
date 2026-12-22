@@ -1,8 +1,5 @@
 import { c } from '../palette';
-import { blueberry, leaf, plate, put, raspberry, strawberryUp } from '../parts';
-import { wall, X } from '../shapes';
-
-const FOLDS = [172, 160, 148, 136, 124, 112, 100, 88, 76, 64, 52, 40, 28, 16];
+import { blueberry, leaf, pastryCase, put, raspberry, strawberryUp } from '../parts';
 
 const kiwi = (x: number, y: number, size: number) => (
   <g transform={`translate(${x} ${y}) scale(${size} ${size * 0.72})`}>
@@ -17,14 +14,7 @@ const kiwi = (x: number, y: number, size: number) => (
 /** Crisp pastry, custard and shiny fruit. */
 export default () => (
   <>
-    {plate(76, 2)}
-    <path d={wall(84, 113, 180, 0, 70, 18)} fill={c.spongeDark} />
-    <path d={FOLDS.map((a) => wall(86, 113, a, a - 6, 70, 18)).join('')} fill={c.orangeFlesh} />
-    <path d={wall(84, 113, 40, 0, 70, 18)} fill={c.shadow} opacity={0.12} />
-    <ellipse cx={X} cy={84} rx={73} ry={20} fill={c.crustDark} />
-    <ellipse cx={X} cy={82.5} rx={73} ry={20} fill={c.crust} />
-    <ellipse cx={X} cy={83.5} rx={65} ry={16} fill={c.toast} />
-    <ellipse cx={X} cy={84.5} rx={64} ry={15} fill={c.custard} />
+    {pastryCase(c.custard)}
     {leaf(144, 68, 1, -20)}
     {strawberryUp(70, 65, 1.2, -30)}
     {strawberryUp(100, 60, 1.25, -2)}
