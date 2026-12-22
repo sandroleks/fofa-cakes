@@ -22,7 +22,7 @@ import {
 } from './editing';
 import styles from './Editor.module.css';
 import { IngredientSearch } from './IngredientSearch';
-import { addedHere, noteAdded } from './opening';
+import { addedHere, noteAdded, searchOf } from './opening';
 import { onlyHere, RecipeRow } from './RecipeRow';
 import { Totals } from './Totals';
 import { useRecipe, type Start } from './useRecipe';
@@ -63,7 +63,7 @@ export function Editor({ start: opened, unsaved, onOpen }: {
   const [costsOpen, setCostsOpen] = useState(false);
   const [form, setForm] = useState<Partial<Ingredient> | null>(null);
   /** What she looks for, also after a reload. */
-  const [query, setQuery] = useKeptText('adding');
+  const [query, setQuery] = useKeptText(searchOf(start.cake.id));
   /** She pressed Save with text left in the search. */
   const [asked, setAsked] = useState(false);
   /** The ingredients added from here, by id: one that the database refuses isn't in the pantry. */
@@ -83,7 +83,12 @@ export function Editor({ start: opened, unsaved, onOpen }: {
   const adding = useRef(false);
   /** The row whose ingredient she chooses in the search. */
   const filling = useRef<string | null>(null);
-  useEffect(() => { if (isNew && !start.unsaved) nameField.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    if (start.toSearch) {
+      searchField.current!.scrollIntoView({ block: 'center' });
+      toSearch();
+    } else if (isNew && !start.unsaved) nameField.current?.focus({ preventScroll: true });
+  }, []);
   useLayoutEffect(() => {
     unsaved.current = dirty ? cake : null;
     return () => { unsaved.current = null; };
@@ -105,9 +110,10 @@ export function Editor({ start: opened, unsaved, onOpen }: {
   const errorOf = (part: 'name' | 'lines') => (shown.has(part) ? errors[part] : undefined);
   const otherErrors = Object.fromEntries(Object.entries(errors.other ?? {}).filter(([part]) => shown.has(part)));
   /** The row she is typing in has no amount for a moment. That doesn't make the price unknown. */
-  const suggested = cost.lines.some(({ problem }) => problem === null)
+  const costsHold = ![...COSTS, 'labourHours' as const].some((part) => errors.other?.[part]);
+  const suggested = costsHold && cost.lines.some(({ problem }) => problem === null)
     && cost.lines.every(({ problem }, index) => problem === null || (problem === 'no-amount' && keys[index] === open?.key))
-    && Number.isFinite(cost.suggestedPrice) ? cost.suggestedPrice : null;
+    ? cost.suggestedPrice : null;
 
   // Rows
 

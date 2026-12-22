@@ -1,7 +1,6 @@
 // How the editor is opened from elsewhere with a version of hers, without asking about it first:
 // Undo after Cancel, "Look at it" in a message, and coming back from the sign-in page.
 import type { Cake, Ingredient, ShownCake } from '../../domain/types';
-import { sameCake } from '../../domain/recipe';
 import { navigate } from '../../ui/history';
 
 /** A version she takes back. */
@@ -31,10 +30,6 @@ export function reopen(cake: ShownCake, from: Pick<TakenBack, 'base' | 'instead'
   // She may be on that page already.
   listeners.forEach((listener) => listener());
 }
-
-/** Whether `now`, an unsaved version of the same cake, is newer than what she takes back. */
-export const isNewer = (now: Cake, { id, cake, instead }: TakenBack): boolean =>
-  now.id === id && !sameCake(now, cake) && !(instead && sameCake(now, instead));
 
 /** Her unsaved version of a cake is shown at once when its editor opens. */
 export function showDraft(id: string, asks = false): void {
@@ -66,6 +61,10 @@ export function editingId(): string | undefined {
 }
 
 export const noteEditing = (id: string): void => note({ editing: id });
+
+/** What she looks for while she enters this cake, for `useKeptText`. */
+export const searchOf = (cakeId: string) => `adding ${cakeId}`;
+export const forgetSearch = (cakeId: string): void => note({ [searchOf(cakeId)]: undefined });
 
 /** The ingredients she has added here: one that the database refuses is not in the pantry any more. */
 export function addedHere(): Ingredient[] {

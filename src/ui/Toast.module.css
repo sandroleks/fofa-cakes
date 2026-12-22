@@ -25,7 +25,9 @@ body:has([data-cover]) .place:not(.inSheet) {
   view-transition-name: toast-top;
 }
 /* The app's own line waits under a message. */
-body:has(.place:not(.inSheet) .toast) [data-line] { visibility: hidden; }
+body:has(.place:not(.inSheet) .toast:not([data-over])) [data-line] { visibility: hidden; }
+/* One that has had its time only fills an empty place. */
+body:has([data-line]) .toast[data-over] { display: none; }
 /* Whatever the buttons there need: Page measures them. An icon button when nobody does. */
 body:has([data-cover='beside']) .place:not(.inSheet) { right: var(--beside, 64px); }
 body:has([data-cover]) .place:not(.inSheet) .toast { padding: 3px 2px 3px 16px; border-radius: 26px; }

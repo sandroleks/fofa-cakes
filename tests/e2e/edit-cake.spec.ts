@@ -806,6 +806,62 @@ test.describe('on a phone', () => {
     expect(await page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen])).toEqual(['INPUT']);
   });
 
+  test('typed on during a save that is refused: a later save clears both, also after a restart', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    await nameField(page).fill('Sent');
+    let answer = () => {};
+    const asked = new Promise<void>((done) => { answer = done; });
+    await page.route(SAVE, async (route) => { await asked; await refuse(route); });
+    await save(page).tap();
+    await nameField(page).fill('Sent and more');
+    answer();
+    await expect(page.getByText('Couldn’t save. Nothing was changed.')).toBeVisible();
+    await page.reload();
+    await expect(offer(page, 'Sent and more')).toBeVisible();
+    await button(page, 'Continue').tap();
+    await page.unroute(SAVE);
+    await nameField(page).fill('Arrived');
+    await save(page).tap();
+    await expect(h1(page, 'Arrived')).toBeVisible();
+    await expect.poll(() => draftsOnPhone(page)).toEqual([]);
+    await expect(line(page)).toHaveCount(0);
+  });
+
+  test('a save that never arrived, and then a price from another device: no question', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    await nameField(page).fill('Waited');
+    await page.route(SAVE, (route) => route.abort());
+    await save(page).tap();
+    await expect(button(page, 'Try again')).toBeVisible();
+    await elsewhere(client, { myPrice: 70 });
+    await page.unroute(SAVE);
+    await button(page, 'Try again').tap();
+    await expect(h1(page, 'Waited')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(await stored(client, 'Waited')).toMatchObject({ myPrice: 70 });
+  });
+
+  test('the question shows the price that will be stored', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    await nameField(page).fill('Mine');
+    await elsewhere(client, { myPrice: 70, tinCm: 24 });
+    await save(page).tap();
+    const question = page.getByRole('dialog', { name: 'Which version is right?' });
+    await expect(question).toContainText('The recipe of Basque cheesecake was also changed on another device. Which one do you want to keep?');
+    await expect(question.getByRole('button', { name: 'My version: 5 ingredients, 70,00 €' })).toBeVisible();
+    await question.getByRole('button', { name: /^My version/ }).tap();
+    await expect(h1(page, 'Mine')).toBeVisible();
+    await expect.poll(async () => (await stored(client, 'Mine'))?.myPrice).toBe(70);
+  });
+
+  test('no price is suggested while a cost is below 0', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    await page.getByLabel('Your hours').fill('-2');
+    await expect(totals(page)).not.toContainText('Suggested price');
+    await page.getByLabel('Your hours').fill('2');
+    await expect(totals(page)).toContainText('Suggested price');
+  });
+
   test('what she types while it saves is not lost', async ({ her: { page, client } }) => {
     await openEdit(page, client);
     await nameField(page).fill('First');
@@ -1040,6 +1096,63 @@ test.describe('on a phone', () => {
     await search(page).focus();
     for (const [text, amount] of [['flour', '250'], ['egg', '4'], ['sug', '150']]) await add(page, text!, amount!);
   }
+
+  test('Continue leads back to the search, with what she had typed there', async ({ her: { page, client } }) => {
+    await entering(page, client);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await search(page).fill('mas');
+    await page.reload();
+    await button(page, 'Continue').tap();
+    await expect(search(page)).toBeFocused();
+    await expect(search(page)).toHaveValue('mas');
+    await expect(options(page).first()).toContainText('Mascarpone');
+    await expect(options(page).first()).toHaveAttribute('aria-selected', 'true');
+    await expect(options(page).first()).toBeInViewport();
+    // It belongs to that cake, and doesn't come along into another one.
+    await page.reload();
+    await button(page, 'Start another cake').tap();
+    await expect(search(page)).toHaveValue('');
+    // Nor does it come back once she has discarded that cake.
+    await page.goBack();
+    await page.getByRole('main').getByRole('listitem').first().getByRole('link').tap();
+    await expect(nameField(page)).toHaveValue('Evening cake');
+  });
+
+  test('setting the price doesn’t end the evening', async ({ her: { page, client } }) => {
+    test.setTimeout(60_000);
+    await entering(page, client);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await save(page).tap();
+    await expect(button(page, 'Add another')).toBeVisible();
+    // She thinks about it for longer than a message lasts.
+    await page.waitForTimeout(11_000);
+    await expect(button(page, 'Add another')).toBeVisible();
+    const price = page.getByLabel('What will you charge?');
+    await price.fill('49');
+    await price.press('Enter');
+    await expect(page.getByText('Price saved')).toBeVisible();
+    await expect(undo(page)).toBeVisible();
+    await expect(button(page, 'Add another')).toHaveCount(0);
+    await expect(button(page, 'Add another')).toBeVisible({ timeout: 15_000 });
+    // Only here.
+    await page.goBack();
+    await expect(h1(page, 'Cakes')).toBeVisible();
+    await expect(button(page, 'Add another')).toHaveCount(0);
+  });
+
+  test('a price saved just before the next form says only that', async ({ her: { page, client } }) => {
+    await entering(page, client);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await save(page).tap();
+    const price = page.getByLabel('What will you charge?');
+    await price.fill('49');
+    await price.press('Enter');
+    await expect(page.getByText('Price saved')).toBeVisible();
+    await page.goBack();
+    await page.getByRole('link', { name: 'Add cake' }).tap();
+    await expect(h1(page, 'New cake')).toBeVisible();
+    await expect(undo(page).locator('..')).toHaveText('Price savedUndo');
+  });
 
   test('correcting an earlier amount leads back to the search', async ({ her: { page, client } }) => {
     await entering(page, client);

@@ -5,6 +5,7 @@ import type { Cake, ShownCake } from '../../domain/types';
 import { Button } from '../../ui/Button';
 import { CakeTile } from '../../ui/CakePicture';
 import { Sheet } from '../../ui/Sheet';
+import { hersOn } from './editing';
 import styles from './WhichVersion.module.css';
 
 export function WhichVersion({ mine, theirs, onMine, onTheirs, onClose }: {
@@ -16,7 +17,7 @@ export function WhichVersion({ mine, theirs, onMine, onTheirs, onClose }: {
   onClose: () => void;
 }) {
   const { costOf } = useWorkspace();
-  /** What tells the two apart at a glance. */
+  /** What tells the two apart at a glance, as each would be stored. */
   const about = (cake: Cake) => {
     const cost = costOf(cake);
     const count = `${cake.lines.length} ingredient${cake.lines.length === 1 ? '' : 's'}`;
@@ -29,11 +30,11 @@ export function WhichVersion({ mine, theirs, onMine, onTheirs, onClose }: {
         <CakeTile cake={theirs ?? mine} size={64} />
         <p>
           {theirs
-            ? <><b>{theirs.name}</b> was also changed on another device. The version you choose replaces the other one.</>
+            ? <>The recipe of <b>{theirs.name}</b> was also changed on another device. Which one do you want to keep?</>
             : <>Your version of <b>{mine.name}</b> is still here.</>}
         </p>
       </div>
-      <Button full onClick={onMine}>{theirs ? `My version: ${about(mine)}` : 'Save it as a new cake'}</Button>
+      <Button full onClick={onMine}>{theirs ? `My version: ${about(hersOn(mine, theirs))}` : 'Save it as a new cake'}</Button>
       <Button full kind="outline" onClick={onTheirs}>{theirs ? `Other device: ${about(theirs)}` : 'Discard my changes'}</Button>
     </Sheet>
   );

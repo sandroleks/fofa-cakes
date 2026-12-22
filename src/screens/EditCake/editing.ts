@@ -5,6 +5,7 @@ import { sameCake } from '../../domain/recipe';
 import { inPantry } from '../../domain/search';
 import { compatible, toBase } from '../../domain/units';
 import { cakeDrawing } from '../../drawings/choose';
+import type { TakenBack } from './opening';
 
 /**
  * Stands in a cake for a field that is empty or holds no number, where the cake needs one.
@@ -113,9 +114,11 @@ const shownOf = (cake: Cake) => Object.fromEntries(SHOWN.map((field) => [field, 
  * recipe has changed too, or when nobody knows what she began with.
  */
 export function onStored(mine: Cake, began: Cake | undefined, stored: ShownCake): ShownCake | null {
-  if (!began || !sameCake({ ...stored, ...shownOf(began) }, stored)) return null;
-  return { ...stored, ...shownOf(mine) };
+  return began && sameCake(hersOn(began, stored), stored) ? hersOn(mine, stored) : null;
 }
+
+/** Her recipe over another device's: what this form doesn't show, such as the price, stays theirs. */
+export const hersOn = (mine: Cake, theirs: ShownCake): ShownCake => ({ ...theirs, ...shownOf(mine) });
 
 /** "farinha" -> "Farinha", for a new name in the pantry. */
 export function capital(name: string): string {
@@ -130,3 +133,7 @@ export function isOlder({ cake, source }: Pick<Draft, 'cake' | 'source'>, stored
   const ownChange = cake.after !== undefined && cake.after !== source;
   return stored.version > cake.version + (ownChange ? 1 : 0);
 }
+
+/** Whether `now`, an unsaved version of the same cake, is newer than what she takes back. */
+export const isNewer = (now: Cake, { id, cake, instead }: TakenBack): boolean =>
+  now.id === id && !sameCake(now, cake) && !(instead && sameCake(now, instead));

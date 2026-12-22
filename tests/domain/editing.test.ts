@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addLine, capital, convertAmount, isOlder, mostUsed, nameToShow, NOT_A_NUMBER, onStored, putBack, recipeOf, removeLine, setLine, startUnit, typeFromName, unitsLike,
+  addLine, capital, convertAmount, hersOn, isOlder, mostUsed, nameToShow, NOT_A_NUMBER, onStored, putBack, recipeOf, removeLine, setLine, startUnit, typeFromName, unitsLike,
 } from '../../src/screens/EditCake/editing';
 import { newCake } from '../../src/domain/recipe';
 import { DEFAULT_SETTINGS, type Cake, type CakeLine, type Ingredient, type Unit } from '../../src/domain/types';
@@ -142,4 +142,10 @@ describe('her edit, when the stored cake has changed since', () => {
 
 it('a new name for the pantry begins with a capital', () => {
   expect(['farinha', 'óleo', 'мед', 'Ovos', '7up', ''].map(capital)).toEqual(['Farinha', 'Óleo', 'Мед', 'Ovos', '7up', '']);
+});
+
+it('her recipe over another device’s keeps what this form doesn’t show', () => {
+  const mine = { ...cake('c', line('a')), name: 'Mine', myPrice: null, version: 3 };
+  const theirs = { ...cake('c', line('b')), name: 'Theirs', myPrice: 70, onMenu: true, description: 'New', weightLabel: '1 kg', version: 4 };
+  expect(hersOn(mine, theirs)).toEqual({ ...theirs, name: 'Mine', lines: mine.lines });
 });

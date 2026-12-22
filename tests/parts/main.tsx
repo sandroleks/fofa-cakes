@@ -178,7 +178,7 @@ function News() {
   const read = useNewsRead();
   return (
     <>
-      <Button kind="outline" onClick={() => toast({ text: 'Cake saved', next: { text: 'Add another', run: () => { log.push('next'); } } })}>
+      <Button kind="outline" onClick={() => toast({ text: 'Cake saved', next: { text: 'Add another', on: '/parts', run: () => { log.push('next'); } } })}>
         Page next
       </Button>
       <Button kind="outline" onClick={read}>Page news read</Button>

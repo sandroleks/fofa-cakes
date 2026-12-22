@@ -2,6 +2,7 @@ import {
   createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useReducer, useState,
   type ReactNode,
 } from 'react';
+import { useLocation } from 'wouter';
 import styles from './Toast.module.css';
 
 export interface ToastOptions {
@@ -9,8 +10,11 @@ export interface ToastOptions {
   text: ReactNode;
   /** Adds an Undo button. It reports its own failures. */
   undo?: () => void | Promise<void>;
-  /** A button that goes on from here, on a plain message: "Add another". */
-  next?: { text: string; run: () => void };
+  /**
+   * A button that goes on from here, on a plain message: "Add another". On the page `on` it stays
+   * for as long as she does, and comes back when a message that took its place has gone.
+   */
+  next?: { text: string; on: string; run: () => void };
   /** The id of what Undo changes. A field can tell from it whether its own text is about to go. */
   about?: string;
   /**
@@ -25,6 +29,8 @@ interface Item extends ToastOptions {
   id: number;
   /** Time still to show, in ms. */
   left: number;
+  /** Its time is over, and it is only still there because she is on its page. */
+  over?: boolean;
 }
 
 /** How long a problem stays readable before a newer Undo takes its place, in ms. */
@@ -42,12 +48,15 @@ interface Queue {
 
 const kind = (item: ToastOptions) => (item.tone === 'problem' ? 'problem' : item.undo ? 'undo' : 'plain');
 
-type Change = { add: Item } | { done: number } | 'news read';
+type Change = { add: Item } | { done: number } | { over: number } | 'news read';
 
 function change(queue: Queue, action: Change): Queue {
   if (action === 'news read') {
     const plain = queue.shown && kind(queue.shown) === 'plain';
     return plain ? { shown: queue.undo, undo: null, plain: null } : { ...queue, plain: null };
+  }
+  if ('over' in action) {
+    return queue.shown?.id === action.over ? { ...queue, shown: { ...queue.shown, over: true } } : queue;
   }
   if ('done' in action) {
     if (queue.shown?.id !== action.done) return queue;
@@ -57,19 +66,21 @@ function change(queue: Queue, action: Change): Queue {
   }
   const item = action.add;
   const { shown } = queue;
+  /** One that leads on waits for its page again. */
+  const plain = shown?.next ? shown : queue.plain;
   switch (kind(item)) {
     // At once; a running Undo comes back afterwards.
     case 'problem':
-      return { ...queue, shown: item, undo: shown && kind(shown) === 'undo' ? shown : queue.undo };
+      return { plain, shown: item, undo: shown && kind(shown) === 'undo' ? shown : queue.undo };
     // The newest thing she did is the one to undo. A problem is read first.
     case 'undo':
       return shown && kind(shown) === 'problem'
         ? { ...queue, undo: item }
-        : { ...queue, shown: item, undo: null };
+        : { plain, shown: item, undo: null };
     // Waits rather than take the place of an Undo or a problem, unless it may go first.
     case 'plain':
       if (item.ahead && shown && kind(shown) === 'undo') return { ...queue, shown: item, undo: shown };
-      return shown && kind(shown) !== 'plain' ? { ...queue, plain: item } : { ...queue, shown: item };
+      return shown && kind(shown) !== 'plain' ? { ...queue, plain: item } : { ...queue, plain, shown: item };
   }
 }
 
@@ -107,6 +118,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const top = sheets.at(-1) ?? null;
   const item = queue.shown;
   const paused = focused || touched;
+  const [location] = useLocation();
+  const stays = item?.next?.on === location;
 
   const show = useCallback<Show>((options) => {
     count += 1;
@@ -130,21 +143,22 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   // The clock is kept here, so the time left survives a move into a sheet.
   useEffect(() => {
-    if (!item || paused) return;
+    if (!item || paused || (item.over && stays)) return;
     const started = Date.now();
-    const wait = hurried ? Math.max(0, item.left - (DURATION.problem - PROBLEM)) : item.left;
-    const timer = window.setTimeout(() => dispatch({ done: item.id }), wait);
+    const wait = item.over ? 0 : hurried ? Math.max(0, item.left - (DURATION.problem - PROBLEM)) : item.left;
+    const timer = window.setTimeout(() => dispatch(stays ? { over: item.id } : { done: item.id }), wait);
     return () => {
       window.clearTimeout(timer);
       item.left = Math.max(0, item.left - (Date.now() - started));
     };
-  }, [item, paused, hurried]);
+  }, [item, paused, hurried, stays]);
 
   const release = () => setTouched(false);
   const view = item && (
     <div
       key={item.id}
       className={item.tone === 'problem' ? `${styles.toast} ${styles.problem}` : styles.toast}
+      data-over={item.over}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       onPointerDown={() => setTouched(true)}

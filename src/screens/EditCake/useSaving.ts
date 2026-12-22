@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSave, useSaveState, type SaveOutcome, type SaveProblem } from '../../data/store';
 import { sameCake } from '../../domain/recipe';
-import type { Cake, ShownCake } from '../../domain/types';
+import { bareCake, type Cake, type ShownCake } from '../../domain/types';
 import { navigate, useBack } from '../../ui/history';
 import { useToast } from '../../ui/Toast';
-import { onStored } from './editing';
+import { hersOn, onStored } from './editing';
 import { cameFrom, reopen } from './opening';
 import type { Editing, Start } from './useRecipe';
 
@@ -14,7 +14,7 @@ import type { Editing, Start } from './useRecipe';
 type Question = Extract<SaveProblem, { kind: 'changed-elsewhere' }>;
 
 export function useSaving(start: Start, editing: Editing) {
-  const { recipe: { cake }, stored, latest, dirty, began, goOnFrom, putOn, keep, drop } = editing;
+  const { recipe: { cake }, stored, latest, dirty, began, goOnFrom, sentOff, putOn, keep, drop } = editing;
   const { id } = cake;
   const isNew = start.cake.version === 0;
   const save = useSave();
@@ -27,6 +27,8 @@ export function useSaving(start: Start, editing: Editing) {
   const [question, setQuestion] = useState<Question | null>(null);
   /** The change of hers that failed, by its mark. It is also kept elsewhere until she saves or gives up. */
   const failed = useRef(start.failed);
+  /** The last one that was sent. Whether it arrived isn't always known. */
+  const sent = useRef<Cake>(undefined);
   const here = useRef(true);
   useEffect(() => {
     here.current = true;
@@ -48,11 +50,13 @@ export function useSaving(start: Start, editing: Editing) {
       // An evening of entering cakes goes on from here.
       next: isNew && here.current && sameCake(latest.current.cake, sent)
         // In the place of this cake's page, so that back goes to the list from each of them.
-        ? { text: 'Add another', run: () => navigate('/cakes/new', { replace: window.location.pathname === `/cakes/${sent.id}` }) }
+        ? { text: 'Add another', on: `/cakes/${sent.id}`, run: () => navigate('/cakes/new', { replace: window.location.pathname === `/cakes/${sent.id}` }) }
         : undefined,
     });
     // Also when she leaves now: Undo in a message may bring her recipe back.
-    goOnFrom(now, sent);
+    goOnFrom(now);
+    began.current = { ...bareCake(sent), version: now.version };
+    sentOff(sent);
     if (!here.current) return;
     setBusy(false);
     setWaiting(null);
@@ -67,7 +71,9 @@ export function useSaving(start: Start, editing: Editing) {
     setWaiting(null);
     if (problem.kind === 'changed-elsewhere' && problem.theirs) {
       const { theirs } = problem;
-      const merged = onStored(latest.current.cake, began.current, theirs);
+      // The one before may have arrived without an answer: then theirs was made from that.
+      const mineNow = latest.current.cake;
+      const merged = onStored(mineNow, began.current, theirs) ?? onStored(mineNow, sent.current, theirs);
       if (merged) {
         // Only something else was changed there, such as the price: both stay.
         putOn({ ...merged, after: problem.mine.after });
@@ -88,19 +94,17 @@ export function useSaving(start: Start, editing: Editing) {
     else setQuestion(problem);
   };
 
-  /** Counts the saves, so that only the last one speaks. */
-  const turn = useRef(0);
-  const settle = async (sent: Cake, outcome: Promise<SaveOutcome>) => {
-    const mine = turn.current += 1;
+  const settle = async (cakeSent: Cake, outcome: Promise<SaveOutcome>) => {
+    sent.current = cakeSent;
     setBusy(true);
     setRefused('');
     const result = await outcome;
-    if (mine !== turn.current) return;
-    if (result.kind === 'saved') arrived(sent, result.cake!);
+    if (result.kind === 'saved') arrived(cakeSent, result.cake!);
     else if (result.kind === 'waiting' && here.current) {
       // It is safe on this phone, and is sent again. The shell says so.
       setBusy(false);
-      goOnFrom(result.cake!, sent);
+      goOnFrom(result.cake!);
+      sentOff(cakeSent);
       setWaiting(result.cake!);
     }
   };
@@ -145,8 +149,8 @@ export function useSaving(start: Start, editing: Editing) {
       if (name !== cake.name) putOn({ ...latest.current.cake, name });
       // First of all on this phone. The saver clears it once this very version is stored.
       keep();
-      const { cake: sent } = latest.current;
-      await settle(sent, save.cake(sent, { onProblem }));
+      const { cake: hers } = latest.current;
+      await settle(hers, save.cake(hers, { onProblem }));
     },
 
     keepMine() {
@@ -154,11 +158,9 @@ export function useSaving(start: Start, editing: Editing) {
       setQuestion(null);
       const now = latest.current.cake;
       if (theirs) {
-        // The price and the rest that this form doesn't show are the other device's.
-        const { myPrice, description, weightLabel, onMenu } = theirs;
-        const hers = { ...now, myPrice, description, weightLabel, onMenu };
+        const hers = { ...hersOn(now, theirs), after: mine.after };
         putOn(hers);
-        void settle(hers, save.keepMine({ ...hers, after: mine.after }, theirs, { onProblem }));
+        void settle(hers, save.keepMine(hers, theirs, { onProblem }));
         return;
       }
       // The old one stays deleted, and hers goes on as another cake.

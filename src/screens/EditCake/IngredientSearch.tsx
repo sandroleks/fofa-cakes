@@ -48,7 +48,7 @@ export function IngredientSearch({
   const [focused, setFocused] = useState(false);
   const [closed, setClosed] = useState(false);
   /** The option that Enter picks. -1 for none. */
-  const [active, setActive] = useState(-1);
+  const [active, setActive] = useState(query.trim() === '' ? -1 : 0);
 
   const text = query.trim();
   const { found, isNew } = useMemo(() => ({

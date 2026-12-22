@@ -20,6 +20,8 @@ export interface Start {
   unsaved: boolean;
   /** The change of hers it was made from, when that one failed. */
   failed?: string;
+  /** She goes on entering ingredients. */
+  toSearch: boolean;
 }
 
 export function useRecipe(start: Start) {
@@ -71,18 +73,13 @@ export function useRecipe(start: Start) {
       replace(next);
       keep();
     },
-    /**
-     * Later saves go on from this one. Her fields stay as they are. `saved`: what is stored
-     * now, so that is what she goes on from.
-     */
-    goOnFrom({ version, after }: ShownCake, saved?: Cake) {
+    /** Later saves go on from this one. Her fields stay as they are. */
+    goOnFrom({ version, after }: ShownCake) {
       const { after: _old, ...rest } = latest.current.cake;
       replace({ ...latest.current, cake: { ...rest, version, ...(after !== undefined && { after }) } });
-      if (saved) {
-        began.current = { ...bareCake(saved), version };
-        setBase(saved);
-      }
     },
+    /** She has pressed Save for this one, so it is no unsaved change any more. */
+    sentOff: setBase,
     /** The same recipe on another cake: with what other screens changed, or as a new one. */
     putOn(cake: ShownCake) {
       replace({ ...latest.current, cake });
