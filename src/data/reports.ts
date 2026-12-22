@@ -1,6 +1,8 @@
 // What a screen hears about a change it made, and what the shell tells her about one that failed.
 import { amountText, eur, numberText } from '../domain/format';
 import type { Cake, Ingredient, Settings, ShownCake } from '../domain/types';
+import { isPrice } from './conflicts';
+import { rowOf } from './layers';
 import type { Entry } from './outbox';
 
 /** `mine` is her version. Saving it again, or something made from it, also clears its draft. */
@@ -28,8 +30,12 @@ export const refusedByServer = (problem: unknown) =>
   typeof problem === 'object' && problem !== null && 'code' in problem && Boolean(problem.code);
 
 export interface Report {
-  /** The change it is about. */
+  /** The change it tells of. For `dismiss` and `insist`. */
   id: string;
+  /** What she did. Go by this and `about`, never by the text. `price`: only the price of a cake. */
+  what: 'cake' | 'price' | 'ingredient' | 'settings' | 'remove' | 'restore' | 'unreadable';
+  /** The id of the cake or ingredient. Not there for the settings, or when it can't be read. */
+  about?: string;
   text: string;
   /** The cake whose unsaved version is kept as a draft. */
   draftOf?: string;
@@ -141,12 +147,14 @@ function wording({ name, change, failed }: Entry): Pick<Report, 'text' | 'choice
 
 export function reportOf(entry: Entry): Report {
   const { id, change, failed } = entry;
-  const report = { id, ...wording(entry), keepOpen: change.type === 'cake' && !failed?.draft };
+  const about = change.type === 'settings' ? undefined : rowOf(change).split('/')[1];
+  const what: Report['what'] = isPrice(change) ? 'price' : change.type;
+  const report = { id, what, ...(about && { about }), ...wording(entry), keepOpen: change.type === 'cake' && !failed?.draft };
   return change.type === 'cake' && failed?.draft ? { ...report, draftOf: change.cake.id } : report;
 }
 
 /** For an entry that can't be read any more. */
 export function brokenReport(id: string, name: string | undefined, draftOf?: string): Report {
   const text = name ? `Couldn’t save your change to ${short(name)}.` : 'Couldn’t save a change you made.';
-  return { id, text, draftOf, keepOpen: false };
+  return { id, what: 'unreadable', about: draftOf, text, draftOf, keepOpen: false };
 }

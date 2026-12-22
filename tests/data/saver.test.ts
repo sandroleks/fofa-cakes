@@ -6,7 +6,7 @@ import { explain, type SaveOutcome, type SaveProblem } from '../../src/data/repo
 import { createSaver } from '../../src/data/saver';
 import type { Workspace } from '../../src/data/workspace';
 import { newCake, sameCake } from '../../src/domain/recipe';
-import { DEFAULT_SETTINGS, type Cake, type Ingredient } from '../../src/domain/types';
+import { DEFAULT_SETTINGS, type Cake, type Ingredient, type Settings } from '../../src/domain/types';
 import { phone } from './phone';
 
 const KEY = ['workspace', 'her'];
@@ -412,7 +412,7 @@ describe('a change that failed', () => {
     await settle();
     await fail(refusal());
     expect([...device.entries.values()]).toMatchObject([{ failed: { kind: 'refused', draft: false } }]);
-    expect(saver.reports()).toEqual([{ id: expect.any(String), text: LEMON_FAILED, keepOpen: true }]);
+    expect(saver.reports()).toEqual([{ id: expect.any(String), what: 'cake', about: 'lemon', text: LEMON_FAILED, keepOpen: true }]);
     expect(saver.unsaved()).toEqual(['Lemon cake']);
     device.refuses.drafts = false;
     await saver.kick();
@@ -548,6 +548,23 @@ describe('after closing the app', () => {
     await settle();
     return { device, draft, again };
   }
+
+  it('sends what she does after the start last, also when the phone’s clock went back', async () => {
+    const device = phone();
+    const first = setup({ device });
+    void first.saver.cake({ ...lemon, myPrice: 48 });
+    await settle();
+    first.saver.stop();
+    const [entry] = [...device.entries.values()];
+    device.entries.set(entry!.id, { ...entry!, order: Date.now() + 1e9 });
+    const again = setup({ device });
+    // Before the older one has been read.
+    void again.saver.settings({ ...DEFAULT_SETTINGS, hourlyRate: 20 });
+    await settle();
+    await again.answer(saved(2));
+    expect(again.sent()).toEqual(['cake', 'settings']);
+    expect([...device.entries.values()].every(({ order }) => order > Date.now() + 1e8)).toBe(true);
+  });
 
   it('shows the waiting change on top at once, and sends it', async () => {
     const { again } = await closedWhileWaiting();
@@ -877,12 +894,94 @@ describe('an ingredient, with the value she started from', () => {
     expect(texts()).toEqual([]);
   });
 
+  it('keeps the question about her price when she only adds the shop, before or after it is asked', async () => {
+    for (const before of [true, false]) {
+      const { saver, answer, texts, last } = setup();
+      void saver.ingredient({ ...flour, price: 2 }, flour);
+      if (before) void saver.ingredient({ ...item(saver), note: 'Mill' }, item(saver));
+      await settle();
+      await answer(elsewhere({ price: 9 }));
+      if (!before) {
+        void saver.ingredient({ ...item(saver), note: 'Mill' }, item(saver));
+        await settle();
+        await answer();
+      } else {
+        // The second one speaks for both.
+        expect(last().change).toMatchObject({ item: { price: 2, note: 'Mill' }, from: { price: 0.89, note: '' } });
+        await answer(elsewhere({ price: 9 }));
+      }
+      expect(texts()).toEqual([expect.stringMatching(/9,00\s€.*2,00\s€/)]);
+    }
+  });
+
+  it('asks only about what she has not changed since', async () => {
+    const { saver, answer, texts, last } = setup();
+    void saver.ingredient({ ...flour, price: 2, note: 'Mill' }, flour);
+    await settle();
+    await answer(elsewhere({ price: 9, note: 'Shop' }));
+    expect(texts()).toEqual([expect.stringMatching(/Yours: price 2,00\s€, note “Mill”/)]);
+    void saver.ingredient({ ...item(saver), price: 3 }, item(saver));
+    await settle();
+    await answer();
+    expect(texts()).toEqual(['The note of Flour is now “Shop”, changed on another device. Yours was “Mill”.']);
+    await saver.insist(saver.reports()[0]!.id);
+    await settle();
+    expect(last().change).toMatchObject({ item: { price: 3, note: 'Mill' } });
+  });
+
   it('asks before bringing back one that was deleted there', async () => {
     const { saver, answer, texts } = setup();
     void saver.ingredient({ ...flour, price: 0.99 }, flour);
     await settle();
     await answer(elsewhere({ deletedAt: '2026-12-22T10:00:00Z' }));
     expect(texts()).toEqual([expect.stringMatching(/^Flour was deleted on another device\. Yours was 0,99\s€\.$/)]);
+  });
+});
+
+describe('her usual costs, with the values she started from', () => {
+  const elsewhere = (fields: Partial<Settings>): Result => ({ kind: 'changed-elsewhere', theirs: { ...DEFAULT_SETTINGS, ...fields } });
+  const now = (saver: ReturnType<typeof setup>['saver']) => saver.view()!.settings;
+  const mine = (fields: Partial<Settings>): Settings => ({ ...DEFAULT_SETTINGS, ...fields });
+
+  it('are shown at once, compared also the first time, and only her fields change', async () => {
+    const { saver, last, answer, texts } = setup();
+    const result = saver.settings(mine({ hourlyRate: 20 }), DEFAULT_SETTINGS);
+    expect(now(saver).hourlyRate).toBe(20);
+    await settle();
+    expect(last()).toMatchObject({ late: true, change: { from: DEFAULT_SETTINGS } });
+    await answer(elsewhere({ box: 3 }));
+    expect(last()).toMatchObject({ late: true, change: { settings: { hourlyRate: 20, box: 3 } } });
+    await answer();
+    await expect(result).resolves.toMatchObject({ kind: 'saved' });
+    expect(now(saver)).toEqual(mine({ hourlyRate: 20, box: 3 }));
+    expect(texts()).toEqual([]);
+  });
+
+  it('are a question when both changed the same, and hers then changes nothing else', async () => {
+    const { saver, last, answer, texts } = setup();
+    void saver.settings(mine({ hourlyRate: 20 }), DEFAULT_SETTINGS);
+    await settle();
+    await answer(elsewhere({ hourlyRate: 15, box: 3 }));
+    expect(now(saver)).toEqual(mine({ hourlyRate: 15, box: 3 }));
+    expect(texts()).toEqual([expect.stringMatching(/^The hourly rate is now 15,00\s€, changed on another device\. Yours was 20,00\s€\.$/)]);
+    // Something else in the meantime leaves the question open.
+    void saver.settings({ ...now(saver), energy: 2 }, now(saver));
+    await settle();
+    await answer();
+    expect(texts()).toHaveLength(1);
+    await saver.insist(saver.reports()[0]!.id);
+    await settle();
+    expect(last().change).toMatchObject({ settings: { hourlyRate: 20, box: 3, energy: 2 } });
+  });
+
+  it('take Undo as she saved it', async () => {
+    const { saver, queryClient, answer, texts } = setup();
+    queryClient.setQueryData<Workspace>(KEY, { ...stored(), settings: mine({ hourlyRate: 15 }) });
+    void saver.settings(DEFAULT_SETTINGS, mine({ hourlyRate: 20 }));
+    await settle();
+    await answer(elsewhere({ hourlyRate: 15 }));
+    expect(now(saver).hourlyRate).toBe(15);
+    expect(texts()).toHaveLength(1);
   });
 });
 

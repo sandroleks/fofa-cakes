@@ -1,10 +1,7 @@
 // The prices she is typing in this tab, and those that were left unfinished. Nothing
 // here is ever sent: "7" may be the beginning of "75". Only `save.price` says she is done.
 import type { ShownCake } from '../domain/types';
-import type { Report } from './reports';
-import { dropDamaged, dropTyped, keepTyped, readTyped, typedNow, type Typed } from './typed';
-
-const DAMAGED = 'typed/';
+import { dropTyped, keepTyped, readTyped, typedNow, type Typed } from './typed';
 
 export type Typing = ReturnType<typeof createTyping>;
 
@@ -14,7 +11,6 @@ export function createTyping(accountId: string) {
   /** Cakes she has dealt with in this tab. What was stored about them before no longer counts. */
   const touched = new Set<string>();
   let left: readonly Typed[] = [];
-  let reports: readonly Report[] = [];
   const listeners = new Set<() => void>();
 
   function emit() {
@@ -36,25 +32,19 @@ export function createTyping(accountId: string) {
 
   return {
     left: () => left,
-    /** What can't be read any more, for the shell. */
-    reports: () => reports,
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
     /** What was left on this phone before. */
     async start(): Promise<void> {
-      const { typed, damaged } = await readTyped(accountId);
+      const { typed } = await readTyped(accountId);
       for (const one of typed) {
         // She is typing there, or it is offered already.
         if (known.has(one.cake.id)) continue;
         if (touched.has(one.cake.id)) dropTyped(accountId, one);
         else known.set(one.cake.id, { typed: one });
       }
-      reports = damaged.map(({ id, name }) => ({
-        id: DAMAGED + id, keepOpen: false,
-        text: name ? `Couldn’t read the price you were typing for ${name}.` : 'Couldn’t read a price you were typing.',
-      }));
       emit();
     },
     keep(field: object, from: ShownCake, price: number | null): boolean {
@@ -73,14 +63,6 @@ export function createTyping(accountId: string) {
     leave(field: object): void {
       for (const one of known.values()) if (one.field === field) one.field = undefined;
       emit();
-    },
-    /** She closed a message. False when it isn't one of these. */
-    dismiss(id: string): boolean {
-      if (!id.startsWith(DAMAGED)) return false;
-      dropDamaged(accountId, id.slice(DAMAGED.length));
-      reports = reports.filter((report) => report.id !== id);
-      emit();
-      return true;
     },
   };
 }

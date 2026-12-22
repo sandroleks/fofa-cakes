@@ -126,6 +126,24 @@ describe('a recipe she is typing', () => {
     vi.useRealTimers();
   });
 
+  it('stays dropped when neither place has room for the mark', async () => {
+    const [discarded, saved] = [cake('c1', 'Lemon'), cake('c2', 'Carrot')];
+    await drafts.keepDraft('p', discarded);
+    await drafts.keepDraft('p', saved);
+    const { setItem } = FakeStorage.prototype;
+    const full = () => { throw new DOMException('Full.', 'QuotaExceededError'); };
+    FakeStorage.prototype.setItem = full;
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(full);
+    vi.spyOn(IDBCursor.prototype, 'update').mockImplementation(full);
+    await drafts.dropDraft('p', 'c1');
+    expect(await drafts.dropIfSame('p', 'c2', saved)).toEqual(['edit']);
+    FakeStorage.prototype.setItem = setItem;
+    vi.restoreAllMocks();
+    expect(await drafts.allDrafts('p')).toEqual([]);
+    vi.stubGlobal('localStorage', new FakeStorage());
+    expect(await drafts.allDrafts('p')).toEqual([]);
+  });
+
   it('is kept when only one of the two places works', async () => {
     vi.stubGlobal('localStorage', undefined);
     expect(await drafts.keepDraft('o', cake('c1', 'Lemon'))).toBe(true);

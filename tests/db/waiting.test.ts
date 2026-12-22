@@ -159,6 +159,25 @@ describe('an ingredient, with the value she started from', () => {
   });
 });
 
+describe('her usual costs, with the values she started from', () => {
+  it('never go over a rate this phone hasn’t heard of, and keep the rest', async () => {
+    const { client, saver, now, texts } = await twoDevices();
+    // No row yet, on either side.
+    expect(await saver.settings({ ...DEFAULT_SETTINGS, hourlyRate: 20 }, DEFAULT_SETTINGS)).toMatchObject({ kind: 'saved' });
+    const start = saver.view()!.settings;
+    await saveSettings(client, { ...start, box: 3 });
+    expect(await saver.settings({ ...start, energy: 2 }, start)).toMatchObject({ kind: 'saved' });
+    expect((await now()).settings).toEqual({ ...DEFAULT_SETTINGS, hourlyRate: 20, box: 3, energy: 2 });
+    const seen = saver.view()!.settings;
+    await saveSettings(client, { ...seen, hourlyRate: 30 });
+    expect(await saver.settings({ ...seen, hourlyRate: 25 }, seen)).toMatchObject({ kind: 'refused' });
+    expect((await now()).settings.hourlyRate).toBe(30);
+    expect(texts()).toEqual([expect.stringMatching(/^The hourly rate is now 30,00\s€/)]);
+    await saver.insist(saver.reports()[0]!.id);
+    await expect.poll(async () => (await now()).settings).toEqual({ ...DEFAULT_SETTINGS, hourlyRate: 25, box: 3, energy: 2 });
+  });
+});
+
 describe('waiting settings', () => {
   it('are written over the ones she saw, and not over newer ones', async () => {
     const { client, saver, waits, again, now, texts } = await twoDevices();
