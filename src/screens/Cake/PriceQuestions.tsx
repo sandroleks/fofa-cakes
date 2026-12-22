@@ -72,7 +72,7 @@ export function PriceQuestions() {
     return (
       <Question
         key={id}
-        title={theirs ? 'Which price is right?' : 'This cake was deleted on another device'}
+        title={theirs ? 'Which price is right?' : question.byHer ? 'You deleted this cake' : 'This cake was deleted on another device'}
         cake={theirs ?? mine}
         text={theirs
           ? <>The price of <b>{mine.name}</b> was also changed on another device.</>

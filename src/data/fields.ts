@@ -9,6 +9,7 @@ import type { Change } from './layers';
 export type Fields = Partial<Pick<Cake, 'myPrice' | 'onMenu' | 'weightLabel' | 'description'>>;
 export type MenuFields = Omit<Fields, 'myPrice'>;
 export type Key = keyof Fields;
+const KEYS: readonly Key[] = ['myPrice', 'onMenu', 'weightLabel', 'description'];
 
 export type CakeChange = Extract<Change, { type: 'cake' }>;
 /** Only the fields in `was` are hers, and those are the values she started from. */
@@ -24,9 +25,11 @@ export const sameField = (a: Fields, b: Fields, key: Key) => a[key] === b[key];
 /** What she wants. */
 export const hersOf = ({ cake, was }: FieldChange): Fields => only(cake, keysOf(was));
 
-/** Hers on the other device's cake. */
-export const putOn = (theirs: Cake, change: FieldChange): FieldChange =>
-  ({ ...change, cake: { ...theirs, ...hersOf(change) }, merged: true });
+/** Hers on the other device's cake. What is the same there already starts from that. */
+export function putOn(theirs: Cake, change: FieldChange): FieldChange {
+  const there = keysOf(change.was).filter((key) => sameField(theirs, change.cake, key));
+  return { ...change, cake: { ...theirs, ...hersOf(change) }, was: { ...change.was, ...only(theirs, there) }, merged: true };
+}
 
 /** What both changed, to something else. */
 export const clashing = ({ cake, was }: FieldChange, theirs: Fields): Key[] =>
@@ -51,12 +54,13 @@ export function splitFields(change: FieldChange, theirs: Cake): { asked: FieldCh
 
 /**
  * `next` was made on top of `failed`, which never arrived. So it starts where that one did.
- * Null when she has taken it back: then there is nothing to change any more.
+ * Null when she has taken it back: then there is nothing to change any more. `isGone`: the cake
+ * was deleted, and nobody knows what it held then, so she can't have taken anything back.
  */
-export function goOnFrom(next: FieldChange, failed: FieldChange): FieldChange | null {
+export function goOnFrom(next: FieldChange, failed: FieldChange, isGone: boolean): FieldChange | null {
   const over = keysOf(next.was).filter((key) => key in failed.was && sameField(next.was, failed.cake, key));
   const change = { ...next, was: { ...next.was, ...only(failed.was, over) } };
-  return narrowed(change, (key) => !(over.includes(key) && sameField(change.was, change.cake, key)));
+  return isGone ? change : narrowed(change, (key) => !(over.includes(key) && sameField(change.was, change.cake, key)));
 }
 
 /** A change of these fields, and the cake as it was right before it. */
@@ -76,11 +80,29 @@ export function createSteps(finished: ReadonlyMap<string, Finished>) {
   };
   const isAt = (cake: ShownCake, other: ShownCake) => stateOf(cake) === stateOf(other);
 
+  /**
+   * Without the values that never arrived, such as a text that the database refuses: they only
+   * came along. It isn't the cake that she saw then, so it mustn't get the version of a change.
+   */
+  const sound = (copy: ShownCake): ShownCake => {
+    const cake = (failures.get(copy.id) ?? []).reduceRight<ShownCake>((now, change) => (
+      { ...now, ...only(change.was, keysOf(change.was).filter((key) => sameField(now, change.cake, key))) }), copy);
+    const { after: _after, ...bare } = cake;
+    return KEYS.every((key) => sameField(cake, copy, key)) ? copy : bare;
+  };
+
   return {
     isAt,
+    sound,
     add(step: Step) {
       const { id } = step.before;
       steps.set(id, [...steps.get(id) ?? [], step]);
+    },
+    /** She wants these values, also if one of them failed before. */
+    again(change: FieldChange) {
+      const cakeId = change.cake.id;
+      failures.set(cakeId, (failures.get(cakeId) ?? []).flatMap((failed) =>
+        narrowed(failed, (key) => !(key in change.was && sameField(failed.cake, change.cake, key))) ?? []));
     },
     /** It never arrived: nothing goes on from it. */
     failed(id: string, change: FieldChange) {
@@ -95,14 +117,11 @@ export function createSteps(finished: ReadonlyMap<string, Finished>) {
     },
     /** The copy with what she has changed since, so that it goes on from there. */
     onNewest(copy: ShownCake): ShownCake {
-      // A value that never arrived, such as a text that the database refuses, only came along.
-      const sound = (failures.get(copy.id) ?? []).toReversed().reduce((cake, change) => (
-        { ...cake, ...only(change.was, keysOf(change.was).filter((key) => sameField(cake, change.cake, key))) }), copy);
       return (steps.get(copy.id) ?? []).reduce((cake, { id, before, change }) => {
         if (!isAt(cake, before)) return cake;
         const keys = keysOf(change.was).filter((key) => sameField(cake, change.was, key));
         return { ...cake, ...only(change.cake, keys), after: id };
-      }, sound);
+      }, sound(copy));
     },
   };
 }
