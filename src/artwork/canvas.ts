@@ -23,18 +23,33 @@ export function rng(seed: number): () => number {
   };
 }
 
+/**
+ * A text as the characters a reader sees: an emoji joined from several, or a letter
+ * with its accent typed separately, stays in one piece.
+ */
+export function graphemes(text: string): string[] {
+  // Older phones have no segmenter. Whole code points are the next best thing.
+  if (typeof Intl.Segmenter !== 'function') return Array.from(text);
+  return Array.from(new Intl.Segmenter().segment(text), (part) => part.segment);
+}
+
+/** `text` with characters taken off the end until it fits with … after it. */
+function cutForEllipsis(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+  const chars = graphemes(text);
+  while (chars.length > 1 && ctx.measureText(`${chars.join('')}…`).width > maxWidth) chars.pop();
+  return chars.join('');
+}
+
 /** Cuts a text to the width in the current font, ending it with … when something was cut. */
 export function truncate(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
   if (ctx.measureText(text).width <= maxWidth) return text;
-  const chars = Array.from(text);
-  while (chars.length > 1 && ctx.measureText(`${chars.join('')}…`).width > maxWidth) chars.pop();
-  return `${chars.join('').trimEnd()}…`;
+  return `${cutForEllipsis(ctx, text, maxWidth).trimEnd()}…`;
 }
 
 /**
- * Breaks a text into at most `maxLines` lines in the current font. Whatever is left
- * goes onto the last line, which is then cut with …. A single word wider than a line
- * stays whole unless it is on the last one.
+ * The poster's line breaking, as the old app did it: at most `maxLines` lines, and
+ * whatever is left goes onto the last one, which is then cut with …. A single word
+ * wider than a line stays whole unless it is on the last one.
  */
 export function wrap(
   ctx: CanvasRenderingContext2D,
@@ -65,10 +80,46 @@ export function wrap(
 
   const kept = lines.slice(0, maxLines);
   const last = kept.length - 1;
-  const chars = Array.from(kept[last]!);
-  while (chars.length > 1 && ctx.measureText(`${chars.join('')}…`).width > maxWidth) chars.pop();
-  if (chars.join('') !== kept[last]) kept[last] = `${chars.join('').trimEnd()}…`;
+  const cut = cutForEllipsis(ctx, kept[last]!, maxWidth);
+  if (cut !== kept[last]) kept[last] = `${cut.trimEnd()}…`;
   return kept;
+}
+
+/**
+ * Line breaking where nothing may stick out: a word wider than a line carries on
+ * on the next one. Only the last allowed line is ever cut with ….
+ */
+export function wrapBreaking(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number,
+): string[] {
+  const fits = (candidate: string) => ctx.measureText(candidate).width <= maxWidth;
+  const lines: string[] = [];
+  let line = '';
+
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const longer = line ? `${line} ${word}` : word;
+    if (fits(longer)) {
+      line = longer;
+      continue;
+    }
+    if (line) lines.push(line);
+    line = '';
+    for (const char of graphemes(word)) {
+      if (line && !fits(line + char)) {
+        lines.push(line);
+        line = '';
+      }
+      line += char;
+    }
+  }
+  if (line) lines.push(line);
+
+  if (lines.length <= maxLines) return lines;
+  const rest = lines.slice(maxLines - 1).join(' ');
+  return [...lines.slice(0, maxLines - 1), truncate(ctx, rest, maxWidth)];
 }
 
 export function fillCircle(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number): void {
@@ -87,9 +138,42 @@ export function createCanvas(width: number, height: number) {
 }
 
 /**
+ * A font that failed to download stays failed for as long as the page is open.
+ * Writing its @font-face rules again makes the browser treat it as new.
+ */
+function renewFailedFonts(families: Set<string>): void {
+  const unquoted = (name: string) => name.replace(/["']/g, '');
+  const failed = new Set(
+    [...document.fonts]
+      .filter((face) => face.status === 'error')
+      .map((face) => unquoted(face.family))
+      .filter((family) => families.has(family)),
+  );
+  if (!failed.size) return;
+
+  for (const sheet of document.styleSheets) {
+    let rules: CSSRuleList;
+    try {
+      rules = sheet.cssRules;
+    } catch {
+      continue; // a stylesheet from elsewhere, which can't hold our fonts
+    }
+    for (let i = 0; i < rules.length; i++) {
+      const rule = rules[i]!;
+      if (!(rule instanceof CSSFontFaceRule)) continue;
+      if (!failed.has(unquoted(rule.style.getPropertyValue('font-family')))) continue;
+      const source = rule.cssText;
+      sheet.deleteRule(i);
+      sheet.insertRule(source, i);
+    }
+  }
+}
+
+/**
  * Loads the bundled faces before drawing: a canvas never waits for a font.
  * `text` is what will be written, so accented and Cyrillic letters are loaded too.
- * Fails rather than letting a drawing go out in a stand-in font.
+ * Fails rather than letting a drawing go out in a stand-in font, and can be tried
+ * again once the connection is back.
  */
 export async function loadFonts(fonts: string[], text: string): Promise<void> {
   await Promise.all([
@@ -99,7 +183,14 @@ export async function loadFonts(fonts: string[], text: string): Promise<void> {
     import('@fontsource/ibm-plex-mono/500.css'),
     import('@fontsource/ibm-plex-mono/600.css'),
   ]);
-  await Promise.all(fonts.map((font) => document.fonts.load(font, text)));
+  // The first quoted name in each is the face we ship; the rest are stand-ins.
+  renewFailedFonts(new Set(fonts.map((font) => /"([^"]+)"/.exec(font)?.[1] ?? '')));
+  await Promise.all(
+    fonts.map(async (font) => {
+      const faces = await document.fonts.load(font, text);
+      if (!faces.length) throw new Error(`Font is not available: ${font}`);
+    }),
+  );
 }
 
 /**

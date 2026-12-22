@@ -3,7 +3,7 @@
  * bottom edge. It says what the cake is and what it costs to buy, and nothing about
  * what it costs to make.
  */
-import { createCanvas, fillCircle, loadFonts, rng, seedFrom, truncate, wrap } from './canvas';
+import { createCanvas, fillCircle, loadFonts, graphemes, rng, seedFrom, truncate, wrapBreaking } from './canvas';
 
 export { fileName } from './canvas';
 
@@ -52,7 +52,7 @@ type Paint = (ctx: Context) => void;
 
 /** Letter-spaced capitals, one letter at a time: not every browser can space text. */
 function tracked(ctx: Context, text: string, x: number, spacing: number, align: CanvasTextAlign, y: number) {
-  const chars = Array.from(text.toUpperCase());
+  const chars = graphemes(text.toUpperCase());
   const widths = chars.map((char) => ctx.measureText(char).width);
   const total = widths.reduce((sum, width) => sum + width + spacing, -spacing);
   let next = align === 'right' ? x - total : align === 'center' ? x - total / 2 : x;
@@ -110,7 +110,7 @@ function compose(measure: Context, content: TicketContent) {
   };
   const lines = (text: string, font: string, maxLines: number) => {
     measure.font = font;
-    return wrap(measure, text, INNER, maxLines).map((line) => truncate(measure, line, INNER));
+    return wrapBreaking(measure, text, INNER, maxLines);
   };
 
   // What the cake physically is, and when it was priced.

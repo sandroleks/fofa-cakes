@@ -135,13 +135,17 @@ async function loadImage(source: string): Promise<HTMLImageElement> {
   return image;
 }
 
-/** Inlined into the code, so they are there offline and never taint the canvas. */
+/**
+ * The build writes these small pictures into the code, so they are there offline and
+ * never taint the canvas. Named by address rather than imported, so that packSlides
+ * needs no bundler, and so that a failed load can simply be tried again.
+ */
 async function loadArtwork(): Promise<Artwork> {
   const [seal, heart] = await Promise.all([
-    import('./images/seal.png?inline'),
-    import('./images/heart.png?inline'),
+    loadImage(new URL('./images/seal.png', import.meta.url).href),
+    loadImage(new URL('./images/heart.png', import.meta.url).href),
   ]);
-  return { seal: await loadImage(seal.default), heart: await loadImage(heart.default) };
+  return { seal, heart };
 }
 
 type Context = CanvasRenderingContext2D;

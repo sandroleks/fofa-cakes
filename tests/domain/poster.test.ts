@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { graphemes } from '../../src/artwork/canvas';
 import { fileName, packSlides, type PosterItem } from '../../src/artwork/poster';
 import type { CakeType } from '../../src/domain/types';
 
@@ -97,5 +98,22 @@ describe('fileName', () => {
   it('names a ticket after the cake, as the old app did', () => {
     expect(fileName('ticket', 'Crème Brûlée (big)!')).toBe('fofa-creme-brulee-big.png');
     expect(fileName('ticket', '  ')).toBe('fofa-cake.png');
+  });
+});
+
+describe('graphemes', () => {
+  const text = 'ae\u0301👩‍👩‍👧‍👦🇵🇹';
+
+  it('splits a text into what a reader sees as characters', () => {
+    expect(graphemes(text)).toEqual(['a', 'e\u0301', '👩‍👩‍👧‍👦', '🇵🇹']);
+  });
+
+  it('falls back to whole code points without Intl.Segmenter', () => {
+    vi.stubGlobal('Intl', {});
+    try {
+      expect(graphemes(text)).toEqual(Array.from(text));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
