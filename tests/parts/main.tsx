@@ -8,8 +8,10 @@ import { createRoot } from 'react-dom/client';
 import { Route, Router, Switch, useLocation } from 'wouter';
 import '../../src/ui/tokens.css';
 import '../../src/ui/base.css';
+import { Amount } from '../../src/ui/Amount';
 import { Button, IconButton } from '../../src/ui/Button';
 import { useAppLocation, useBack } from '../../src/ui/history';
+import { Nav } from '../../src/ui/Nav';
 import { NumberField } from '../../src/ui/NumberField';
 import { Page } from '../../src/ui/Page';
 import { Sheet } from '../../src/ui/Sheet';
@@ -59,6 +61,51 @@ function Numbers() {
   );
 }
 
+/** Longer than the screen, as a list of cakes would be. */
+function Long({ main }: { main?: boolean }) {
+  const [, navigate] = useLocation();
+  const [value, setValue] = useState<number | null>(5);
+  const [sheet, setSheet] = useState(false);
+  return (
+    <>
+      <Nav />
+      <Page title={main ? 'Main list' : 'Long list'} back={main ? undefined : '/'} main={main} pink
+        actions={<Button onClick={() => setSheet(true)}>Add item</Button>}>
+        {Array.from({ length: 30 }, (_, i) => (
+          <p key={i}><Button kind="quiet" onClick={() => navigate('/done')}>Item {i + 1}</Button></p>
+        ))}
+        <NumberField label="Last" value={value} onChange={setValue} enterKeyHint="next"
+          onEnter={() => log.push('enter')} />
+        <div style={{ height: 120 }} />
+        <Sheet title="Tall" open={sheet} onClose={() => setSheet(false)}>
+          {Array.from({ length: 6 }, (_, i) => (
+            <NumberField key={i} label={`Field ${i + 1}`} value={i} onChange={() => {}} />
+          ))}
+        </Sheet>
+      </Page>
+    </>
+  );
+}
+
+function Extras() {
+  const [amount, setAmount] = useState(9.99);
+  const [busy, setBusy] = useState(false);
+  return (
+    <Page title="Extras" back="/">
+      <p style={{ display: 'flex', justifyContent: 'space-between' }}>
+        <span>You keep</span>
+        <Amount value={amount} />
+      </p>
+      <Button kind="outline" onClick={() => setAmount(1234.5)}>Raise</Button>
+      <Button kind="outline" onClick={() => setAmount(2)}>Lower</Button>
+      <Button busy={busy && 'Saving…'} onClick={() => { log.push('save'); setBusy(true); }}>Save</Button>
+      <Button kind="danger" onClick={() => setBusy(false)}>Finish</Button>
+      <Button kind="quiet">Quiet one</Button>
+      <Button>Primary one</Button>
+    </Page>
+  );
+}
+
 function Parts() {
   const [, navigate] = useLocation();
   const back = useBack('/');
@@ -97,6 +144,9 @@ createRoot(document.getElementById('root')!).render(
       <ToastProvider>
         <Switch>
           <Route path="/parts" component={Parts} />
+          <Route path="/long"><Long /></Route>
+          <Route path="/main"><Long main /></Route>
+          <Route path="/extras" component={Extras} />
           <Route path="/done"><Page title="Done" back="/">All done</Page></Route>
           <Route component={Start} />
         </Switch>

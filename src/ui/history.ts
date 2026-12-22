@@ -5,6 +5,7 @@
 // The entry says how many sheet steps deep it is; this module keeps that equal
 // to the number of sheets that are open. Which screen is drawn is kept here too.
 import { useCallback, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import { useLocation } from 'wouter';
 
 interface Entry {
@@ -46,18 +47,48 @@ function travelBack(steps: number) {
   history.go(-steps);
 }
 
-let drawnPath = window.location.pathname;
-let drawnScreen = screenKey();
+/** The screen on the glass, or about to be. */
+let current = { path: window.location.pathname, screen: screenKey() };
+let drawnPath = current.path;
 const listeners = new Set<() => void>();
+/** Where each screen was scrolled to when she left it. */
+const scrolled = new Map<string, number>();
+// The browser would scroll before the screen is drawn.
+history.scrollRestoration = 'manual';
+
+/** Cakes, Pantry and Menu sit side by side: between them there is no forward or back. */
+const TABS = ['/', '/pantry', '/menu'];
+
+type Direction = 'forward' | 'back' | 'none';
 
 /** Draws the screen the history now points at. */
-function draw() {
-  const path = window.location.pathname;
-  const screen = screenKey();
-  if (path === drawnPath && screen === drawnScreen) return;
-  drawnPath = path;
-  drawnScreen = screen;
-  listeners.forEach((listener) => listener());
+function draw(direction: Direction) {
+  const next = { path: window.location.pathname, screen: screenKey() };
+  if (next.path === current.path && next.screen === current.screen) return;
+  const sideways = TABS.includes(next.path) && TABS.includes(current.path);
+  scrolled.set(current.screen, window.scrollY);
+  current = next;
+  const top = direction === 'back' ? scrolled.get(next.screen) ?? 0 : 0;
+  const show = () => {
+    drawnPath = window.location.pathname;
+    listeners.forEach((listener) => listener());
+  };
+
+  const moves = direction !== 'none' && typeof document.startViewTransition === 'function'
+    && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (moves) {
+    document.documentElement.dataset.direction = sideways ? 'sideways' : direction;
+    const transition = document.startViewTransition(() => {
+      flushSync(show);
+      window.scrollTo(0, top);
+    });
+    // Skipped transitions, as in a hidden tab, are fine.
+    transition.ready.catch(() => {});
+  } else {
+    show();
+    // React has drawn the screen by the time this runs.
+    queueMicrotask(() => window.scrollTo(0, top));
+  }
 }
 
 window.addEventListener('popstate', () => {
@@ -69,7 +100,7 @@ window.addEventListener('popstate', () => {
   } else {
     closeSheets(depth());
   }
-  draw();
+  draw('back');
   while (!travelling && waiting.length > 0) waiting.shift()!();
 });
 
@@ -91,8 +122,9 @@ export function navigate(to: string | URL, { replace = false }: NavigateOptions 
       if (replace) history.replaceState({ inApp, key }, '', to);
       else if (depth() > 0) history.replaceState({ inApp: true, key: newKey() }, '', to);
       else history.pushState({ inApp: true, key: newKey() }, '', to);
-      draw();
-      if (!replace) window.scrollTo(0, 0);
+      // Tapping the page she is on takes her to its top.
+      if (!replace && window.location.pathname === current.path) window.scrollTo(0, 0);
+      draw(replace ? 'none' : 'forward');
     };
     if (extra > 0) {
       waiting.unshift(write);

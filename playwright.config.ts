@@ -14,8 +14,8 @@ export default defineConfig({
   use: { baseURL: origin, serviceWorkers: 'block' },
   projects: [
     { name: 'phone', use: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } },
-    { name: 'small', testIgnore: 'parts.spec.ts', use: { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true } },
-    { name: 'computer', testIgnore: 'parts.spec.ts', use: { viewport: { width: 1280, height: 800 } } },
+    { name: 'small', testIgnore: ['parts.spec.ts', 'feel.spec.ts'], use: { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true } },
+    { name: 'computer', testIgnore: ['parts.spec.ts', 'feel.spec.ts'], use: { viewport: { width: 1280, height: 800 } } },
   ],
   webServer: [
     {

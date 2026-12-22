@@ -261,6 +261,17 @@ test.describe('toasts', () => {
     expect(await log(page)).toEqual(['undo']);
   });
 
+  test('it is as wide as the screen allows, with or without a sheet', async ({ page }) => {
+    // The toast is the box around its text; 390 px less 12 px on each side.
+    const width = async (text: string) => (await shown(page, text).locator('..').boundingBox())!.width;
+    await button(page, 'Page plain').click();
+    expect(await width('Saved')).toBe(366);
+    await open(page);
+    expect(await width('Saved')).toBe(366);
+    await button(page, 'Sheet problem').click();
+    expect(await width('Not saved')).toBe(366);
+  });
+
   test('in a sheet it covers no button, and follows her out', async ({ page }) => {
     await open(page);
     // Both live regions are there before anything is said.

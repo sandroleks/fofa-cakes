@@ -1,17 +1,41 @@
-.header { padding: calc(20px + env(safe-area-inset-top)) var(--gutter) 26px; }
-.pink { background: var(--pink); }
-.sub { padding-top: calc(10px + env(safe-area-inset-top)); padding-bottom: 18px; }
-
 /* Header and content share one column, so they stay lined up on wide screens. */
 .column { max-width: var(--column); margin-inline: auto; }
-.header .column { display: flex; flex-direction: column; gap: 18px; max-width: calc(var(--column) - 2 * var(--gutter)); }
-.sub .column { gap: 12px; }
+.bar .column, .header .column { max-width: calc(var(--column) - 2 * var(--gutter)); }
 
-.brand, .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.brand { font-size: 18px; font-weight: 700; }
+.bar {
+  position: sticky;
+  z-index: 1;
+  /* Some of the space above the row scrolls away. */
+  top: -10px;
+  padding: calc(20px + env(safe-area-inset-top)) var(--gutter) 4px;
+  background: var(--page);
+}
+.bar.sub { top: 0; padding-top: calc(10px + env(safe-area-inset-top)); }
+.bar[data-collapsed] { box-shadow: 0 1px 0 var(--line); }
+/* A button that stays on screen needs no scrolling to be reached. */
+.bar button { scroll-margin-top: -68px; }
+.row { display: flex; align-items: center; gap: 8px; height: var(--tap); }
 /* Lines the arrow and the icons up with the text. */
-.top { margin: 0 -8px; }
-.brand > button { margin-right: -8px; }
+.row > button:first-child { margin-left: -8px; }
+.row .actions > button:last-child:is([aria-label]) { margin-right: -8px; }
+.brand, .small { flex: 1; min-width: 0; }
+.brand { font-size: 18px; font-weight: 700; }
+.small {
+  overflow: hidden;
+  font-family: var(--title);
+  font-size: 22px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  animation: fade 150ms ease-out;
+}
+@keyframes fade { from { opacity: 0; } }
+.actions { display: flex; flex: none; align-items: center; gap: 8px; }
+.away { display: flex; flex: none; gap: 8px; visibility: hidden; }
+
+.header { padding: calc(20px + env(safe-area-inset-top)) var(--gutter) 26px; }
+.header.below { padding-top: 14px; }
+.header.sub { padding-top: 8px; padding-bottom: 18px; }
+.pink { background: var(--pink); }
 
 .titleRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--button); }
 .sub .titleRow { min-height: 0; }
