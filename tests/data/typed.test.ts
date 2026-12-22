@@ -60,6 +60,33 @@ describe('a price she is typing', () => {
     expect((await tab('c')).left()).toEqual([]);
   });
 
+  it('does not come back after an emptied field, however soon the page goes away', async () => {
+    const first = await tab('n');
+    first.keep(field, lemon, 7);
+    await written('n');
+    // Only localStorage gets what she does in the last moment.
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => { throw new Error('The page is gone.'); });
+    first.keep(field, lemon, null);
+    await written('n');
+    vi.restoreAllMocks();
+    expect((await tab('n')).left()).toEqual([]);
+    // And from then on it doesn't depend on localStorage either.
+    await written('n');
+    vi.stubGlobal('localStorage', new FakeStorage());
+    expect((await tab('n')).left()).toEqual([]);
+  });
+
+  it('is gone for good when she dealt with its cake while it was being read', async () => {
+    (await tab('o')).keep(field, lemon, 7);
+    await written('o');
+    const typing = createTyping('o');
+    const reading = typing.start();
+    typing.done('lemon');
+    await reading;
+    expect(typing.left()).toEqual([]);
+    expect((await tab('o')).left()).toEqual([]);
+  });
+
   it('is apart for each cake and each person, newest first', async () => {
     const first = await tab('d');
     first.keep(field, lemon, 7);
@@ -126,6 +153,7 @@ describe('what is damaged', () => {
     expect(reports().map(({ text }) => text).sort()).toEqual([
       'Couldn’t read a price you were typing.', 'Couldn’t read the price you were typing for Carrot cake.',
     ]);
+    expect(reports().map(({ what, about }) => `${what} ${about}`).sort()).toEqual(['unreadable carrot', 'unreadable lemon']);
     for (const { id } of reports()) expect(dismiss(id)).toBe(true);
     expect(reports()).toEqual([]);
     expect(dismiss('another')).toBe(false);

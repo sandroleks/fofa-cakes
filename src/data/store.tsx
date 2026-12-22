@@ -14,7 +14,7 @@ import type { Cake, Ingredient, ShownCake } from '../domain/types';
 import { forget, remember, remembered, whoIsHere, type Account, type Who } from './account';
 import { cachePersister, closeCache, ownsCache, purgeCaches } from './cache';
 import { dropStoredSession, forgetRefreshFailure, storedUserId, supabase } from './client';
-import { dropAllDrafts, dropDraft, dropIfSame, keepDraft, readDrafts } from './drafts';
+import { dropAllDrafts, dropDraft, dropIfSame, isUnsaved, keepDraft, readDrafts } from './drafts';
 import { withLimit } from './limit';
 import { deviceOutbox } from './outbox';
 import type { PriceQuestion } from './conflicts';
@@ -462,7 +462,13 @@ export function useSave() {
       /** Her version after all, over the one `changed-elsewhere` returned. */
       keepMine: (mine: ShownCake, theirs: Cake | null, options: SaveOptions = {}) =>
         saver.keepMine(mine, theirs, whileHere(options)),
-      ingredient: saver.ingredient, settings: saver.settings, remove: saver.remove, restore: saver.restore,
+      /**
+       * `from`: the ingredient as it was when she began (null for a new one), or, for Undo,
+       * as she saved it. Then only what she changed is written. When another device changed
+       * the same, nothing is overwritten, and the shell asks her.
+       */
+      ingredient: (item: Ingredient, from?: Ingredient | null) => saver.ingredient(item, from),
+      settings: saver.settings, remove: saver.remove, restore: saver.restore,
     };
   }, [saver, screen, typing]);
 }
@@ -529,10 +535,12 @@ export function useSignOut() {
   /** What signing out would lose: drafts, and changes that aren't saved. */
   const unsaved = useCallback(async () => {
     const [stored, { typed, damaged }] = await Promise.all([readDrafts(account.id), readTyped(account.id), saver.start()]);
+    const now = saver.view();
+    const drafts = stored.drafts.filter(({ cake }) => !now || isUnsaved(cake, now.cakes, now.settings));
     const names = [
-      ...(stored?.drafts ?? []).map((draft) => draft.cake.name.trim() || 'a new cake'),
-      ...typed.map(({ cake }) => cake.name.trim() || 'a new cake'),
-      ...(!stored || stored.damaged + damaged.length > 0 ? [UNREADABLE] : []),
+      ...[...drafts, ...typed].map(({ cake }) => cake.name.trim() || 'a new cake'),
+      ...[...stored.damaged, ...damaged].map(({ name }) => name?.trim() || UNREADABLE),
+      ...(stored.unreadable ? [UNREADABLE] : []),
       ...saver.unsaved(),
     ];
     return [...new Set(names)];

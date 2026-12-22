@@ -141,6 +141,17 @@ export function deviceOutbox(accountId: string): Outbox {
     held.drop(entry.id);
     return true;
   }, false);
+  const settleOn = async (id: string, note: Finished) => {
+    await outbox(async (db) => {
+      try {
+        await together(db, (rows) => settle(rows, id, note));
+      } catch {
+        // No room for the note. The change itself must go, or it would be sent or told again.
+        await del(change(id), db);
+      }
+    }, undefined);
+    held.drop(id);
+  };
   const heldNow = () => held.all().map(({ id, value }) => (isObject(value) && isEntry(value.entry)
     ? { entry: value.entry, instead: typeof value.instead === 'string' ? value.instead : undefined }
     : { broken: remains(id, isObject(value) ? value.entry : undefined) }));
@@ -186,20 +197,11 @@ export function deviceOutbox(accountId: string): Outbox {
     put: async (entry, instead) => (await store(entry, instead)) || held.put(entry.id, { entry, instead }),
 
     async close(id) {
-      await outbox(async (db) => {
-        try {
-          await together(db, (rows) => settle(rows, id, closed()));
-        } catch {
-          // No room for the note. The change itself must go, or its message would come back.
-          await del(change(id), db);
-        }
-      }, undefined);
-      held.drop(id);
+      await settleOn(id, closed());
     },
 
     async finish(id, result) {
-      await outbox((db) => together(db, (rows) => settle(rows, id, result)), undefined);
-      held.drop(id);
+      await settleOn(id, result);
     },
 
     async clear() {

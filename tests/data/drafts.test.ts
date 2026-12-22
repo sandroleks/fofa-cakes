@@ -1,11 +1,15 @@
 import 'fake-indexeddb/auto';
 import { createStore, get, set } from 'idb-keyval';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as drafts from '../../src/data/drafts';
 import { newCake } from '../../src/domain/recipe';
 import { DEFAULT_SETTINGS, type Cake } from '../../src/domain/types';
+import { FakeStorage } from './storage';
 
 const cake = (id: string, name: string): Cake => ({ ...newCake(id, DEFAULT_SETTINGS), name });
+beforeEach(() => { vi.stubGlobal('localStorage', new FakeStorage()); });
+afterEach(() => { vi.unstubAllGlobals(); });
+
 const pause = () => new Promise((done) => setTimeout(done, 5));
 
 describe('drafts', () => {
@@ -56,7 +60,7 @@ describe('drafts', () => {
     await drafts.keepDraft('e', cake('c2', 'Lemon'));
     await drafts.keepDraft('f', cake('c3', 'Fig'));
     expect((await drafts.allDrafts('e')).map((draft) => draft.cake.name)).toEqual(['Lemon']);
-    expect(await drafts.readDrafts('e')).toMatchObject({ damaged: 1 });
+    expect(await drafts.readDrafts('e')).toMatchObject({ damaged: [{ name: 'Half a cake' }], unreadable: false });
     expect(await get('e/c1/edit', store)).toBeDefined();
     await drafts.dropAllDrafts('e');
     expect(await get('e/c1/edit', store)).toBeUndefined();
@@ -64,8 +68,80 @@ describe('drafts', () => {
   });
 });
 
+describe('a recipe she is typing', () => {
+  it('is there in the same moment, with a field that holds no number yet', async () => {
+    void drafts.keepDraft('k', { ...cake('c1', 'Lem'), labourHours: NaN });
+    expect(JSON.stringify(localStorage)).toContain('Lem');
+    const [draft] = await drafts.draftsFor('k', 'c1');
+    expect(draft!.cake.labourHours).toBeNaN();
+    // The page went away before IndexedDB had it.
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => { throw new Error('The page is gone.'); });
+    void drafts.keepDraft('k', { ...cake('c1', 'Lemon'), labourHours: NaN });
+    await drafts.allDrafts('k');
+    vi.restoreAllMocks();
+    const [late] = await drafts.draftsFor('k', 'c1');
+    expect(late!.cake).toMatchObject({ name: 'Lemon', labourHours: NaN });
+    // Once read, it is in both places.
+    await drafts.allDrafts('k');
+    vi.stubGlobal('localStorage', new FakeStorage());
+    expect((await drafts.draftsFor('k', 'c1'))[0]!.cake.name).toBe('Lemon');
+  });
+
+  it('survives a killed browser that had not written localStorage', async () => {
+    void drafts.keepDraft('l', cake('c1', 'Lem'));
+    const early = { ...localStorage };
+    await drafts.keepDraft('l', cake('c1', 'Lemon'));
+    vi.stubGlobal('localStorage', Object.assign(new FakeStorage(), early));
+    expect((await drafts.allDrafts('l')).map((draft) => draft.cake.name)).toEqual(['Lemon']);
+  });
+
+  it('does not come back from an old localStorage once it was saved or dropped', async () => {
+    const [saved, dropped] = [cake('c1', 'Saved'), cake('c2', 'Dropped')];
+    await drafts.keepDraft('m', saved);
+    await drafts.keepDraft('m', dropped);
+    const early = { ...localStorage };
+    expect(await drafts.dropIfSame('m', 'c1', saved)).toEqual(['edit']);
+    await drafts.dropDraft('m', 'c2');
+    vi.stubGlobal('localStorage', Object.assign(new FakeStorage(), early));
+    expect(await drafts.allDrafts('m')).toEqual([]);
+    // Nor when only localStorage heard of it.
+    await drafts.keepDraft('m', dropped);
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => { throw new Error('The page is gone.'); });
+    void drafts.dropDraft('m', 'c2');
+    await drafts.allDrafts('m');
+    vi.restoreAllMocks();
+    expect(await drafts.allDrafts('m')).toEqual([]);
+  });
+
+  it('can be typed again after it was dropped, also when the phone’s clock went back', async () => {
+    await drafts.keepDraft('n', cake('c1', 'Lemon'));
+    await drafts.dropDraft('n', 'c1');
+    vi.useFakeTimers({ now: new Date('2020-01-01'), toFake: ['Date'] });
+    vi.resetModules();
+    const later = await import('../../src/data/drafts');
+    await later.keepDraft('n', cake('c1', 'Lime'));
+    expect((await later.allDrafts('n')).map((draft) => draft.cake.name)).toEqual(['Lime']);
+    await later.dropDraft('n', 'c1');
+    expect(await later.allDrafts('n')).toEqual([]);
+    vi.useRealTimers();
+  });
+
+  it('is kept when only one of the two places works', async () => {
+    vi.stubGlobal('localStorage', undefined);
+    expect(await drafts.keepDraft('o', cake('c1', 'Lemon'))).toBe(true);
+    vi.resetModules();
+    vi.stubGlobal('indexedDB', undefined);
+    vi.stubGlobal('localStorage', new FakeStorage());
+    const half = await import('../../src/data/drafts');
+    expect(await half.keepDraft('o', cake('c2', 'Carrot'))).toBe(true);
+    expect(await half.readDrafts('o')).toMatchObject({ drafts: [{ cake: { name: 'Carrot' } }], unreadable: true });
+    expect(await half.dropIfSame('o', 'c2', cake('c2', 'Carrot'))).toEqual(['edit']);
+    expect(await half.allDrafts('o')).toEqual([]);
+  });
+});
+
 describe('when this phone refuses storage', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  beforeEach(() => { vi.stubGlobal('localStorage', undefined); });
 
   it('reports it instead of throwing', async () => {
     vi.resetModules();
@@ -74,16 +150,14 @@ describe('when this phone refuses storage', () => {
     expect(await refused.keepDraft('a', cake('c1', 'Lemon'))).toBe(false);
     expect(await refused.draftsFor('a', 'c1')).toEqual([]);
     expect(await refused.allDrafts('a')).toEqual([]);
-    expect(await refused.readDrafts('a')).toBeNull();
+    expect(await refused.readDrafts('a')).toEqual({ drafts: [], damaged: [], unreadable: true });
     await expect(refused.dropDraft('a', 'c1')).resolves.toBeUndefined();
   });
 });
 
 describe('when this phone’s storage never answers', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.useRealTimers();
-  });
+  beforeEach(() => { vi.stubGlobal('localStorage', undefined); });
+  afterEach(() => { vi.useRealTimers(); });
 
   it('gives up after 3 seconds instead of waiting for ever', async () => {
     vi.resetModules();

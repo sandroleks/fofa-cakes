@@ -1,6 +1,6 @@
 // How changes relate: what a newer one contains, and what becomes of a price when
 // another device changed the same cake. Nothing here knows about storage or sending.
-import type { Cake, ShownCake } from '../domain/types';
+import type { Cake, Ingredient, ShownCake } from '../domain/types';
 import { rowOf, type Change } from './layers';
 import type { Entry } from './outbox';
 
@@ -43,9 +43,49 @@ export interface PriceQuestion {
 export const putOn = (theirs: Cake, change: CakeChange): CakeChange =>
   ({ ...change, cake: { ...theirs, myPrice: change.cake.myPrice }, merged: true });
 
-/** The same, when there is nothing to ask: only the rest was changed there, or the price is the same. */
-export function rebased(change: Change, theirs: unknown): CakeChange | undefined {
-  if (!isPrice(change) || theirs === null) return undefined;
+/** Everything she can edit is equal, and both are deleted or neither. Null is "not there". */
+export function sameIngredient(a: Ingredient | null, b: Ingredient | null): boolean {
+  if (!a || !b) return a === b;
+  return a.name.trim() === b.name.trim() && sameCost(a, b) && a.note.trim() === b.note.trim() && a.checkedOn === b.checkedOn
+    && (a.deletedAt === null) === (b.deletedAt === null);
+}
+
+/** A price says nothing without its package. */
+const sameCost = (a: Ingredient, b: Ingredient) => a.price === b.price && a.amount === b.amount && a.unit === b.unit;
+
+/**
+ * What she changed of an ingredient, on top of what the other device has. `clash`: both
+ * changed the same thing, or it was deleted there, so she has to choose. A price and a
+ * package count as the same thing: hers on theirs would make every cake wrong.
+ */
+export function onIngredient(item: Ingredient, from: Ingredient, theirs: Ingredient): { item: Ingredient; clash: boolean } {
+  let clash = theirs.deletedAt !== null && from.deletedAt === null;
+  /** Whether hers goes in. */
+  const hers = (same: (a: Ingredient, b: Ingredient) => boolean) => {
+    if (same(item, from)) return false;
+    if (!same(theirs, from) && !same(theirs, item)) clash = true;
+    return true;
+  };
+  const merged = { ...theirs, deletedAt: null };
+  if (hers((a, b) => a.name.trim() === b.name.trim())) merged.name = item.name;
+  if (hers((a, b) => a.note.trim() === b.note.trim())) merged.note = item.note;
+  if (hers(sameCost)) Object.assign(merged, { price: item.price, amount: item.amount, unit: item.unit });
+  // The day of the check goes with the price, and is never a question.
+  if (item.checkedOn !== from.checkedOn) merged.checkedOn = item.checkedOn;
+  return { item: merged, clash };
+}
+
+/**
+ * The change on what the other device has, when there is nothing to ask: they changed
+ * something else, or to the same value. Undefined when she has to choose.
+ */
+export function rebased(change: Change, theirs: unknown): Change | undefined {
+  if (theirs === null) return undefined;
+  if (change.type === 'ingredient' && change.compares && change.from) {
+    const { item, clash } = onIngredient(change.item, change.from, theirs as Ingredient);
+    return clash ? undefined : { ...change, item, from: theirs as Ingredient };
+  }
+  if (!isPrice(change)) return undefined;
   const cake = theirs as Cake;
   return cake.myPrice === change.wasPrice || cake.myPrice === change.cake.myPrice ? putOn(cake, change) : undefined;
 }
