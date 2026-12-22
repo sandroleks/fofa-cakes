@@ -1,4 +1,4 @@
-/** The example data the old app started with. Used only to recognise it. */
+/** The example data the old app started with. Only the tests use it. */
 export const SAMPLE = {
   "version": 1,
   "settings": {

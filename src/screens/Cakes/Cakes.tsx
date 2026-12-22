@@ -1,7 +1,6 @@
 import { Plus } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
-import { hasSomethingToMove, MoveData, type Moving } from '../../app/MoveData';
-import { useAccount, useWorkspace } from '../../data/store';
+import { useState } from 'react';
+import { useWorkspace } from '../../data/store';
 import { eur } from '../../domain/format';
 import { isLoss, keptShare, shownKeep } from '../../domain/price';
 import { searchByName } from '../../domain/search';
@@ -20,6 +19,7 @@ import { useKeptText } from '../../ui/useKeptText';
 import { Keep } from '../Cake/Keep';
 import { useUnfinished } from '../EditCake/useDraft';
 import { MISSING } from '../missing';
+import { CopyReminder } from '../Settings/CopyReminder';
 import styles from './Cakes.module.css';
 
 /** With more cakes than this the list can be searched. */
@@ -34,17 +34,11 @@ type Filter = CakeType | 'all';
 /** The filter in use stays while the app is open. */
 let kept: Filter = 'all';
 
-export function Cakes({ notice, moving, onMoved }: {
-  notice?: ReactNode;
-  moving: Moving;
-  onMoved: () => Promise<void>;
-}) {
-  const workspace = useWorkspace();
-  const { canSave } = useAccount();
+export function Cakes() {
+  const { cakes } = useWorkspace();
   const [query, setQuery] = useKeptText('find');
   const [chosen, setChosen] = useState(kept);
   const { open, moves } = useOpened('cakes');
-  const { cakes } = workspace;
   const unfinished = useUnfinished();
 
   const types = TYPES.filter(({ value }) => cakes.some((cake) => cake.type === value));
@@ -59,7 +53,6 @@ export function Cakes({ notice, moving, onMoved }: {
   const found = text === '' ? ofType : searchByName(ofType, text);
 
   const empty = cakes.length === 0 && unfinished.fresh.length === 0;
-  const offered = hasSomethingToMove(moving, workspace);
   const search = searching && <SearchField label="Find a cake" value={query} onChange={setQuery} />;
   const filters = types.length > 1 && (
     <FilterRow label="Show" options={[{ value: 'all', text: 'All' }, ...types]} value={filter} onChange={choose} />
@@ -72,10 +65,9 @@ export function Cakes({ notice, moving, onMoved }: {
       title="Cakes" pink main wide
       actions={!empty && <ButtonLink href="/cakes/new" icon={Plus}>Add cake</ButtonLink>}
       tools={filters && search}
-      edge={filters || (search && <div className={styles.search}>{search}</div>) || !notice}
+      edge={filters || (search && <div className={styles.search}>{search}</div>) || true}
     >
-      {notice && <div className={styles.notice}>{notice}</div>}
-      {unfinished.ready && empty && <Empty offered={offered} />}
+      {unfinished.ready && empty && <Empty />}
       {unfinished.ready && !empty && (
         <CardList>
           {/* Never saved: first, whatever she looks for. */}
@@ -99,25 +91,18 @@ export function Cakes({ notice, moving, onMoved }: {
           </div>
         )}
       </div>
-      {offered && (
-        <fieldset disabled={!canSave} className={styles.move}>
-          <Card large><MoveData workspace={workspace} onMoved={onMoved} state={moving} /></Card>
-        </fieldset>
-      )}
+      <CopyReminder />
     </Page>
   );
 }
 
-function Empty({ offered }: { offered: boolean }) {
+function Empty() {
   return (
     <Card large className={styles.empty}>
-      {/* With old cakes on the phone, moving them is the first step, so it comes up into sight. */}
-      <div className={offered ? `${styles.stage} ${styles.low}` : styles.stage}>
-        <CakePicture cake={{ name: '', type: 'cake' }} size={offered ? 132 : 232} />
-      </div>
+      <div className={styles.stage}><CakePicture cake={{ name: '', type: 'cake' }} size={232} /></div>
       <h2>No cakes yet</h2>
       <p>Add your first cake to see what it costs and what to charge.</p>
-      <ButtonLink href="/cakes/new" icon={Plus} full kind={offered ? 'outline' : 'primary'}>Add cake</ButtonLink>
+      <ButtonLink href="/cakes/new" icon={Plus} full>Add cake</ButtonLink>
     </Card>
   );
 }

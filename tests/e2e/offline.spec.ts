@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { connect } from '../helpers/accounts';
-import { api, cutOff, EVERYTHING_THERE, expireSession, keepADraft, kept, oldData, onDevice, reconnect, sessionFor } from './device';
+import { api, cutOff, EVERYTHING_THERE, expireSession, keepADraft, kept, onDevice, reconnect, sessionFor } from './device';
 import { expect, seed, test } from './session';
 
 const CAKE = 'Basque cheesecake';
@@ -9,7 +9,7 @@ const OFFLINE = 'You’re offline. You can look things up.';
 const UNREACHABLE = 'Can’t reach Fofa right now.';
 
 const cake = (page: Page) => page.getByText(CAKE);
-const moving = (page: Page) => page.getByLabel('Or choose a backup file');
+const addButton = (page: Page) => page.getByRole('button', { name: 'Add ingredient' });
 const signInButton = (page: Page) => page.getByRole('button', { name: 'Sign in with Google' });
 const tab = (page: Page, name: string) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name, exact: true });
 
@@ -20,7 +20,6 @@ async function openSettings(page: Page) {
 /** Loads her cakes once, so that the device holds them. */
 async function visit(page: Page, client: Parameters<typeof seed>[0]) {
   await seed(client, 'sample');
-  await oldData(page);
   await page.goto('/');
   await expect(cake(page)).toBeVisible();
   await kept(page, CAKE);
@@ -46,16 +45,17 @@ test.describe('the connection', () => {
     await visit(page, client);
     await context.setOffline(true);
     await expect(page.getByText(OFFLINE)).toBeVisible();
-    await expect(moving(page)).toBeDisabled();
     await tab(page, 'Pantry').click();
     await expect(page.getByRole('heading', { level: 1, name: 'Pantry' })).toBeVisible();
     await expect(page.getByText(OFFLINE)).toBeVisible();
+    await expect(addButton(page)).toBeDisabled();
     await tab(page, 'Cakes').click();
     await expect(cake(page)).toBeVisible();
 
     await context.setOffline(false);
     await expect(page.getByText(OFFLINE)).toHaveCount(0);
-    await expect(moving(page)).toBeEnabled();
+    await tab(page, 'Pantry').click();
+    await expect(addButton(page)).toBeEnabled();
   });
 
   test('starts within 2 seconds with a valid session and no connection', async ({ her: { page, client } }) => {
@@ -88,16 +88,16 @@ test.describe('the connection', () => {
     expect(await startsIn(page, 'expired session, no connection')).toBeLessThan(2000);
     await expect(page.getByText(OFFLINE)).toHaveCount(0);
     await expect(page.getByText(UNREACHABLE)).toHaveCount(0);
-    await expect(moving(page)).toBeDisabled();
     await expect(signInButton(page)).toHaveCount(0);
     // supabase-js keeps trying for about 25 seconds before it says there's no connection.
     await expect(page.getByText(OFFLINE)).toBeVisible({ timeout: 40_000 });
     await expect(cake(page)).toBeVisible();
-    await expect(moving(page)).toBeDisabled();
+    await tab(page, 'Pantry').click();
+    await expect(addButton(page)).toBeDisabled();
 
     await reconnect(page);
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await expect(moving(page)).toBeEnabled({ timeout: 10_000 });
+    await expect(addButton(page)).toBeEnabled({ timeout: 10_000 });
     await expect(page.getByText(OFFLINE)).toHaveCount(0);
   });
 
@@ -114,7 +114,10 @@ test.describe('the connection', () => {
     await visit(page, client);
     await expireSession(page);
     expect(await startsIn(page, 'expired session, good connection')).toBeLessThan(2000);
-    await expect(moving(page)).toBeEnabled({ timeout: 2500 });
+    await cake(page).click();
+    await page.getByLabel('What will you charge?').fill('48');
+    await page.getByLabel('What will you charge?').press('Enter');
+    await expect(page.getByText('Price saved')).toBeVisible({ timeout: 2500 });
     await expect(page.getByText(OFFLINE)).toHaveCount(0);
     await expect(page.getByText(UNREACHABLE)).toHaveCount(0);
   });

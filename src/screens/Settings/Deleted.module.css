@@ -1,0 +1,32 @@
+.list { display: flex; flex-direction: column; gap: 10px; margin: 0 -4px; padding: 0; list-style: none; }
+.list > li { container-type: inline-size; }
+.row { display: flex; align-items: center; gap: 12px; padding: 10px 6px 10px 10px; }
+.text { display: flex; flex: 1; flex-direction: column; min-width: 0; line-height: 1.3; }
+.name {
+  display: -webkit-box;
+  overflow: hidden;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.when { margin-top: 2px; color: var(--muted); font-size: 15px; }
+.restore { flex: none; }
+
+/* Very large text, or a very narrow screen. */
+@container (max-width: 15em) {
+  .row { flex-wrap: wrap; padding: 12px; }
+  .text { flex-basis: 100%; }
+}
+
+/* Only when it takes long enough to be noticed. */
+.loading { padding: 40px 0 0; color: var(--muted); animation: show 1ms 400ms both; }
+@keyframes show { from { visibility: hidden; } }
+
+.empty { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 440px; margin: 0 auto; text-align: center; }
+.stage { display: grid; place-items: center; align-self: stretch; margin: -8px -8px 12px; padding: 8px 0 18px; border-radius: 20px; background: var(--tint-pink); }
+.empty p { padding: 0 8px 8px; font-size: 18px; font-weight: 600; text-wrap: balance; }
+
+.still { padding: 20px 0 0; color: var(--muted); font-size: 16px; text-align: center; }
+.failed { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px 0; text-align: center; }

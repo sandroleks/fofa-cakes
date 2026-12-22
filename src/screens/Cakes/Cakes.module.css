@@ -1,4 +1,3 @@
-.notice { padding: 8px 0 16px; }
 .search { padding: 0 var(--gutter); }
 
 /* As high as a price, so that every card is. */
@@ -25,10 +24,5 @@
   border-radius: 20px;
   background: var(--tint-pink);
 }
-.low { padding: 0 0 8px; }
 .empty h2 { font-size: 22px; font-weight: 700; }
 .empty p { margin-bottom: 12px; color: var(--muted); text-wrap: balance; }
-
-.move { min-width: 0; max-width: 440px; margin: 16px auto 0; padding: 0; border: 0; }
-.move section section { margin: 0; }
-.move:disabled label { opacity: 0.55; }

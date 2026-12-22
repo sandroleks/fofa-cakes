@@ -18,6 +18,8 @@ import { NumberField } from '../../ui/NumberField';
 import { Page } from '../../ui/Page';
 import { MISSING } from '../missing';
 import styles from './Cake.module.css';
+import { CakeActions } from './CakeActions';
+import { useCakeHere } from './deleting';
 import { KeepPanel } from './KeepPanel';
 import { usePrices, type Price } from './prices';
 import { TicketButton } from './Ticket';
@@ -25,8 +27,8 @@ import { TicketButton } from './Ticket';
 const TYPES: Record<CakeType, string> = { cheesecake: 'Cheesecake', cake: 'Cake', dessert: 'Dessert' };
 
 export function Cake({ id }: { id: string }) {
-  const { cakes, costOf } = useWorkspace();
-  const cake = cakes.find((item) => item.id === id);
+  const { costOf } = useWorkspace();
+  const cake = useCakeHere(id);
   if (!cake) return <Gone />;
   return costOf(cake).problems.length > 0
     ? <Incomplete cake={cake} cost={costOf(cake)} />
@@ -42,7 +44,7 @@ function Gone() {
 }
 
 /** What the page of every cake has: the drawing, the name and the button. */
-const cover = (cake: CakeData) => ({
+const cover = (cake: ShownCake) => ({
   list: 'cakes',
   id: cake.id,
   title: cake.name,
@@ -50,6 +52,7 @@ const cover = (cake: CakeData) => ({
   tint: cakeTint(cake),
   picture: <CakePicture cake={cake} size={262} />,
   back: '/',
+  actions: <CakeActions cake={cake} />,
   buttons: (
     <>
       <ButtonLink href={`/cakes/${cake.id}/edit`} icon={Pencil} full>Edit recipe</ButtonLink>
@@ -255,7 +258,7 @@ function Costs({ cake, cost }: { cake: CakeData; cost: CakeCost }) {
 }
 
 /** Instead of a price: what to complete, ingredient by ingredient. */
-function Incomplete({ cake, cost }: { cake: CakeData; cost: CakeCost }) {
+function Incomplete({ cake, cost }: { cake: ShownCake; cost: CakeCost }) {
   const { ingredient } = useWorkspace();
   return (
     <CoverPage

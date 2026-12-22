@@ -1,9 +1,6 @@
 import { parseNumber } from '../domain/format';
 import { DEFAULT_SETTINGS, type CakeType, type Settings, type Unit } from '../domain/types';
 import { compatible, isUnit } from '../domain/units';
-import { SAMPLE } from './sample';
-
-export const LEGACY_STORAGE_KEY = 'fofa-cost-v1';
 
 export interface ImportIngredient {
   legacyId: string;
@@ -115,6 +112,10 @@ export function parseLegacy(json: string): ImportData {
     throw new Error('This file has no cakes or ingredients.');
   }
 
+  // Fofa's own copy (backup.ts) says what she has, also where a unit doesn't fit yet: she is told to
+  // check it. Repaired, that cake would get a price that is a guess.
+  const isCopy = raw.app === 'Fofa';
+
   const issues: ImportIssue[] = [];
   const rawSettings = isRaw(raw.settings) ? raw.settings : {};
   const settings: Settings = {
@@ -161,7 +162,7 @@ export function parseLegacy(json: string): ImportData {
       const amount = aboveZero(line.amount);
       let unit: Unit = isUnit(line.unit) ? line.unit : 'g';
       // Early versions stored every line in grams. Same repair as the old app.
-      if (ingredient && (!isUnit(line.unit) || !compatible(unit, ingredient.unit))) {
+      if (ingredient && (!isUnit(line.unit) || (!isCopy && !compatible(unit, ingredient.unit)))) {
         unit = ingredient.unit;
       }
       if (!ingredient) {
@@ -197,10 +198,4 @@ export function parseLegacy(json: string): ImportData {
   });
 
   return { settings, ingredients, cakes, issues };
-}
-
-/** True when the phone only holds the examples the old app started with. */
-export function isUntouchedSample(data: ImportData): boolean {
-  const sample = parseLegacy(JSON.stringify(SAMPLE));
-  return JSON.stringify(data) === JSON.stringify(sample);
 }

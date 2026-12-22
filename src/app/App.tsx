@@ -16,6 +16,8 @@ import { Pantry } from '../screens/Pantry/Pantry';
 import { EditCake } from '../screens/EditCake/EditCake';
 import { showDraft } from '../screens/EditCake/opening';
 import { dropLastLetters } from '../screens/EditCake/useDraft';
+import { Deleted } from '../screens/Settings/Deleted';
+import { Settings } from '../screens/Settings/Settings';
 import { eur } from '../domain/format';
 import type { ShownCake } from '../domain/types';
 import { Button, IconButton } from '../ui/Button';
@@ -24,7 +26,6 @@ import { Page } from '../ui/Page';
 import { Sheet } from '../ui/Sheet';
 import { TopLine, useTopLinePlace } from '../ui/TopLine';
 import styles from './App.module.css';
-import { useMoveData } from './MoveData';
 import { noteReturn, takeReturn } from './returning';
 import { hasSignInError, removeSignInError } from './signInError';
 import status from './Status.module.css';
@@ -109,13 +110,7 @@ function TryAgain() {
 
 function Shell() {
   const [location, navigate] = useLocation();
-  const { notice, refresh } = useConnection();
-  /** The list couldn't be read again after moving old data. */
-  const [afterMove, setAfterMove] = useState(false);
-  // Held here, so that a move carries on while she looks at another page.
-  const moving = useMoveData();
-  const moveNotice = afterMove && notice === 'unreachable';
-  const bar = notice !== null && !(moveNotice && location === '/');
+  const { notice } = useConnection();
   // Where her sign-in ended.
   useLayoutEffect(() => {
     const path = takeReturn();
@@ -127,35 +122,21 @@ function Shell() {
       {/* Inside a cake, phones show that screen's own buttons there instead. */}
       <div className={location.startsWith('/cakes/') ? styles.inside : undefined}><Nav /></div>
       <Switch>
-        <Route path="/">
-          <Cakes
-            notice={moveNotice && (
-              <div role="alert" className={styles.notice}>
-                <p className={styles.problem}>Couldn’t refresh your cakes.</p>
-                <TryAgain />
-              </div>
-            )}
-            moving={moving}
-            onMoved={async () => setAfterMove(!(await refresh()))}
-          />
-        </Route>
+        <Route path="/"><Cakes /></Route>
         <Route path="/cakes/new"><EditCake key="new" /></Route>
         <Route path="/cakes/:id/edit">{({ id }) => <EditCake key={id} id={id!} />}</Route>
         <Route path="/cakes/:id">{({ id }) => <Cake id={id!} />}</Route>
         <Route path="/pantry"><Pantry /></Route>
-        <Route path="/menu"><Menu /></Route>
-        <Route path="/settings">
-          <Page title="Settings" back="/" pink>
-            <div className={styles.stack}><Who /></div>
-          </Page>
-        </Route>
+          <Route path="/menu"><Menu /></Route>
+          <Route path="/settings"><Settings><Who /></Settings></Route>
+          <Route path="/settings/deleted"><Deleted /></Route>
         <Route>
           <Page title="This page doesn’t exist." pink>
             <p><Link href="/" className={styles.link}>Cakes</Link></p>
           </Page>
         </Route>
       </Switch>
-      <Notices connection={bar ? notice : null} />
+      <Notices connection={notice} />
     </div>
   );
 }

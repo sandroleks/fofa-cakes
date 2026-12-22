@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { isUntouchedSample, parseLegacy } from '../../src/import/legacy';
+import { parseLegacy } from '../../src/import/legacy';
 import { expectedCosts } from '../../src/import/preview';
 import { messyJson, sampleJson } from '../helpers/fixtures';
 import { legacyCosts } from '../helpers/legacyApp';
@@ -103,12 +103,5 @@ describe('parseLegacy', () => {
     expect(() => parseLegacy('hello')).toThrow('This is not a Fofa backup file.');
     expect(() => parseLegacy('{"a":1}')).toThrow('This file has no cakes or ingredients.');
     expect(() => parseLegacy('null')).toThrow('This file has no cakes or ingredients.');
-  });
-});
-
-describe('isUntouchedSample', () => {
-  it('recognises the examples and nothing else', () => {
-    expect(isUntouchedSample(parseLegacy(sampleJson))).toBe(true);
-    expect(isUntouchedSample(parseLegacy(sampleJson.replace('0.89', '0.99')))).toBe(false);
   });
 });
