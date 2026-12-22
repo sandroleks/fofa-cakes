@@ -16,7 +16,7 @@ export type Change =
   | { type: 'cake'; cake: ShownCake; replaces?: string; wasPrice?: number | null; merged?: boolean }
   /** `from` is null for a new one. `compares`: it only ever goes over `from`, also the first time. */
   | { type: 'ingredient'; item: Ingredient; from: Ingredient | null; compares?: boolean }
-  | { type: 'settings'; settings: Settings; from: Settings }
+  | { type: 'settings'; settings: Settings; from: Settings; compares?: boolean }
   | { type: 'remove'; kind: Kind; id: string; from: ShownCake | Ingredient | null }
   /**
    * `cake` and `index` are how it was before she deleted it, so that Undo shows it

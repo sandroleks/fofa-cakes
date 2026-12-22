@@ -690,6 +690,20 @@ test.describe('a recipe she is entering', () => {
   });
 });
 
+test('her hourly rate is never written over one this phone hasn’t heard of', async ({ her: { page, client } }) => {
+  await open(page, client);
+  const { settings } = await loadWorkspace(client);
+  expect((await client.from('settings').update({ hourly_rate: 15, box: 3 }).neq('hourly_rate', 0)).error).toBeNull();
+  expect(await page.evaluate(({ mine, from }) => window.fofa.save.settings(mine, from).then((result) => result.kind),
+    { mine: { ...settings, hourlyRate: 20 }, from: settings })).toBe('refused');
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText(/The hourly rate is now 15,00\s€, changed on another device\. Yours was 20,00\s€\./);
+  expect((await loadWorkspace(client)).settings.hourlyRate).toBe(15);
+  await alert.getByRole('button', { name: 'Use mine' }).tap();
+  await expect(alert).toHaveCount(0);
+  await expect.poll(async () => (await loadWorkspace(client)).settings).toEqual({ ...settings, hourlyRate: 20, box: 3 });
+});
+
 test('the price of an ingredient is never written over one this phone hasn’t heard of, also not by Undo', async ({ her: { page, client } }) => {
   await open(page, client);
   const flour = (await loadWorkspace(client)).ingredients[0]!;
@@ -802,6 +816,12 @@ test.describe('a price', () => {
     await page.reload();
     const alert = page.getByRole('alert');
     await expect(alert).toContainText('Couldn’t read a price you were typing.');
+    await alert.getByRole('button', { name: 'Close' }).tap();
+    await expect(alert).toHaveCount(0);
+    // A recipe too.
+    await page.evaluate((id) => localStorage.setItem(`fofa-drafts/${id}/x/edit`, '{"cake":'), account.id);
+    await page.reload();
+    await expect(alert).toContainText('Couldn’t read a recipe you were entering.');
     await alert.getByRole('button', { name: 'Close' }).tap();
     await expect(alert).toHaveCount(0);
     await page.reload();
