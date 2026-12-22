@@ -20,6 +20,7 @@ import { MISSING } from '../missing';
 import styles from './Cake.module.css';
 import { KeepPanel } from './KeepPanel';
 import { usePrices, type Price } from './prices';
+import { TicketButton } from './Ticket';
 
 const TYPES: Record<CakeType, string> = { cheesecake: 'Cheesecake', cake: 'Cake', dessert: 'Dessert' };
 
@@ -49,7 +50,12 @@ const cover = (cake: CakeData) => ({
   tint: cakeTint(cake),
   picture: <CakePicture cake={cake} size={262} />,
   back: '/',
-  buttons: <ButtonLink href={`/cakes/${cake.id}/edit`} icon={Pencil} full>Edit recipe</ButtonLink>,
+  buttons: (
+    <>
+      <ButtonLink href={`/cakes/${cake.id}/edit`} icon={Pencil} full>Edit recipe</ButtonLink>
+      <TicketButton cake={cake} />
+    </>
+  ),
 });
 
 interface Typed {

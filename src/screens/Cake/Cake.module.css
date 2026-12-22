@@ -11,6 +11,8 @@
 .costs dd { margin: 0 0 0 auto; font-weight: 700; white-space: nowrap; }
 .costs dl > .total { min-height: 44px; border-top: 1.5px solid var(--line); padding-top: 10px; font-weight: 700; }
 .costs p { padding-top: 6px; color: var(--muted); font-size: 15px; }
+/* Zoomed to twice the size the two buttons stand under each other, and cover more. */
+@media (max-width: 260px) { .costs { padding-bottom: 64px; } }
 
 .incomplete { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; }
 .incomplete h2 { font-size: 22px; font-weight: 700; }

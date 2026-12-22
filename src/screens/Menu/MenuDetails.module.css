@@ -1,0 +1,18 @@
+.form { display: flex; flex-direction: column; gap: 16px; }
+.form input, .form textarea { scroll-margin: 8px 0 84px; }
+.form textarea { display: block; min-height: 100px; resize: none; field-sizing: content; }
+.over { color: var(--lose); font-weight: 600; }
+
+/* Stays at the bottom of the panel, above the phone's keyboard. */
+.actions {
+  position: sticky;
+  z-index: 1;
+  bottom: calc(-1 * (var(--gutter) + env(safe-area-inset-bottom)));
+  margin: 0 calc(-1 * var(--gutter)) calc(-1 * (var(--gutter) + env(safe-area-inset-bottom)));
+  padding: 8px var(--gutter) calc(10px + env(safe-area-inset-bottom));
+  background: var(--page);
+}
+.actions p { color: var(--muted); }
+@media (min-width: 700px) {
+  .actions { border-radius: 0 0 var(--radius) var(--radius); }
+}
