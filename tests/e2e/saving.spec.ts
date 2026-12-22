@@ -613,6 +613,61 @@ test.describe('a recipe she is entering', () => {
     }
   });
 
+  test('is kept while she types without a pause, when the browser is killed in the middle', async ({ her: { page, client } }, info) => {
+    await seed(client, 'sample');
+    await page.goto('/');
+    const home = new URL(page.url()).origin;
+    const start = await killable(page, info.outputPath('browser'));
+    const first = await start();
+    let typing: Promise<unknown> = Promise.resolve();
+    try {
+      await first.page.goto(`${home}/cakes/new`);
+      const name = first.page.getByLabel('Cake name');
+      await name.fill('');
+      // Far longer than this test: she doesn't pause once.
+      typing = name.pressSequentially('honey cake with walnuts '.repeat(100), { delay: 50 }).catch(() => {});
+      await expect.poll(() => inDatabase(first.page, 'fofa-drafts', 'drafts')).toContain('honey cake with walnuts honey');
+    } finally {
+      await first.kill();
+      await typing;
+    }
+    const second = await start();
+    try {
+      await second.page.goto(`${home}/cakes/new`);
+      await second.page.getByRole('button', { name: 'Continue' }).click();
+      await expect(second.page.getByLabel('Cake name')).toHaveValue(/^honey cake with walnuts honey/);
+    } finally {
+      await second.kill();
+    }
+  });
+
+  test('stays in the list with an emptied field, new or stored, and opens as she left it', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await enter(page);
+    const hours = page.getByLabel('Your hours');
+    await page.getByRole('button', { name: /^Costs for this cake/ }).press('Enter');
+    await hours.fill('');
+    await page.goto('/');
+    const cards = page.getByRole('main').getByRole('listitem');
+    await expect(cards.filter({ hasText: 'Honey cake' })).toContainText('Unsaved changes');
+
+    const { id } = await stored(client);
+    await page.goto(`/cakes/${id}/edit`);
+    await expect(page.getByLabel('Cake name')).toHaveValue(CAKE);
+    await page.getByLabel('Cake name').fill('Basque, but better');
+    await page.getByRole('button', { name: /^Costs for this cake/ }).press('Enter');
+    await hours.fill('');
+    await page.goto('/');
+    await expect(cards.filter({ hasText: CAKE })).toContainText('Unsaved changes');
+    await page.goto(`/cakes/${id}/edit`);
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByLabel('Cake name')).toHaveValue('Basque, but better');
+
+    await page.goto('/cakes/new');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await hasAll(page);
+  });
+
   test('is whole after a reload at the last letter, and signing out right then names it', async ({ her: { page, client } }) => {
     await seed(client, 'sample');
     await enter(page);

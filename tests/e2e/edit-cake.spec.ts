@@ -81,7 +81,8 @@ const draftsOnPhone = (page: Page) => page.evaluate(() => new Promise<{ cake: Ca
   open.onerror = () => reject(open.error);
   open.onsuccess = () => {
     const all = open.result.transaction('drafts').objectStore('drafts').getAll();
-    all.onsuccess = () => { open.result.close(); resolve(all.result); };
+    // What was dropped leaves a mark, without anything of hers in it.
+    all.onsuccess = () => { open.result.close(); resolve(all.result.filter((row: { gone?: true }) => !row.gone)); };
   };
 }));
 

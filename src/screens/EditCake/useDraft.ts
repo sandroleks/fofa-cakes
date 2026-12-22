@@ -43,7 +43,7 @@ export function dropLastLetters(accountId: string): void {
 /**
  * The drafts that hold something she would lose, each version once. A save that failed leaves the
  * same version twice: here, and where the saver keeps it. `cake` is then the saver's, whose mark
- * lets the next save clear both.
+ * lets the next save clear both. `base` is the editor's.
  */
 export function unfinishedOnly(drafts: readonly Draft[], cakes: readonly Cake[], settings: Settings): Draft[] {
   const open = drafts.filter(({ cake, source }) => {
@@ -53,16 +53,17 @@ export function unfinishedOnly(drafts: readonly Draft[], cakes: readonly Cake[],
   });
   return open.flatMap((draft, index) => {
     const same = twins(draft, open);
-    if (open.indexOf(same[0]!) < index) return [];
+    if (same[0] !== draft && open.indexOf(same[0]!) < index) return [];
     const own = same.find(({ source }) => source === 'edit');
     const failed = same.find(({ source }) => source !== 'edit');
     return own && failed ? [{ ...own, cake: failed.cake }] : [draft];
   });
 }
 
-/** The drafts that hold just the same version of the same cake. */
-export const twins = ({ cake }: Draft, drafts: readonly Draft[]): Draft[] =>
-  drafts.filter((other) => other.source !== 'price' && other.cake.id === cake.id && sameCake(other.cake, cake));
+/** The drafts that hold just the same version of the same cake. A draft is always one of its own. */
+export const twins = (draft: Draft, drafts: readonly Draft[]): Draft[] =>
+  drafts.filter((other) => other === draft
+    || (other.source !== 'price' && other.cake.id === draft.cake.id && sameCake(other.cake, draft.cake)));
 
 /**
  * For the list of cakes: which have unsaved changes, and the new ones that were never saved.
@@ -93,8 +94,11 @@ export function useUnfinished(): { ready: boolean; has(cakeId: string): boolean;
 }
 
 export interface DraftKeeper {
-  /** With every change she makes. It is safe from that moment. */
-  keep(cake: ShownCake, source: string): void;
+  /**
+   * With every change she makes. It is safe from that moment. `base` is the stored cake she
+   * started from: pass it each time. A newer one moves the draft on to that version.
+   */
+  keep(cake: ShownCake, source: string, base?: Cake): void;
   /** She gives this version up. */
   drop(cake: ShownCake, source: string): Promise<void>;
   /** False when this phone can't keep it. */
@@ -106,10 +110,10 @@ export function useDraft(): DraftKeeper {
   const [kept, setKept] = useState(true);
   return useMemo(() => ({
     kept,
-    keep(cake, source) {
+    keep(cake, source, base) {
       const changedAt = now();
-      noteSeen(account.id, { cake, source, changedAt }, { cake, source });
-      void keepDraft(account.id, cake, source, changedAt).then(setKept);
+      noteSeen(account.id, { cake, source, changedAt, ...(base && { base }) }, { cake, source });
+      void keepDraft(account.id, cake, source, changedAt, base).then(setKept);
     },
     drop: (cake, source) => dropUnfinished(account.id, cake, source),
   }), [kept, account.id]);

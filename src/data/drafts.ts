@@ -8,6 +8,8 @@ import { keptTwice, now, type Damaged } from './twice';
 export interface Draft {
   /** `version` is the one she started from; 0 is a new cake. */
   cake: ShownCake;
+  /** The stored cake her edit started from, when the editor kept it. */
+  base?: Cake;
   /** When she made the change. */
   changedAt: string;
   /** `edit` for the editor, or the id of the change that failed (also `cake.after`). */
@@ -22,9 +24,10 @@ const idOf = (cakeId: string, source: string) => `${cakeId}/${source}`;
  * when this phone can't keep it: the caller must say so.
  */
 export async function keepDraft(
-  accountId: string, cake: ShownCake, source = 'edit', changedAt = now(),
+  accountId: string, cake: ShownCake, source = 'edit', changedAt = now(), base?: Cake,
 ): Promise<boolean> {
-  const kept = place.put(accountId, idOf(cake.id, source), { cake, changedAt, source });
+  // In one piece, so that neither is ever there without the other.
+  const kept = place.put(accountId, idOf(cake.id, source), { cake, changedAt, source, ...(base && { base }) });
   return (await kept.later) || kept.now;
 }
 
@@ -56,7 +59,9 @@ export async function draftsFor(accountId: string, cakeId: string): Promise<Draf
 /** `unreadable`: the phone didn't answer, so there may be more. */
 export async function readDrafts(accountId: string): Promise<{ drafts: Draft[]; damaged: Damaged[]; unreadable: boolean }> {
   const { found, damaged, unreadable } = await place.read(accountId);
-  return { drafts: found, damaged, unreadable };
+  // What she typed counts, also when the cake it started from is damaged.
+  const drafts = found.map(({ base, ...draft }) => (isCake(base) ? { ...draft, base } : draft));
+  return { drafts, damaged, unreadable };
 }
 
 /** For signing out: every draft of this account goes, the damaged ones too. */
