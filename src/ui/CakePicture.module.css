@@ -1,0 +1,6 @@
+.picture { display: block; aspect-ratio: 200 / 124; }
+.plate { fill: var(--plate, var(--page)); }
+.top { fill: var(--cake-top); }
+.glaze { fill: var(--cake-glaze); }
+.side { fill: var(--cake-side); }
+.inside { fill: var(--cake-inside); }

@@ -2,11 +2,17 @@ import { unitCost } from './cost';
 import type { Ingredient, Unit } from './types';
 
 const euros = new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR' });
+const cents = new Intl.NumberFormat('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
 const decimals = new Intl.NumberFormat('pt-PT', { maximumFractionDigits: 3, useGrouping: false });
 
 /** 12.5 -> "12,50 €" */
 export function eur(value: number): string {
   return euros.format(value);
+}
+
+/** 65 -> "65,00". For a price field, where the € stands beside it. */
+export function priceText(value: number): string {
+  return cents.format(value);
 }
 
 /** 1500 -> "1500", 2.5 -> "2,5". For reading, not for editing. */

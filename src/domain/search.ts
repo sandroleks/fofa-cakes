@@ -23,6 +23,26 @@ export function searchByName<T extends { name: string }>(items: readonly T[], qu
     .map((entry) => entry.item);
 }
 
+/** Where `query` is in `name`, as [start, end], to show that part in bold. Null when it isn't. */
+export function findIn(name: string, query: string): [number, number] | null {
+  const wanted = plain(query);
+  if (wanted === '') return null;
+  // `plain` can change the length of a name, so each of its letters remembers where it came from.
+  let text = '';
+  const from: number[] = [];
+  let at = 0;
+  for (const letter of name) {
+    const simple = letter.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+    for (let i = 0; i < simple.length; i += 1) from.push(at);
+    text += simple;
+    at += letter.length;
+  }
+  const words = [...text.matchAll(/[\p{L}\p{N}]+/gu)].map((word) => word.index);
+  const start = words.find((word) => text.startsWith(wanted, word)) ?? text.indexOf(wanted);
+  if (start === -1) return null;
+  return [from[start]!, from[start + wanted.length] ?? name.length];
+}
+
 export function inPantry(items: readonly Ingredient[]): Ingredient[] {
   return items.filter((item) => item.deletedAt === null);
 }

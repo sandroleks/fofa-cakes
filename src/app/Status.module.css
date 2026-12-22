@@ -25,10 +25,6 @@
 /* The end of a long page can still be scrolled into view. */
 .room { height: 88px; }
 
-/* Turns off everything inside that would save, without a box of its own. */
-.saving { display: contents; }
-.saving:disabled label { opacity: 0.55; }
-
 @media (min-width: 1024px) {
   .bar { bottom: 24px; left: calc(var(--side) + 12px); }
 }

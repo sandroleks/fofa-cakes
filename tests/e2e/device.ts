@@ -1,5 +1,6 @@
 // What the tests about connections and this device's storage share.
 import type { Page } from '@playwright/test';
+import { LEGACY_STORAGE_KEY } from '../../src/import/legacy';
 import { createAccount, localApi } from '../helpers/accounts';
 import { expect } from './session';
 
@@ -9,6 +10,12 @@ export const EVERYTHING_THERE = `${api.url}/**`;
 /** The database can't be reached, while the app itself still loads. */
 export const cutOff = (page: Page) => page.route(EVERYTHING_THERE, (route) => route.abort());
 export const reconnect = (page: Page) => page.unroute(EVERYTHING_THERE);
+
+/** The old app left an ingredient on this phone, so moving is offered under the list too. */
+export async function oldData(page: Page): Promise<void> {
+  const data = { ingredients: [{ id: 'x', name: 'Salt', price: 1, amount: 1, unit: 'kg' }], recipes: [] };
+  await page.addInitScript(([key, value]) => localStorage.setItem(key!, value!), [LEGACY_STORAGE_KEY, JSON.stringify(data)]);
+}
 
 /** Everything the app keeps on this device, as one text. */
 export function onDevice(page: Page): Promise<string> {

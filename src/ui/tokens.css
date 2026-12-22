@@ -13,6 +13,11 @@
   --backdrop: rgb(58 15 34 / 0.45);              /* behind a sheet */
   --shadow: 0 6px 24px rgb(58 15 34 / 0.22);     /* under a toast */
 
+  --cake-top: #74381b;     /* the cake picture */
+  --cake-glaze: #a0562a;
+  --cake-side: #f8e2ac;
+  --cake-inside: #fff3d2;
+
   --title: 'DM Serif Display', Georgia, serif;
   --body: 'Figtree Variable', system-ui, sans-serif;
 

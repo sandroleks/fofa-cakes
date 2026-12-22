@@ -1,0 +1,8 @@
+.bar { display: flex; height: 22px; overflow: hidden; border-radius: 11px; }
+.bar > span { flex-basis: 0; min-width: 0; transition: flex-grow 200ms ease-out; }
+.cost { border-radius: 0 3px 3px 0; background: var(--cost); }
+.kept { border-radius: 3px 0 0 3px; background: var(--keep); }
+
+.texts { display: grid; gap: 4px; margin-top: 8px; }
+.costText { padding-right: 20px; display: flex; flex-direction: column; white-space: nowrap; }
+.costText > :last-child { align-self: flex-start; font-size: 22px; font-weight: 600; line-height: 1.5; }

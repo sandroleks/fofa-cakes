@@ -2,15 +2,17 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Route, Switch, useLocation } from 'wouter';
 import { supabase } from '../data/client';
 import {
-  StoreProvider, useAccount, useConnection, useSignOut, useWho, useWorkspace, type Fallback,
+  StoreProvider, useAccount, useConnection, useSignOut, useWho, type Fallback,
 } from '../data/store';
-import { eur } from '../domain/format';
+import { Cake } from '../screens/Cake/Cake';
+import { PricesProvider } from '../screens/Cake/prices';
+import { Cakes } from '../screens/Cakes/Cakes';
 import { Button } from '../ui/Button';
 import { Nav } from '../ui/Nav';
 import { Page } from '../ui/Page';
 import { Sheet } from '../ui/Sheet';
 import styles from './App.module.css';
-import { MoveData, useMoveData } from './MoveData';
+import { useMoveData } from './MoveData';
 import { hasSignInError, removeSignInError } from './signInError';
 import status from './Status.module.css';
 
@@ -26,7 +28,7 @@ export function App() {
   if (who.kind === 'signed-out') return <SignIn returnedError={signInError} />;
   return (
     <StoreProvider key={who.account.id} who={who} fallback={(view) => <NotYet view={view} />}>
-      <Shell />
+      <PricesProvider><Shell /></PricesProvider>
     </StoreProvider>
   );
 }
@@ -97,21 +99,26 @@ function Shell() {
 
   return (
     <div className={styles.shell}>
-      <Nav />
+      {/* Inside a cake, phones show that screen's own buttons there instead. */}
+      <div className={location.startsWith('/cakes/') ? styles.inside : undefined}><Nav /></div>
       <Switch>
         <Route path="/">
-          <Page title="Cakes" pink main>
-            <div className={styles.stack}>
-              {moveNotice && (
-                <div role="alert" className={styles.notice}>
-                  <p className={styles.problem}>Couldn’t refresh your cakes.</p>
-                  <TryAgain />
-                </div>
-              )}
-              <Cakes moving={moving} onMoved={async () => setAfterMove(!(await refresh()))} />
-            </div>
-          </Page>
+          <Cakes
+            notice={moveNotice && (
+              <div role="alert" className={styles.notice}>
+                <p className={styles.problem}>Couldn’t refresh your cakes.</p>
+                <TryAgain />
+              </div>
+            )}
+            moving={moving}
+            onMoved={async () => setAfterMove(!(await refresh()))}
+          />
         </Route>
+        <Route path="/cakes/new"><Page title="New cake" back="/" pink><p>This comes next.</p></Page></Route>
+        <Route path="/cakes/:id/edit">
+          {({ id }) => <Page title="Edit recipe" back={`/cakes/${id}`} pink><p>This comes next.</p></Page>}
+        </Route>
+        <Route path="/cakes/:id">{({ id }) => <Cake id={id!} />}</Route>
         <Route path="/pantry"><Page title="Pantry" pink main /></Route>
         <Route path="/menu"><Page title="Menu" pink main /></Route>
         <Route path="/settings">
@@ -175,34 +182,6 @@ function SignOut() {
           <Button kind="outline" full onClick={() => setLosing(null)}>Stay</Button>
         </div>
       </Sheet>
-    </>
-  );
-}
-
-function Cakes({ moving, onMoved }: { moving: ReturnType<typeof useMoveData>; onMoved: () => Promise<void> }) {
-  const workspace = useWorkspace();
-  const { canSave } = useAccount();
-  return (
-    <>
-      {workspace.cakes.length === 0 ? <p>No cakes in your account yet.</p> : (
-        <ul className={styles.cakes}>
-          {workspace.cakes.map((cake) => {
-            const cost = workspace.costOf(cake);
-            return (
-              <li key={cake.id} className={styles.cake}>
-                <span className={styles.name}>
-                  {cake.name}
-                  {cost.problems.length > 0 && <span className={styles.incomplete}> (incomplete)</span>}
-                </span>
-                <span className={styles.price}>{eur(cost.price)}</span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <fieldset disabled={!canSave} className={status.saving}>
-        <MoveData workspace={workspace} onMoved={onMoved} state={moving} />
-      </fieldset>
     </>
   );
 }

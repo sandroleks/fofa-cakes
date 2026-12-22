@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { connect } from '../helpers/accounts';
-import { api, cutOff, EVERYTHING_THERE, expireSession, keepADraft, kept, onDevice, reconnect, sessionFor } from './device';
+import { api, cutOff, EVERYTHING_THERE, expireSession, keepADraft, kept, oldData, onDevice, reconnect, sessionFor } from './device';
 import { expect, seed, test } from './session';
 
 const CAKE = 'Basque cheesecake';
@@ -20,6 +20,7 @@ async function openSettings(page: Page) {
 /** Loads her cakes once, so that the device holds them. */
 async function visit(page: Page, client: Parameters<typeof seed>[0]) {
   await seed(client, 'sample');
+  await oldData(page);
   await page.goto('/');
   await expect(cake(page)).toBeVisible();
   await kept(page, CAKE);

@@ -53,10 +53,18 @@ export function useMoveData() {
   return { phone, chosen, setChosen, report, setReport, error, setError, busy, setBusy };
 }
 
+export type Moving = ReturnType<typeof useMoveData>;
+
+/** True when this phone holds old data that isn't in the account yet, or a move has something to show. */
+export function hasSomethingToMove({ phone, chosen, report, error, busy }: Moving, workspace: Workspace): boolean {
+  return busy || chosen !== null || report !== null || error !== ''
+    || (phone !== null && phone !== 'unreadable' && !alreadyInAccount(phone.data, workspace));
+}
+
 export function MoveData({ workspace, onMoved, state }: {
   workspace: Workspace;
   onMoved: () => Promise<void>;
-  state: ReturnType<typeof useMoveData>;
+  state: Moving;
 }) {
   const { phone, chosen, setChosen, report, setReport, error, setError, busy, setBusy } = state;
 
@@ -128,7 +136,7 @@ export function MoveData({ workspace, onMoved, state }: {
           <ul className={styles.list}>{report.issues.map((issue, index) => <li key={index}>{issue.where}: {issue.message}</li>)}</ul>
         </>
       )}
-      <label className={styles.file}>Or choose a backup file<input type="file" accept=".json,application/json" disabled={busy} onChange={chooseFile} /></label>
+      <label className={styles.file}>{offered && !report ? 'Or choose' : 'Choose'} a backup file<input type="file" accept=".json,application/json" disabled={busy} onChange={chooseFile} /></label>
       {error && <p role="alert" className={styles.problem}>{error}</p>}
     </section>
   );
