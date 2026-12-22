@@ -14,15 +14,25 @@ export type Change =
    * it has been put on the other device's newer cake.
    */
   | { type: 'cake'; cake: ShownCake; replaces?: string; wasPrice?: number | null; merged?: boolean }
-  /** `from` is null for a new one. `compares`: it only ever goes over `from`, also the first time. */
-  | { type: 'ingredient'; item: Ingredient; from: Ingredient | null; compares?: boolean }
-  | { type: 'settings'; settings: Settings; from: Settings; compares?: boolean }
+  /** `from` is null for a new one. */
+  | ({ type: 'ingredient'; item: Ingredient; from: Ingredient | null } & Compared)
+  | ({ type: 'settings'; settings: Settings; from: Settings } & Compared)
   | { type: 'remove'; kind: Kind; id: string; from: ShownCake | Ingredient | null }
   /**
    * `cake` and `index` are how it was before she deleted it, so that Undo shows it
    * at once. `over`: she saves her own version next, whatever comes back.
    */
   | { type: 'restore'; kind: Kind; id: string; cake?: ShownCake; index?: number; over?: boolean };
+
+/** How a change to an ingredient or her usual costs is compared, part by part (conflicts.ts). */
+interface Compared {
+  /** It only ever goes over `from`, also the first time. */
+  compares?: boolean;
+  /** What she changed herself, with her values. The rest only came along. */
+  touched?: Record<string, unknown>;
+  /** The parts in which it differs from what was stored, as far as this phone knew. */
+  news?: string[];
+}
 
 /** Which row a change is about. */
 export function rowOf(change: Change): string {
