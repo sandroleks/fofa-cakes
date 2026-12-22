@@ -43,6 +43,46 @@ describe('costCake', () => {
   });
 });
 
+describe('costCake edge cases', () => {
+  const litres: Ingredient = { ...flour, id: 'milk', name: 'Milk', price: 2, amount: 1, unit: 'L' };
+  const milkLookup = (id: string) => (id === 'milk' ? litres : lookup(id));
+  const settings = { hourlyRate: 10 };
+
+  it('flags a missing package amount instead of costing it at zero', () => {
+    const cost = costCake({ ...cake, lines: [{ ingredientId: 'flour', amount: 500, unit: 'g' }] },
+      (id) => (id === 'flour' ? { ...flour, amount: null } : undefined), settings);
+    expect(cost.problems.map((item) => item.problem)).toEqual(['no-price']);
+    expect(cost.ingredients).toBe(0);
+  });
+
+  it.each([0, -1])('treats an amount of %d as missing', (amount) => {
+    const cost = costCake({ ...cake, lines: [{ ingredientId: 'flour', amount, unit: 'g' }] }, lookup, settings);
+    expect(cost.problems.map((item) => item.problem)).toEqual(['no-amount']);
+  });
+
+  it('converts litres and millilitres of the same kind', () => {
+    const cost = costCake({ ...cake, lines: [{ ingredientId: 'milk', amount: 250, unit: 'ml' }] }, milkLookup, settings);
+    expect(cost.problems).toEqual([]);
+    expect(cost.ingredients).toBeCloseTo(0.5);
+  });
+
+  it('refuses to turn grams into litres', () => {
+    const cost = costCake({ ...cake, lines: [{ ingredientId: 'milk', amount: 250, unit: 'g' }] }, milkLookup, settings);
+    expect(cost.problems.map((item) => item.problem)).toEqual(['unit']);
+  });
+
+  it('keeps the good rows and names only the blocked ones', () => {
+    const cost = costCake({ ...cake, lines: [
+      { ingredientId: 'flour', amount: 500, unit: 'g' },
+      { ingredientId: 'flour', amount: 0, unit: 'g' },
+      { ingredientId: 'gone', amount: 1, unit: 'g' },
+    ] }, lookup, settings);
+    expect(cost.ingredients).toBe(1);
+    expect(cost.lines.map((line) => line.problem)).toEqual([null, 'no-amount', 'no-ingredient']);
+    expect(cost.problems).toHaveLength(2);
+  });
+});
+
 describe('numbers', () => {
   it('shows euros the Portuguese way', () => {
     expect(eur(64.886).replace(/\s/g, ' ')).toBe('64,89 €');

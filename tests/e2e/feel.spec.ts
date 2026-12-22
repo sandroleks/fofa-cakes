@@ -2,7 +2,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './session';
 
-const PARTS = 'http://localhost:5175';
+const PARTS = `http://localhost:${Number(process.env.E2E_PORT ?? 5174) + 1}`;
 
 const h1 = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });

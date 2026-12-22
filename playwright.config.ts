@@ -3,7 +3,10 @@ import { localApi } from './tests/helpers/accounts';
 
 // Stops here unless a local Supabase answers, so these tests can't touch the hosted one.
 const api = localApi();
-const origin = 'http://localhost:5174';
+// Another copy of the project can run its tests at the same time, on another port.
+const port = Number(process.env.E2E_PORT ?? 5174);
+const origin = `http://localhost:${port}`;
+const parts = `http://localhost:${port + 1}`;
 // Kept out of dist/, so a build that points at this computer is never deployed by mistake.
 const out = 'node_modules/.fofa-e2e';
 
@@ -19,15 +22,15 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `npx vite build --outDir ${out} && npx vite preview --outDir ${out} --port 5174 --strictPort`,
+      command: `npx vite build --outDir ${out} && npx vite preview --outDir ${out} --port ${port} --strictPort`,
       url: origin,
       reuseExistingServer: false,
-      env: { VITE_SUPABASE_URL: api.url, VITE_SUPABASE_PUBLISHABLE_KEY: api.publicKey },
+      env: { VITE_SUPABASE_URL: api.url, VITE_SUPABASE_PUBLISHABLE_KEY: api.publicKey, FOFA_HARNESS: '1' },
     },
     // The shared parts on a page of their own. Never built, so never deployed.
     {
-      command: 'npx vite tests/parts --config vite.config.ts --port 5175 --strictPort',
-      url: 'http://localhost:5175',
+      command: 'npx vite tests/parts --config vite.config.ts --port ' + (port + 1) + ' --strictPort',
+      url: parts,
       reuseExistingServer: false,
     },
   ],
