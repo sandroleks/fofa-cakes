@@ -915,6 +915,11 @@ test.describe('a price is never lost, and never sent half typed', () => {
     await page.keyboard.type('7');
     await page.setViewportSize({ width: 844, height: 180 });
     await page.waitForTimeout(700);
+    // Turned, and the phone takes the keyboard away while it does.
+    await page.setViewportSize({ width: 390, height: 500 });
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForTimeout(700);
+    await expect(field(page)).toBeFocused();
     await page.setViewportSize({ width: 390, height: 500 });
     await page.waitForTimeout(700);
     await expect(field(page)).toBeFocused();
