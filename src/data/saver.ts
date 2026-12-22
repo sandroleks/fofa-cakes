@@ -13,7 +13,9 @@ import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { sameCake } from '../domain/recipe';
 import { bareCake, type Cake, type Ingredient, type Settings, type ShownCake } from '../domain/types';
 import type { Result } from './changes';
-import { contained, isPrice, putOn, rebased, supersedes, type CakeChange } from './conflicts';
+import {
+  contained, isPrice, onIngredient, putOn, rebased, sameIngredient, supersedes, type CakeChange,
+} from './conflicts';
 import { confirm, lay, rowOf, type Change, type Kind } from './layers';
 import type { Entry, Failure, Finished, Outbox } from './outbox';
 import { createProblems, type Taker } from './problems';
@@ -177,7 +179,7 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
       const item: Item = {
         id, name, taker, at: new Date().toISOString(),
         order: older?.order ?? Math.max(Date.now(), (queue.at(-1)?.order ?? 0) + 1),
-        change: older ? { ...change, from: (older.change as { from: unknown }).from } as Change : change,
+        change: older ? inPlaceOf(older.change, change) : change,
         callers: [...(older?.callers ?? []), resolve],
         fresh: sending && !stuck && pending().every((other) => other.fresh),
         sent: false, kept: true, written: Promise.resolve(),
@@ -260,7 +262,8 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
         if (!item.kept) emit();
         signal.throwIfAborted();
       }
-      const outcome = await send(withVersion(item.change), !item.fresh, signal).catch((problem: unknown): Outcome =>
+      const late = !item.fresh || (item.change.type === 'ingredient' && item.change.compares === true);
+      const outcome = await send(withVersion(item.change), late, signal).catch((problem: unknown): Outcome =>
         (refusedByServer(problem) ? { kind: 'refused', message: explain(problem) } : UNKNOWN));
       // The account may have changed while the request was out.
       return (await owner()) ? outcome : UNKNOWN;
@@ -296,18 +299,27 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     if (outcome.kind === 'saved') await finish(item, outcome);
     else {
       const onTheirs = outcome.kind === 'changed-elsewhere' ? rebased(item.change, outcome.theirs) : undefined;
-      if (onTheirs) await rebase(item, onTheirs, (outcome as { theirs: Cake }).theirs);
-      else await fail(item, outcome);
+      if (onTheirs) await rebase(item, onTheirs, (outcome as { theirs: Cake | Ingredient }).theirs);
+      else {
+        const { change } = item;
+        // The question is only about what she changed, and so is her answer.
+        if (outcome.kind === 'changed-elsewhere' && change.type === 'ingredient' && change.compares && change.from && outcome.theirs) {
+          item.change = { ...change, item: onIngredient(change.item, change.from, outcome.theirs as Ingredient).item };
+        }
+        await fail(item, outcome);
+      }
     }
     void queryClient.invalidateQueries({ queryKey: key });
     return true;
   }
 
-  /** Her price goes on the other device's cake. It is sent once more, unless they chose the same. */
-  async function rebase(item: Item, change: CakeChange, theirs: Cake): Promise<void> {
+  /** What she changed goes on what the other device has. It is sent once more, unless they chose the same. */
+  async function rebase(item: Item, change: Change, theirs: Cake | Ingredient): Promise<void> {
     await accept(item, { kind: 'changed-elsewhere', theirs });
     item.change = change;
-    if (theirs.myPrice === change.cake.myPrice) await finish(item, { kind: 'saved', version: theirs.version });
+    const isThere = change.type === 'cake' ? (theirs as Cake).myPrice === change.cake.myPrice
+      : change.type === 'ingredient' && sameIngredient(theirs as Ingredient, change.item);
+    if (isThere) await finish(item, { kind: 'saved', version: (theirs as Cake).version });
     else await write(item);
     emit();
   }
@@ -486,9 +498,17 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
       return add({ type: 'cake', cake: { ...cake, after: back }, replaces, wasPrice: asked?.wasPrice }, nameOrNew(mine), taker);
     },
 
-    ingredient: (item: Ingredient) => add(
-      { type: 'ingredient', item, from: (shown('ingredients', item.id) as Ingredient | undefined) ?? null }, item.name.trim(),
-    ),
+    /**
+     * With `from`, the value she started from, only what she changed is written, and it is
+     * compared with the database first: that alone knows what this phone hasn't heard of.
+     */
+    ingredient(item: Ingredient, from?: Ingredient | null): Promise<SaveOutcome> {
+      const now = (shown('ingredients', item.id) as Ingredient | undefined) ?? null;
+      const name = item.name.trim();
+      if (from === undefined) return add({ type: 'ingredient', item, from: now }, name);
+      const change: Change = { type: 'ingredient', item, from, compares: true };
+      return add(rebased(change, now) ?? change, name);
+    },
 
     settings: (settings: Settings) => add(
       { type: 'settings', settings, from: view()?.settings ?? settings }, 'Settings',
@@ -545,7 +565,10 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
       const item = itemOf(id);
       if (!item || !allowed) return;
       const { change } = item;
-      if (change.type === 'ingredient') void changes.ingredient(change.item);
+      if (change.type === 'ingredient') {
+        const theirs = item.failed?.kind === 'changed-elsewhere' ? item.failed.theirs as Ingredient | null : null;
+        void changes.ingredient(change.item, change.compares && theirs ? theirs : undefined);
+      }
       else if (change.type === 'settings') void changes.settings(change.settings);
       else if (change.type === 'remove') void changes.remove(change.kind, change.id);
       // The new one is on the phone before the old one goes.
@@ -611,6 +634,12 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
       await outbox.clear();
     },
   };
+}
+
+/** A newer change to an ingredient or the settings, that starts where the older one did. */
+function inPlaceOf(older: Change, newer: Change): Change {
+  const compares = (older.type === 'ingredient' && older.compares) || (newer.type === 'ingredient' && newer.compares);
+  return { ...newer, from: (older as { from: unknown }).from, ...(compares && { compares }) } as Change;
 }
 
 const nameOrNew = (cake: Cake) => cake.name.trim() || 'a new cake';

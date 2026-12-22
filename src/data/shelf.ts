@@ -12,6 +12,11 @@ export interface Shelf {
   clear(): void;
 }
 
+// JSON turns NaN into null, and a field without a number would come back as an empty one.
+const NAN = '\u0000NaN';
+const pack = (value: unknown) => JSON.stringify(value, (_key, part: unknown) => (Number.isNaN(part) ? NAN : part));
+const unpack = (text: string): unknown => JSON.parse(text, (_key, part: unknown) => (part === NAN ? Number.NaN : part));
+
 export function shelf(prefix: string): Shelf {
   const attempt = <T>(work: () => T, otherwise: T): T => {
     try {
@@ -22,12 +27,12 @@ export function shelf(prefix: string): Shelf {
   };
   const ids = () => attempt(() => Object.keys(localStorage)
     .filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length)), []);
-  const get = (id: string) => attempt<unknown>(() => JSON.parse(localStorage.getItem(prefix + id)!) ?? undefined, undefined);
+  const get = (id: string) => attempt<unknown>(() => unpack(localStorage.getItem(prefix + id)!) ?? undefined, undefined);
   const drop = (id: string) => attempt(() => localStorage.removeItem(prefix + id), undefined);
 
   return {
     put: (id, value) => attempt(() => {
-      localStorage.setItem(prefix + id, JSON.stringify(value));
+      localStorage.setItem(prefix + id, pack(value));
       return true;
     }, false),
     all: () => ids().map((id) => ({ id, value: get(id) })),
