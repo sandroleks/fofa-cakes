@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { createStore, set } from 'idb-keyval';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dropAllTyped, readTyped } from '../../src/data/typed';
+import { createDamaged } from '../../src/data/damaged';
 import { createTyping } from '../../src/data/typing';
 import { newCake } from '../../src/domain/recipe';
 import { DEFAULT_SETTINGS, type ShownCake } from '../../src/domain/types';
@@ -145,11 +146,30 @@ describe('a price she is typing', () => {
 });
 
 describe('what is damaged', () => {
+  async function damagedOn(account: string) {
+    const damaged = createDamaged(account);
+    await damaged.start();
+    return damaged;
+  }
+
+  it('is said for an unfinished recipe too', async () => {
+    localStorage.setItem('fofa-drafts/r/lemon/edit', JSON.stringify({ cake: { id: 'lemon', name: 'Lemon cake' }, changedAt: 'x', source: 'edit' }));
+    localStorage.setItem('fofa-drafts/r/carrot/edit', '{');
+    const { reports, dismiss } = await damagedOn('r');
+    expect(reports().map(({ text, what, about }) => [text, what, about]).sort()).toEqual([
+      ['Couldn’t read a recipe you were entering.', 'unreadable', 'carrot'],
+      ['Couldn’t read your unfinished changes to Lemon cake.', 'unreadable', 'lemon'],
+    ]);
+    for (const { id } of reports()) dismiss(id);
+    expect(reports()).toEqual([]);
+    expect((await damagedOn('r')).reports()).toEqual([]);
+  });
+
   it('is said at the start, with its name if that is left, until she closes it', async () => {
     localStorage.setItem('fofa-typed/i/lemon', '{"cake":');
     localStorage.setItem('fofa-typed/i/carrot', JSON.stringify({ cake: carrot, price: '7', at: '' }));
-    const { reports, dismiss, left } = await tab('i');
-    expect(left()).toEqual([]);
+    expect((await tab('i')).left()).toEqual([]);
+    const { reports, dismiss } = await damagedOn('i');
     expect(reports().map(({ text }) => text).sort()).toEqual([
       'Couldn’t read a price you were typing.', 'Couldn’t read the price you were typing for Carrot cake.',
     ]);
@@ -157,16 +177,15 @@ describe('what is damaged', () => {
     for (const { id } of reports()) expect(dismiss(id)).toBe(true);
     expect(reports()).toEqual([]);
     expect(dismiss('another')).toBe(false);
-    expect((await tab('i')).reports()).toEqual([]);
+    expect((await damagedOn('i')).reports()).toEqual([]);
   });
 
   it('doesn’t matter when the other copy is whole', async () => {
     (await tab('j')).keep(field, lemon, 7);
     await written('j');
     localStorage.setItem('fofa-typed/j/lemon', '{"cake":');
-    const { reports, left } = await tab('j');
-    expect(left()).toEqual([['lemon', 7]]);
-    expect(reports()).toEqual([]);
+    expect((await tab('j')).left()).toEqual([['lemon', 7]]);
+    expect((await damagedOn('j')).reports()).toEqual([]);
   });
 
   it('goes when she signs out', async () => {

@@ -64,6 +64,9 @@ export async function readDrafts(accountId: string): Promise<{ drafts: Draft[]; 
   return { drafts, damaged, unreadable };
 }
 
+/** She has heard that it can't be read. `id` as in `damaged`. */
+export const dropDamagedDraft = place.forget;
+
 /** For signing out: every draft of this account goes, the damaged ones too. */
 export const dropAllDrafts = place.clear;
 

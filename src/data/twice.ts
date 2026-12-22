@@ -56,6 +56,17 @@ export function keptTwice<T>(name: string, table: string, isSound: (value: unkno
     return true;
   }, false);
 
+  /** Leaves a mark in localStorage. When there is no room for it, the text itself must go. */
+  function markShelf(accountId: string, id: string, mark: Gone) {
+    if (!shelfOf(accountId).put(id, mark)) shelfOf(accountId).drop(id);
+  }
+
+  /** Without room for a mark in IndexedDB: the text itself, unless it is another one by now. */
+  const erase = (key: string, which: (value: unknown) => boolean) => write((rows) => {
+    const stored = rows.get(key);
+    stored.onsuccess = () => { if (stored.result !== undefined && which(stored.result)) rows.delete(key); };
+  });
+
   /** The mark in localStorage is no longer needed once IndexedDB has one. */
   function clearMark(accountId: string, id: string, time: string) {
     const shelved = shelfOf(accountId).get(id);
@@ -78,12 +89,14 @@ export function keptTwice<T>(name: string, table: string, isSound: (value: unkno
       const isNewer = (value: unknown) => upTo !== undefined && at(value) > upTo;
       const shelved = shelfOf(accountId).get(id);
       const shelfMark = mark(shelved);
-      if (!isNewer(shelved)) shelfOf(accountId).put(id, shelfMark);
+      if (!isNewer(shelved)) markShelf(accountId, id, shelfMark);
       const done = await write((rows) => {
         const stored = rows.get(key);
         stored.onsuccess = () => { if (!isNewer(stored.result)) rows.put(mark(stored.result), key); };
       });
       if (done) clearMark(accountId, id, shelfMark.at);
+      // Not awaited: a phone that doesn't answer at all has taken its time already.
+      else void erase(key, (value) => !isNewer(value));
     },
 
     /** Drops what `which` says, of the ids that begin with `start`, and returns those ids. */
@@ -92,7 +105,7 @@ export function keptTwice<T>(name: string, table: string, isSound: (value: unkno
       const drops = (value: unknown): value is T => isSound(value) && which(value);
       for (const { id, value } of shelfOf(accountId).all()) {
         if (!id.startsWith(start) || !drops(value)) continue;
-        shelfOf(accountId).put(id, gone(timeOf(value)));
+        markShelf(accountId, id, gone(timeOf(value)));
         dropped.set(id, timeOf(value));
       }
       const prefix = `${accountId}/${start}`;
@@ -110,6 +123,7 @@ export function keptTwice<T>(name: string, table: string, isSound: (value: unkno
         };
       });
       if (done) dropped.forEach((time, id) => clearMark(accountId, id, time));
+      else dropped.forEach((_time, id) => void erase(`${accountId}/${id}`, drops));
       return [...dropped.keys()];
     },
 

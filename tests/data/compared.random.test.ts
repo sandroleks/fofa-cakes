@@ -1,19 +1,36 @@
-// Two devices change one ingredient at random, over a connection that fails at random,
+// Two devices change one ingredient, or her usual costs, at random, over a connection that fails at random,
 // with restarts in between. Whatever happens: nothing of hers may vanish without a
 // question, and nothing of the other device may be overwritten that she hadn't seen.
 import { QueryClient } from '@tanstack/react-query';
 import { expect, it } from 'vitest';
 import type { Result } from '../../src/data/changes';
-import { sameIngredient } from '../../src/data/conflicts';
 import type { Change } from '../../src/data/layers';
 import { createSaver } from '../../src/data/saver';
 import type { Workspace } from '../../src/data/workspace';
-import { DEFAULT_SETTINGS, type Ingredient } from '../../src/domain/types';
+import { DEFAULT_SETTINGS, type Ingredient, type Settings } from '../../src/domain/types';
 import { phone } from './phone';
 
-/** What belongs together: a price says nothing without its package. */
-const PARTS = [['name'], ['note'], ['price', 'amount', 'unit']] as const;
-const valueOf = (item: Ingredient, part: number) => JSON.stringify(PARTS[part]!.map((key) => item[key]));
+type Row = Record<string, unknown>;
+interface Kind {
+  start: Row;
+  /** What belongs together: a price says nothing without its package. */
+  parts: string[][];
+  change(row: Row, part: number, next: number, second: boolean): Row;
+}
+const KINDS: Record<'ingredient' | 'settings', Kind> = {
+  ingredient: {
+    start: { id: 'flour', legacyId: null, name: 'Flour', price: 0.5, amount: 1, unit: 'kg', note: '', checkedOn: null, deletedAt: null },
+    parts: [['name'], ['note'], ['price', 'amount', 'unit']],
+    change: (row, part, next, second) => (part === 0 ? { ...row, name: `Flour ${next}` } : part === 1 ? { ...row, note: `Shop ${next}` }
+      : second ? { ...row, price: next } : { ...row, amount: next }),
+  },
+  settings: {
+    start: { ...DEFAULT_SETTINGS },
+    parts: [['hourlyRate'], ['box'], ['menuTitle']],
+    change: (row, part, next) => (part === 0 ? { ...row, hourlyRate: 100 + next } : part === 1 ? { ...row, box: 100 + next }
+      : { ...row, menuTitle: `Menu ${next}` }),
+  },
+};
 
 /** Always the same numbers for the same seed. */
 function dice(seed: number) {
@@ -25,40 +42,44 @@ function dice(seed: number) {
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
-async function play(seed: number) {
+async function play(kind: 'ingredient' | 'settings', seed: number) {
+  const { start, parts: PARTS, change: changed } = KINDS[kind];
+  const valueOf = (item: Row, part: number) => JSON.stringify(PARTS[part]!.map((key) => item[key]));
+  const equal = (a: Row, b: Row) => PARTS.every((_part, index) => valueOf(a, index) === valueOf(b, index));
+  /** The part of the workspace that is played with, and back. */
+  const rowIn = (all: Workspace) => (kind === 'ingredient' ? all.ingredients[0]! : all.settings) as unknown as Row;
+  const workspaceOf = (row: Row): Workspace => ({
+    settings: kind === 'settings' ? { ...row } as unknown as Settings : DEFAULT_SETTINGS,
+    ingredients: kind === 'ingredient' ? [{ ...row } as unknown as Ingredient] : [], cakes: [],
+  });
   const roll = dice(seed);
   const log: string[] = [];
   let count = 0;
-  const change = (item: Ingredient): Ingredient => {
-    const part = roll(3);
-    const next = count += 1;
-    if (part === 0) return { ...item, name: `Flour ${next}` };
-    if (part === 1) return { ...item, note: `Shop ${next}` };
-    return roll(2) ? { ...item, price: next } : { ...item, amount: next };
-  };
+  const change = (row: Row): Row => changed(row, roll(3), count += 1, roll(2) === 1);
 
-  let row: Ingredient = { id: 'flour', legacyId: null, name: 'Flour', price: 0.5, amount: 1, unit: 'kg', note: '', checkedOn: null, deletedAt: null };
+  let row = start;
   let bad = 0;
   const lost: string[] = [];
   /** For each part: her last value, whether it was stored, and what she had seen when she changed it. */
   const hers = PARTS.map(() => ({ value: '', arrived: true, seen: new Set<string>() }));
   const theirs = PARTS.map(() => new Set<string>());
-  const write = (item: Ingredient) => {
+  const write = (item: Row) => {
     PARTS.forEach((_part, index) => {
       const [old, now] = [valueOf(row, index), valueOf(item, index)];
       const mine = hers[index]!;
       if (old !== now && theirs[index]!.has(old) && !mine.seen.has(old)) lost.push(`overwrote ${old} with ${now}`);
       if (now === mine.value) mine.arrived = true;
     });
-    row = { ...item, deletedAt: null };
+    row = { ...item };
   };
   const send = async (sent: Change, late: boolean): Promise<Result> => {
-    const { item, from } = sent as Extract<Change, { type: 'ingredient' }>;
+    const { from, ...made } = sent as Extract<Change, { type: 'ingredient' | 'settings' }>;
+    const item = (made.type === 'ingredient' ? made.item : made.settings) as unknown as Row;
     const fate = roll(100) < bad ? roll(2) : 2;
     if (fate === 0) throw new TypeError('Failed to fetch');
     if (!late) throw new Error('This would not have been compared.');
-    if (!sameIngredient(row, item)) {
-      if (!sameIngredient(row, from)) return { kind: 'changed-elsewhere', theirs: { ...row } };
+    if (!equal(row, item)) {
+      if (!equal(row, from as unknown as Row)) return { kind: 'changed-elsewhere', theirs: { ...row } as unknown as Ingredient | Settings };
       write(item);
     }
     if (fate === 1) throw new TypeError('The reply was lost');
@@ -68,12 +89,12 @@ async function play(seed: number) {
   const device = phone();
   const open = () => {
     const queryClient = new QueryClient();
-    queryClient.setQueryData<Workspace>(['w'], { settings: DEFAULT_SETTINGS, ingredients: [{ ...row }], cakes: [] });
+    queryClient.setQueryData<Workspace>(['w'], workspaceOf(row));
     const saver = createSaver(queryClient, ['w'], send, { outbox: device.outbox, drafts: device.drafts, owner: async () => true });
     saver.setAllowed(true);
     saver.setSending(true);
     void saver.start();
-    return { saver, refresh: () => queryClient.setQueryData<Workspace>(['w'], (old) => old && { ...old, ingredients: [{ ...row }] }) };
+    return { saver, refresh: () => queryClient.setQueryData<Workspace>(['w'], workspaceOf(row)) };
   };
   let app = open();
   /** She changed something in the first moment after a start, when an older change of hers wasn't read yet. */
@@ -82,7 +103,7 @@ async function play(seed: number) {
     bad = roll(3) * 40;
     const what = roll(10);
     if (what < 5) {
-      const from = app.saver.view()!.ingredients[0]!;
+      const from = rowIn(app.saver.view()!);
       // Now and then the same thing twice, or nothing at all.
       const item = roll(6) ? change(from) : from;
       PARTS.forEach((_part, index) => {
@@ -92,7 +113,8 @@ async function play(seed: number) {
       });
       if (!ready) early = true;
       log.push(`she: ${valueOf(from, 0)}${valueOf(from, 1)}${valueOf(from, 2)} -> ${valueOf(item, 0)}${valueOf(item, 1)}${valueOf(item, 2)}`);
-      void app.saver.ingredient(item, from);
+      if (kind === 'ingredient') void app.saver.ingredient(item as unknown as Ingredient, from as unknown as Ingredient);
+      else void app.saver.settings(item as unknown as Settings, from as unknown as Settings);
     } else if (what < 8) {
       row = change(row);
       PARTS.forEach((_part, index) => theirs[index]!.add(valueOf(row, index)));
@@ -119,7 +141,7 @@ async function play(seed: number) {
   }
   await settle();
 
-  const asked = [...device.entries.values()].filter(({ failed }) => failed).map(({ change: made }) => (made as { item: Ingredient }).item);
+  const asked = [...device.entries.values()].filter(({ failed }) => failed).map(({ change: made }) => (made.type === 'ingredient' ? made.item : (made as { settings: Settings }).settings) as unknown as Row);
   PARTS.forEach((_part, index) => {
     const { value, arrived } = hers[index]!;
     if (!arrived && !asked.some((item) => valueOf(item, index) === value)) lost.push(`${value} is gone without a word`);
@@ -132,8 +154,8 @@ async function play(seed: number) {
   return { seed, lost, log, questions: reports.length };
 }
 
-it('loses nothing of hers, overwrites nothing unseen, and asks only when both changed something', async () => {
-  const games = await Promise.all(Array.from({ length: Number(process.env.GAMES ?? 300) }, (_, seed) => play(seed + 1)));
+it.each(['ingredient', 'settings'] as const)('%s: loses nothing of hers, overwrites nothing unseen, and asks only when both changed something', async (kind) => {
+  const games = await Promise.all(Array.from({ length: Number(process.env.GAMES ?? 300) }, (_, seed) => play(kind, seed + 1)));
   expect(games.filter(({ lost }) => lost.length > 0)).toEqual([]);
   // The games are worth something: many end with a question, and many without.
   expect(games.filter(({ questions }) => questions > 0).length).toBeGreaterThan(games.length / 20);
