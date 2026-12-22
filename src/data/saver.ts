@@ -1,46 +1,26 @@
-// How a change is saved. Every change goes into an outbox on this phone, is shown,
-// and is then sent, one at a time and in order, until the database has answered.
+// How a change is saved.
 //
-// The cached workspace only ever holds what the database confirmed; the changes
-// in the outbox are laid over it. So a refused change simply drops its layer, and
-// a refetch can't bring an old value back. `decide` alone says what becomes of a
-// change.
+// The cached workspace only ever holds what the database confirmed. Her changes lie
+// on top of it, in `queue`, from the moment she makes them (layers.ts). Each one is
+// written to the outbox on this phone and then sent, one at a time and in order,
+// until the database has given a clear answer. `settle` alone says what becomes of it:
+//
+//   saved                       it leaves the queue, and the confirmed copy takes it
+//   refused, changed elsewhere  it leaves the screen; her cake is kept as a draft, and
+//                               the caller or the shell tells her
+//   unknown (no clear answer)   it stays, and is sent again later
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
-import { sameCake } from '../domain/recipe';
 import { bareCake, type Cake, type Ingredient, type Settings, type ShownCake } from '../domain/types';
-import type { Kind, SaveResult } from './changes';
-import { withLimit } from './limit';
-import type { Change, Entry, Finished, Outbox } from './outbox';
-import { isCake, isObject } from './shape';
+import type { Result } from './changes';
+import { confirm, lay, rowOf, type Change, type Kind } from './layers';
+import type { Entry, Failure, Finished, Outbox } from './outbox';
+import {
+  brokenReport, explain, refusedByServer, reportOf, type Report, type SaveOutcome, type SaveProblem,
+} from './reports';
 import type { Workspace } from './workspace';
 
-/** `waiting`: there was no clear answer. It is kept, shown, and sent again. */
-export type Sent = { kind: 'saved' } | { kind: 'waiting' };
-export type CakeOutcome =
-  | { kind: 'saved'; version: number }
-  /** `theirs` is null when the cake was deleted elsewhere. `mine` can go to `keepMine`. */
-  | { kind: 'changed-elsewhere'; theirs: Cake | null; mine: ShownCake }
-  | { kind: 'waiting' };
-
-export interface Changes {
-  cake(cake: ShownCake): Promise<CakeOutcome>;
-  /** Her version after all, over the one `changed-elsewhere` returned. */
-  keepMine(cake: ShownCake, theirs: Cake | null): Promise<CakeOutcome>;
-  ingredient(item: Ingredient): Promise<Sent>;
-  settings(settings: Settings): Promise<Sent>;
-  remove(kind: Kind, id: string): Promise<Sent>;
-  restore(kind: Kind, id: string): Promise<Sent>;
-}
-
-/** The database calls behind the changes. */
-export interface Api {
-  load(): Promise<Workspace>;
-  cake(cake: Cake): Promise<SaveResult>;
-  ingredient(item: Ingredient): Promise<void>;
-  settings(settings: Settings): Promise<void>;
-  remove(kind: Kind, id: string): Promise<void>;
-  restore(kind: Kind, id: string): Promise<void>;
-}
+/** Tells the screen about a problem, now or later. False when nobody is there any more. */
+export type Take = (problem: SaveProblem) => boolean;
 
 export interface SaveState {
   kind: 'idle' | 'saving' | 'waiting';
@@ -48,13 +28,15 @@ export interface SaveState {
   names: string[];
   /** False when one of them couldn't be written to this phone. */
   kept: boolean;
+  /** The changes kept on this phone couldn't be read. There may be some. */
+  unreadable: boolean;
 }
 
 export interface SaverOptions {
   outbox: Outbox;
   drafts: {
-    find(cakeId: string): Promise<{ changedAt: string } | undefined>;
-    keep(cake: ShownCake): Promise<boolean>;
+    keep(cake: ShownCake, source: string, changedAt: string): Promise<boolean>;
+    drop(cakeId: string, source: string): Promise<void>;
   };
   /** Whether the signed-in user is still the one these changes belong to. */
   owner(): Promise<boolean>;
@@ -64,172 +46,84 @@ export interface SaverOptions {
   onSaved?(): void;
 }
 
-export interface Saver extends Changes {
-  /** The cached workspace with every waiting change on top. */
-  view(): Workspace | undefined;
-  subscribe(listener: () => void): () => void;
-  state(): SaveState;
-  /** Names of changes that failed with no caller to tell. */
-  problems(): readonly string[];
-  dismiss(): void;
-  /** Reads the outbox and begins. Safe to call again after `stop`. */
-  start(): Promise<void>;
-  /** Sends and writes nothing more. Waiting changes stay on the phone. */
-  stop(): void;
-  /** Whether she may make new changes. */
-  setAllowed(allowed: boolean): void;
-  /** Whether changes may be sent. `held` says that she should be told they wait. */
-  setSending(sending: boolean, held?: boolean): void;
-  /** Try again now. */
-  kick(): void;
-  /** She signed out: forgets every waiting change. */
-  discard(): Promise<void>;
-}
+/** Sends one change. `late`: it had to wait, so it only goes over the value she started from. */
+export type Send = (change: Change, late: boolean, signal: AbortSignal) => Promise<Result>;
 
-/** The text for a failed save. */
-export function explain(problem: unknown): string {
-  return refusedByServer(problem)
-    ? 'Couldn’t save. Nothing was changed.'
-    : 'Not saved yet. Check your connection and try again.';
-}
+/** Named when signing out would lose it. */
+export const UNREADABLE = 'something this phone couldn’t read';
 
-/** A code means the database or API answered and said no. */
-const refusedByServer = (problem: unknown) =>
-  typeof problem === 'object' && problem !== null && 'code' in problem && Boolean(problem.code);
-
-type Apply = (workspace: Workspace) => Workspace;
-
-/** Replaces the cake with the same id, or adds it at `index` (the end by default). */
-function putCake(workspace: Workspace, cake: Cake, index = workspace.cakes.length): Workspace {
-  const cakes = [...workspace.cakes];
-  const found = cakes.findIndex((item) => item.id === cake.id);
-  if (found === -1) cakes.splice(index, 0, cake);
-  else cakes[found] = cake;
-  return { ...workspace, cakes };
-}
-
-function dropCake(workspace: Workspace, id: string): Workspace {
-  return { ...workspace, cakes: workspace.cakes.filter((cake) => cake.id !== id) };
-}
-
-/** As the database will store it. A new one goes where its name puts it. */
-function putIngredient(workspace: Workspace, item: Ingredient): Workspace {
-  const stored = { ...item, name: item.name.trim(), note: item.note.trim(), deletedAt: null };
-  const old = workspace.ingredients.find((other) => other.id === item.id);
-  if (old) {
-    const next = { ...stored, legacyId: old.legacyId };
-    return { ...workspace, ingredients: workspace.ingredients.map((other) => (other === old ? next : other)) };
-  }
-  const ingredients = [...workspace.ingredients];
-  const after = ingredients.findIndex((other) => other.name.localeCompare(stored.name) > 0);
-  ingredients.splice(after === -1 ? ingredients.length : after, 0, stored);
-  return { ...workspace, ingredients };
-}
-
-function markIngredient(workspace: Workspace, id: string, deletedAt: string | null): Workspace {
-  return {
-    ...workspace,
-    ingredients: workspace.ingredients.map((item) => (item.id === id ? { ...item, deletedAt } : item)),
-  };
-}
-
-/** Which row a change is about. */
-function rowOf(change: Change): string {
-  switch (change.type) {
-    case 'cake': return `cakes/${change.cake.id}`;
-    case 'ingredient': return `ingredients/${change.item.id}`;
-    case 'settings': return 'settings';
-    default: return `${change.kind}/${change.id}`;
-  }
-}
-
-type Outcome =
-  | { kind: 'saved'; version?: number }
-  | { kind: 'changed'; theirs: Cake | null }
-  | { kind: 'refused'; problem: unknown }
-  | { kind: 'unknown' };
-
-/** One caller waiting to hear. `tell` is false when nobody is listening any more. */
-type Waiter = (outcome: Outcome, change: Change) => boolean;
+type Outcome = Result | Extract<Failure, { kind: 'refused' }> | { kind: 'unknown' };
+const UNKNOWN: Outcome = { kind: 'unknown' };
 
 interface Item extends Entry {
-  shown: boolean;
-  /** Tried without a clear answer. */
-  stuck: boolean;
+  /** It hasn't had to wait yet, so its first try is a plain write. */
+  fresh: boolean;
+  /** It may have reached the database, so a newer change can't take its place. */
+  sent: boolean;
   kept: boolean;
-  /** Settles when it has been written to the phone, or can't be. */
-  written: Promise<void>;
-  waiters: Waiter[];
+  /** Settles when it has been written to this phone, or can't be. */
+  written: Promise<unknown>;
+  callers: ((outcome: SaveOutcome) => void)[];
+  take?: Take;
+  /** The shell tells her that it failed. */
+  reported: boolean;
 }
 
-/**
- * The promise a caller gets, which knows whether anyone listens to it. So a
- * failure that no screen handles still reaches her.
- */
-function promised<T>() {
-  let settle!: (value: T) => void;
-  let fail!: (problem: unknown) => void;
-  const real = new Promise<T>((resolve, reject) => { settle = resolve; fail = reject; });
-  real.catch(() => {});
-  let heard = false;
-  let settled = false;
-  const promise: Promise<T> = {
-    then: (onValue, onProblem) => {
-      heard = true;
-      return real.then(onValue, onProblem);
-    },
-    catch: (onProblem) => {
-      heard = true;
-      return real.catch(onProblem);
-    },
-    finally: (done) => real.finally(done),
-    [Symbol.toStringTag]: 'Promise',
-  };
-  return {
-    promise,
-    /** True when this call is what the caller hears. */
-    finish(how: { value: T } | { problem: unknown }): boolean {
-      const told = heard && !settled;
-      settled = true;
-      if ('value' in how) settle(how.value);
-      else fail(how.problem);
-      return told;
-    },
-  };
+/** The failed changes a cake change was made from. It contains them. */
+const madeFrom = ({ change }: Entry): (string | undefined)[] =>
+  (change.type === 'cake' ? [change.cake.after, change.replaces] : []);
+
+/** Whether a failed change no longer matters once `newer` has an outcome. */
+function supersedes(newer: Item, older: Item): boolean {
+  if (!older.failed || newer.order <= older.order || rowOf(newer.change) !== rowOf(older.change)) return false;
+  return newer.change.type === 'cake' ? madeFrom(newer).includes(older.id) : older.change.type !== 'cake';
 }
 
-export function createSaver(
-  queryClient: QueryClient, key: QueryKey, api: Api, options: SaverOptions,
-): Saver {
+export type Saver = ReturnType<typeof createSaver>;
+
+export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send, options: SaverOptions) {
   const { outbox, drafts, owner, limit = 15_000 } = options;
+  /** In the order made. A failed one stays until she has seen the message. */
   let queue: Item[] = [];
   const finished = new Map<string, Finished>();
-  let problems: string[] = [];
+  let broken: Report[] = [];
+  /** Cakes deleted during this visit, so that Undo can show them at once. */
+  const removed = new Map<string, { cake: ShownCake; index: number }>();
+
   let allowed = false;
   let sending = false;
   let held = false;
+  /** The last try had no clear answer. */
+  let stuck = false;
   let stopped = false;
   /** She signed out: nothing may be written back. */
   let discarded = false;
   let draining = false;
-  let loading: Promise<void> | undefined;
-  let loaded = false;
-  let order = 0;
-  let revision = 0;
-  let state: SaveState = { kind: 'idle', names: [], kept: true };
-  let seen: { base: Workspace; revision: number; view: Workspace } | undefined;
+  /** The one that is out. */
+  let request: AbortController | undefined;
+  let reading: Promise<void> | undefined;
+  let ready = false;
+  let unreadable = false;
+
+  // What the screens see. Each is a new object only when it changed.
   const listeners = new Set<() => void>();
-  /** Cakes deleted during this visit, so that Undo can show them at once. */
-  const removed = new Map<string, { cake: ShownCake; index: number }>();
+  let revision = 0;
+  let state: SaveState = { kind: 'idle', names: [], kept: true, unreadable };
+  let reports: readonly Report[] = [];
+  let seen: { base: Workspace; revision: number; view: Workspace } | undefined;
+
+  const pending = () => queue.filter((item) => !item.failed);
 
   function emit() {
     revision += 1;
-    const waiting = held || queue.some((item) => item.stuck);
+    const waiting = pending();
     state = {
-      kind: queue.length === 0 ? 'idle' : waiting ? 'waiting' : 'saving',
-      names: [...new Set(queue.map((item) => item.name))],
-      kept: queue.every((item) => item.kept),
+      kind: waiting.length === 0 ? 'idle' : held || stuck ? 'waiting' : 'saving',
+      names: [...new Set(waiting.map((item) => item.name))],
+      kept: waiting.every((item) => item.kept),
+      unreadable,
     };
+    reports = [...broken, ...queue.filter((item) => item.reported).map(reportOf)];
     listeners.forEach((listener) => listener());
   }
 
@@ -238,315 +132,319 @@ export function createSaver(
    * got; with no stored result it keeps the old one, which the database refuses
    * if anyone else saved in between. No version is ever guessed.
    */
-  function settled(cake: ShownCake): number {
-    const result = cake.after === undefined ? undefined : finished.get(cake.after);
-    return result?.cakeId === cake.id ? result.version : cake.version;
-  }
+  const versionOf = (cake: ShownCake) =>
+    (cake.after === undefined ? undefined : finished.get(cake.after)?.version) ?? cake.version;
 
-  /** How a waiting change looks. */
-  function layer(item: Item): Apply {
-    const { change } = item;
-    const marked = (cake: ShownCake) => ({ ...cake, version: settled(cake), after: item.id });
-    switch (change.type) {
-      case 'cake': return (workspace) => putCake(workspace, marked(change.cake));
-      case 'ingredient': return (workspace) => putIngredient(workspace, change.item);
-      case 'settings': return (workspace) => ({ ...workspace, settings: change.settings });
-      case 'remove': return (workspace) => (change.kind === 'cakes'
-        ? dropCake(workspace, change.id) : markIngredient(workspace, change.id, item.at));
-      case 'restore': return (workspace) => {
-        if (change.kind === 'ingredients') return markIngredient(workspace, change.id, null);
-        return change.cake ? putCake(workspace, marked(change.cake), change.index) : workspace;
-      };
-    }
-  }
+  /** A cake as it is after this change, for the screen, a draft or an editor. */
+  const marked = (cake: ShownCake, { id }: Entry): ShownCake => ({ ...cake, version: versionOf(cake), after: id });
+  const cakeOf = (item: Item) => (item.change.type === 'cake' ? marked(item.change.cake, item) : undefined);
 
   function view(): Workspace | undefined {
     const base = queryClient.getQueryData<Workspace>(key);
     if (!base) return undefined;
     if (seen?.base !== base || seen.revision !== revision) {
-      seen = {
-        base, revision,
-        view: queue.filter((item) => item.shown).reduce((workspace, item) => layer(item)(workspace), base),
-      };
+      const top = pending().reduce(
+        (workspace, item) => lay(workspace, item.change, item.at, (cake) => marked(cake, item)), base,
+      );
+      seen = { base, revision, view: top };
     }
     return seen.view;
   }
 
-  const entryOf = ({ id, order, at, name, sent, change }: Item): Entry => ({ id, order, at, name, sent, change });
-
   async function write(item: Item): Promise<void> {
-    if (discarded) return;
-    const kept = await outbox.put(entryOf(item));
-    if (item.kept !== kept) {
-      item.kept = kept;
-      emit();
-    }
-  }
-
-  function show(item: Item) {
-    if (item.shown) return;
-    item.shown = true;
+    // Not one that was closed meanwhile, or it would come back.
+    if (discarded || !queue.includes(item)) return;
+    const { id, order, at, name, change, failed } = item;
+    const kept = await outbox.put({ id, order, at, name, change, failed });
+    if (item.kept === kept) return;
+    item.kept = kept;
     emit();
   }
 
-  /** Puts it in the queue, writes it, shows it, and lets the queue move. */
-  function add(change: Change, name: string, waiter: Waiter, id: string = crypto.randomUUID()) {
-    order = Math.max(Date.now(), order + 1);
-    let entry: Change = change;
-    let waiters = [waiter];
+  /** An unsent change that `change` can take the place of. Nothing builds on these two kinds. */
+  function replaceable(change: Change): Item | undefined {
+    if (change.type !== 'ingredient' && change.type !== 'settings') return undefined;
     const last = queue.findLast((item) => rowOf(item.change) === rowOf(change));
-    if (last && !last.sent) {
-      const old = last.change;
-      if ((old.type === 'ingredient' || old.type === 'settings') && old.type === change.type) {
-        // Nothing needs to come before these, so the newer takes the older's place.
-        last.change = change;
-        last.name = name;
-        last.waiters.push(waiter);
-        last.written = write(last);
-        emit();
+    return last?.change.type === change.type && !last.sent && !last.failed ? last : undefined;
+  }
+
+  /** Shows a change at once, writes it to the phone, and sends it when its turn comes. */
+  function add(change: Change, name: string, take?: Take, id: string = crypto.randomUUID()): Promise<SaveOutcome> {
+    return new Promise((resolve) => {
+      const mayAdd = allowed && !stopped;
+      const older = mayAdd ? replaceable(change) : undefined;
+      const item: Item = {
+        id, name, take, at: new Date().toISOString(),
+        order: older?.order ?? Math.max(Date.now(), (queue.at(-1)?.order ?? 0) + 1),
+        change: older ? { ...change, from: (older.change as { from: unknown }).from } as Change : change,
+        callers: [...(older?.callers ?? []), resolve],
+        fresh: sending && !stuck && pending().every((other) => other.fresh),
+        sent: false, kept: true, written: Promise.resolve(), reported: false,
+      };
+      queue = older ? queue.map((other) => (other === older ? item : other)) : [...queue, item];
+      if (!mayAdd) {
+        void fail(item, { kind: 'refused', message: explain(null) });
         return;
       }
-      // Only when the newer was made from the older, so that it contains it. It
-      // goes to the end: its recipe may use an ingredient added since.
-      if (old.type === 'cake' && change.type === 'cake' && !old.revive && change.cake.after === last.id) {
-        entry = { ...change, cake: { ...change.cake, version: old.cake.version, after: old.cake.after } };
-        waiters = [...last.waiters, waiter];
-        queue = queue.filter((item) => item !== last);
-      }
-    }
-    const item: Item = {
-      id, order, at: new Date().toISOString(), name, sent: false, change: entry,
-      shown: false, stuck: false, kept: true, written: Promise.resolve(), waiters,
-    };
-    queue = [...queue, item];
-    // The newer is written before the older goes: a crash in between loses nothing.
-    item.written = write(item).then(() =>
-      (last && !queue.includes(last) && item.kept ? outbox.remove(last.id) : undefined));
-    // A replacement is shown at once, so the older doesn't vanish from the screen.
-    if (waiters.length > 1) show(item);
-    else {
-      void Promise.race([item.written, new Promise((resolve) => setTimeout(resolve, 100))]).then(() => show(item));
-    }
-    emit();
-    void drain();
-  }
-
-  /** Sends one change. `alive` stops a request that was already given up on from going on. */
-  async function send(item: Item, alive: () => void): Promise<Outcome> {
-    const { change } = item;
-    const found = async (id: string) => {
-      const workspace = await api.load();
-      alive();
-      return workspace.cakes.find((cake) => cake.id === id);
-    };
-    switch (change.type) {
-      case 'cake': {
-        let { cake } = change;
-        // Brought back only if it is still deleted. If someone else did that
-        // first, her old version is sent, and the database refuses it properly.
-        if (change.revive && !(await found(cake.id))) {
-          await api.restore('cakes', cake.id);
-          alive();
-          const back = await found(cake.id);
-          if (!back) throw new Error('The cake is not back yet.');
-          // Kept at once: a second try must not adopt a later edit made elsewhere.
-          cake = { ...bareCake(cake), version: back.version };
-          item.change = { type: 'cake', cake };
-          await write(item);
-          alive();
-        }
-        const result = await api.cake({ ...bareCake(cake), version: settled(cake) });
-        return result.kind === 'saved' ? result : { kind: 'changed', theirs: result.theirs };
-      }
-      case 'ingredient': await api.ingredient(change.item); break;
-      case 'settings': await api.settings(change.settings); break;
-      case 'remove': await api.remove(change.kind, change.id); break;
-      case 'restore': {
-        await api.restore(change.kind, change.id);
-        alive();
-        if (change.kind !== 'cakes') break;
-        const back = await found(change.id);
-        // Its new version counts for later edits only if it is still the cake
-        // she deleted, not one the other phone has changed since.
-        const hers = back && change.cake && sameCake(back, change.cake);
-        return { kind: 'saved', version: hers ? back.version : undefined };
-      }
-    }
-    return { kind: 'saved' };
-  }
-
-  /** One try. Whatever isn't a clear answer, for the right account, is "unknown". */
-  async function attempt(item: Item): Promise<Outcome> {
-    const unknown: Outcome = { kind: 'unknown' };
-    let givenUp = false;
-    const alive = () => {
-      if (givenUp || stopped) throw new Error('Given up.');
-    };
-    const work = async (): Promise<Outcome> => {
-      if (!(await owner())) return unknown;
-      alive();
-      const outcome = await send(item, alive).catch((problem: unknown): Outcome =>
-        (refusedByServer(problem) ? { kind: 'refused', problem } : unknown));
-      // The account may have changed while the request was out.
-      return (await owner()) ? outcome : unknown;
-    };
-    const outcome = await withLimit(work(), unknown, limit);
-    givenUp = true;
-    return outcome;
-  }
-
-  /** Nobody was there to hear it: keep a cake as a draft, and say so. */
-  async function report(name: string, cake: ShownCake | undefined, at: string): Promise<void> {
-    if (discarded) return;
-    if (cake) {
-      // A draft made since is built on the change, and must not be written over.
-      const draft = await drafts.find(cake.id);
-      if (!draft || draft.changedAt < at) await drafts.keep(cake);
-    }
-    problems = [...problems, name];
-    emit();
-  }
-
-  /** The only place that says what becomes of a change. False when it stays. */
-  async function decide(item: Item, outcome: Outcome): Promise<boolean> {
-    const { change } = item;
-    if (outcome.kind === 'unknown') {
-      item.stuck = true;
-      // Everything behind it waits too.
-      for (const other of queue) {
-        for (const tell of other.waiters) tell(outcome, other.change);
-      }
+      // The older one leaves the phone only once this one is on it.
+      item.written = write(item).then(() => (older && item.kept ? outbox.remove(older.id) : undefined));
       emit();
-      return false;
-    }
-
-    let confirmed: Apply | undefined;
-    if (outcome.kind === 'saved') {
-      const { version } = outcome;
-      const stored = change.type === 'cake' || change.type === 'restore' ? change.cake : undefined;
-      if (stored && version !== undefined) {
-        const result = { cakeId: stored.id, version, at: Date.now() };
-        finished.set(item.id, result);
-        // Before the change leaves the outbox: a crash in between sends it again.
-        await outbox.finish(item.id, result);
-        confirmed = (workspace) => putCake(workspace, { ...bareCake(stored), version },
-          change.type === 'restore' ? change.index : undefined);
-      } else if (!(change.type === 'restore' && change.kind === 'cakes')) {
-        // A restored cake without a known version comes with the refresh.
-        confirmed = layer(item);
-      }
-    } else if (outcome.kind === 'changed' && change.type === 'cake') {
-      const { theirs } = outcome;
-      confirmed = (workspace) => (theirs ? putCake(workspace, theirs) : dropCake(workspace, change.cake.id));
-    }
-    if (change.type === 'remove' && outcome.kind === 'refused') removed.delete(change.id);
-
-    if (confirmed) {
-      // A fetch that started before this answer would bring the old value back.
-      await queryClient.cancelQueries({ queryKey: key });
-      if (stopped) return false;
-      queryClient.setQueryData<Workspace>(key, (old) => old && confirmed(old));
-    }
-    queue = queue.filter((other) => other !== item);
-    emit();
-    await outbox.remove(item.id);
-    if (discarded) return false;
-
-    let heard = false;
-    for (const tell of item.waiters) heard = tell(outcome, change) || heard;
-    if (!heard && outcome.kind !== 'saved') {
-      await report(item.name, change.type === 'cake' ? change.cake : undefined, item.at);
-    }
-    void queryClient.invalidateQueries({ queryKey: key });
-    if (outcome.kind === 'saved') options.onSaved?.();
-    return true;
+      void drain();
+    });
   }
 
   async function drain(): Promise<void> {
-    if (draining || !loaded) return;
+    if (draining || !ready) return;
     draining = true;
     try {
-      while (!stopped && sending && queue.length > 0) {
-        const item = queue[0]!;
-        // From here on it may reach the database, so it is no longer replaced.
-        const first = !item.sent;
+      for (;;) {
+        const item = queue.find((other) => !other.failed);
+        if (!item || stopped || !sending) return;
         item.sent = true;
         await item.written;
-        if (first) await write(item);
-        show(item);
-        const outcome = await attempt(item);
-        // `stop` or `discard` may have come in between.
-        if (stopped || !queue.includes(item)) break;
-        if (!(await decide(item, outcome))) break;
+        const goOn = await outbox.inTurn(() => handle(item), limit) ?? await settle(item, UNKNOWN);
+        if (!goOn) return;
       }
     } finally {
       draining = false;
+      // Only now, so that a caller who tries again at once isn't ignored.
+      if (stuck) tellWaiting();
     }
   }
 
-  async function load(): Promise<void> {
-    const stored = await outbox.load();
-    stored.finished.forEach((result, id) => finished.set(id, result));
-    const earlier: Item[] = stored.entries.map((entry) => ({
-      ...entry, shown: true, stuck: false, kept: true, written: Promise.resolve(), waiters: [],
-    }));
-    queue = [...earlier, ...queue.filter((item) => !earlier.some((other) => other.id === item.id))];
-    order = Math.max(order, ...queue.map((item) => item.order));
+  function tellWaiting() {
+    for (const item of pending()) tell(item, { kind: 'waiting', cake: cakeOf(item) });
+  }
+
+  /** One try, while no other tab is sending. False when nothing more can be sent now. */
+  async function handle(item: Item): Promise<boolean> {
+    // Another tab may have dealt with it. One that isn't on the phone is only known here.
+    const found = item.kept ? await outbox.find(item.id) : null;
+    if (stopped || !sending || !queue.includes(item)) return false;
+    if (found?.entry?.failed) return settle(item, found.entry.failed);
+    if (found && !found.entry) {
+      if (found.finished) return settle(item, { kind: 'saved', version: found.finished.version });
+      // It failed there, and she has seen the message.
+      queue = queue.filter((other) => other !== item);
+      emit();
+      tell(item, { kind: 'refused', message: explain({ code: 'closed' }) });
+      void queryClient.invalidateQueries({ queryKey: key });
+      return true;
+    }
+    const outcome = await attempt(item);
+    return !stopped && queue.includes(item) && settle(item, outcome);
+  }
+
+  /** Whatever isn't a clear answer, for the right account and in time, is "unknown". */
+  async function attempt(item: Item): Promise<Outcome> {
+    const current = new AbortController();
+    request = current;
+    const { signal } = current;
+    const givenUp = new Promise<Outcome>((resolve) => {
+      signal.addEventListener('abort', () => resolve(UNKNOWN));
+    });
+    const work = async (): Promise<Outcome> => {
+      if (!(await owner())) return UNKNOWN;
+      signal.throwIfAborted();
+      const outcome = await send(withVersion(item.change), !item.fresh, signal).catch((problem: unknown): Outcome =>
+        (refusedByServer(problem) ? { kind: 'refused', message: explain(problem) } : UNKNOWN));
+      // The account may have changed while the request was out.
+      return (await owner()) ? outcome : UNKNOWN;
+    };
+    // Cancelled, so that it can't arrive much later.
+    const timer = setTimeout(() => current.abort(), limit);
+    try {
+      return await Promise.race([work().catch(() => UNKNOWN), givenUp]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** As it goes to the database: without marks, and with the version to go by. */
+  function withVersion(change: Change): Change {
+    const settled = (cake: ShownCake): Cake => ({ ...bareCake(cake), version: versionOf(cake) });
+    if (change.type === 'cake') return { ...change, cake: settled(change.cake) };
+    if (change.type === 'remove' && change.kind === 'cakes' && change.from) {
+      return { ...change, from: settled(change.from as ShownCake) };
+    }
+    return change;
+  }
+
+  /** The only place that says what becomes of a change. False when it stays, to be sent again. */
+  async function settle(item: Item, outcome: Outcome): Promise<boolean> {
+    stuck = outcome.kind === 'unknown';
+    if (outcome.kind === 'unknown') {
+      // Everything behind it waits too.
+      pending().forEach((other) => { other.fresh = false; });
+      emit();
+      return false;
+    }
+    if (outcome.kind === 'saved') await finish(item, outcome);
+    else await fail(item, outcome);
+    void queryClient.invalidateQueries({ queryKey: key });
+    return true;
+  }
+
+  /** Puts an answer into the confirmed copy. A fetch that started before it would bring the old value back. */
+  async function accept({ change, at }: Item, result: Result): Promise<void> {
+    await queryClient.cancelQueries({ queryKey: key });
+    queryClient.setQueryData<Workspace>(key, (old) => old && confirm(old, change, at, result));
+  }
+
+  async function finish(item: Item, result: Extract<Result, { kind: 'saved' }>): Promise<void> {
+    const done = { version: result.version, at: Date.now() };
+    finished.set(item.id, done);
+    await outbox.finish(item.id, done);
+    await accept(item, result);
+    queue = queue.filter((other) => other !== item);
     emit();
-    for (const { id, value } of stored.broken) {
-      const cake = isObject(value) && isObject(value.change) && isObject(value.change.cake)
-        ? value.change.cake : undefined;
-      // Kept as a draft whatever its shape, as long as it can be found again.
-      const usable = cake && typeof cake.id === 'string' && typeof cake.name === 'string';
-      const draft = usable ? (isCake(cake) ? cake : cake as unknown as ShownCake) : undefined;
-      if (draft && !(await drafts.find(draft.id)) && !(await drafts.keep(draft))) continue;
-      // '' when nothing can be said about what it was.
-      problems = [...problems, draft?.name ?? ''];
-      await outbox.remove(id);
+    await clearOlder(item);
+    const { change } = item;
+    tell(item, {
+      kind: 'saved',
+      cake: change.type === 'cake' ? { ...bareCake(change.cake), version: result.version ?? change.cake.version } : result.cake,
+    });
+    options.onSaved?.();
+  }
+
+  /** Off the screen, onto the phone, and then told: nothing is lost if the app closes in between. */
+  async function fail(item: Item, failure: Failure): Promise<void> {
+    const mine = cakeOf(item);
+    if (failure.kind === 'changed-elsewhere') await accept(item, failure);
+    item.failed = { ...failure, draft: false };
+    if (failure.kind === 'refused') startOver(item);
+    emit();
+    if (!discarded) {
+      await keep(item);
+      if (!mine || item.failed.draft) await clearOlder(item);
+    }
+    const problem: SaveProblem = failure.kind === 'changed-elsewhere' && mine
+      ? { kind: failure.kind, mine, theirs: failure.theirs as Cake | null }
+      : { kind: 'refused', message: failure.kind === 'refused' ? failure.message : reportOf(item).text, mine };
+    // The shell also tells her when the phone couldn't keep her cake.
+    if (take(item, problem) && (!mine || item.failed.draft)) await close(item);
+    else {
+      item.reported = true;
       emit();
     }
-    loaded = true;
+    tell(item, problem);
   }
 
-  function change<T>(
-    make: () => { change: Change; name: string }, result: (outcome: Outcome, change: Change) => T,
-    refusedAs?: ShownCake,
-  ): Promise<T> {
-    const { promise, finish } = promised<T>();
-    const waiter: Waiter = (outcome, sent) =>
-      finish(outcome.kind === 'refused' ? { problem: outcome.problem } : { value: result(outcome, sent) });
-    const made = make();
-    if (allowed && !stopped) add(made.change, made.name, waiter);
-    else {
-      // Later, when the caller has had the chance to listen.
-      setTimeout(() => {
-        const told = finish({ problem: new Error('No connection to save with.') });
-        if (!told) void report(made.name, refusedAs, new Date().toISOString());
-      });
-    }
-    return promise;
+  /** The next change to the row started from a value that never arrived. It takes over the one before. */
+  function startOver(item: Item) {
+    const next = queue.find((other) => other.order > item.order && !other.failed && rowOf(other.change) === rowOf(item.change));
+    if (!next || !('from' in next.change) || !('from' in item.change)) return;
+    next.change = { ...next.change, from: item.change.from } as Change;
+    next.written = write(next);
   }
 
-  const cakeOutcome = (outcome: Outcome, sent: Change): CakeOutcome => {
-    if (outcome.kind === 'saved') return { kind: 'saved', version: outcome.version! };
-    if (outcome.kind === 'changed') {
-      return { kind: 'changed-elsewhere', theirs: outcome.theirs, mine: (sent as { cake: ShownCake }).cake };
+  /** Her cake as a draft, and only then the change marked as failed. */
+  async function keep(item: Item): Promise<void> {
+    const mine = cakeOf(item);
+    if (mine) item.failed!.draft = await drafts.keep(mine, item.id, item.at);
+    await write(item);
+  }
+
+  /** What `item` contains, or makes pointless, needs no message or draft of its own. */
+  async function clearOlder(item: Item): Promise<void> {
+    for (const older of queue.filter((other) => supersedes(item, other))) await close(older);
+    if (item.change.type !== 'cake') return;
+    for (const id of madeFrom(item)) if (id) await drafts.drop(item.change.cake.id, id);
+  }
+
+  async function close(item: Item): Promise<void> {
+    queue = queue.filter((other) => other !== item);
+    emit();
+    await outbox.remove(item.id);
+  }
+
+  const tell = (item: Item, outcome: SaveOutcome) => item.callers.forEach((caller) => caller(outcome));
+
+  /** A screen that fails to take a problem hasn't taken it. */
+  function take(item: Item, problem: SaveProblem): boolean {
+    try {
+      return item.take?.(problem) ?? false;
+    } catch (error) {
+      console.error(error);
+      return false;
     }
-    return { kind: 'waiting' };
+  }
+
+  /** Reads what was kept on this phone, and tries again next time if it can't. */
+  const read = () => (reading ??= (async () => {
+    const stored = await outbox.load();
+    if (discarded) return;
+    unreadable = stored === null;
+    if (stored) {
+      stored.finished.forEach((result, id) => finished.set(id, result));
+      const earlier = stored.entries
+        .filter((entry) => !queue.some((item) => item.id === entry.id))
+        .map((entry): Item => ({
+          ...entry, fresh: false, sent: true, kept: true, written: Promise.resolve(), callers: [], reported: Boolean(entry.failed),
+        }));
+      if (earlier.length > 0) queue.forEach((item) => { item.fresh = false; });
+      queue = [...earlier, ...queue].sort((a, b) => a.order - b.order);
+      emit();
+      broken = await Promise.all(stored.broken.map(async ({ id, name, cake }) => {
+        const draft = cake && await drafts.keep({ ...cake, after: id }, id, new Date().toISOString());
+        return brokenReport(id, name, draft ? cake.id : undefined);
+      }));
+    }
+    ready = true;
+    emit();
+    if (unreadable) reading = undefined;
+  })());
+
+  const itemOf = (id: string) => queue.find((item) => item.id === id);
+  const shown = (kind: Kind, id: string) => view()?.[kind].find((item) => item.id === id);
+  const nameOf = (kind: Kind, id: string) => shown(kind, id)?.name ?? (kind === 'cakes' ? 'a cake' : 'an ingredient');
+
+  /** Each promise settles after the first try, and never rejects. */
+  const changes = {
+    cake: (cake: ShownCake, onProblem?: Take) => add({ type: 'cake', cake }, nameOrNew(cake), onProblem),
+
+    /** Her version after all, over the one `changed-elsewhere` returned. */
+    keepMine(mine: ShownCake, theirs: Cake | null, onProblem?: Take): Promise<SaveOutcome> {
+      const cake = bareCake(mine);
+      const replaces = mine.after;
+      if (theirs) return add({ type: 'cake', cake: { ...cake, version: theirs.version }, replaces }, nameOrNew(mine), onProblem);
+      // Deleted elsewhere: brought back first, and then hers over whatever that was.
+      const back = crypto.randomUUID();
+      void add({ type: 'restore', kind: 'cakes', id: mine.id, over: true }, nameOrNew(mine), undefined, back);
+      return add({ type: 'cake', cake: { ...cake, after: back }, replaces }, nameOrNew(mine), onProblem);
+    },
+
+    ingredient: (item: Ingredient) => add(
+      { type: 'ingredient', item, from: (shown('ingredients', item.id) as Ingredient | undefined) ?? null }, item.name.trim(),
+    ),
+
+    settings: (settings: Settings) => add(
+      { type: 'settings', settings, from: view()?.settings ?? settings }, 'Settings',
+    ),
+
+    remove(kind: Kind, id: string): Promise<SaveOutcome> {
+      const from = shown(kind, id) ?? null;
+      if (kind === 'cakes' && from) {
+        removed.set(id, { cake: from as ShownCake, index: view()!.cakes.findIndex((cake) => cake.id === id) });
+      }
+      return add({ type: 'remove', kind, id, from: from as ShownCake | Ingredient | null }, nameOf(kind, id));
+    },
+
+    restore(kind: Kind, id: string): Promise<SaveOutcome> {
+      const before = kind === 'cakes' ? removed.get(id) : undefined;
+      return add({ type: 'restore', kind, id, ...before }, before?.cake.name ?? nameOf(kind, id));
+    },
   };
-  const sentOutcome = (outcome: Outcome): Sent => ({ kind: outcome.kind === 'saved' ? 'saved' : 'waiting' });
-  const nameOf = (kind: Kind, id: string) =>
-    view()?.[kind].find((item) => item.id === id)?.name ?? (kind === 'cakes' ? 'a cake' : 'an ingredient');
 
   return {
+    ...changes,
+
+    /** The confirmed workspace with every change on its way on top. */
     view,
     state: () => state,
-    problems: () => problems,
-    dismiss() {
-      problems = [];
-      emit();
-    },
-    subscribe(listener) {
+    /** What the shell tells her: failures that no screen took. */
+    reports: () => reports,
+    subscribe(listener: () => void) {
       listeners.add(listener);
       const unsubscribe = queryClient.getQueryCache().subscribe(listener);
       return () => {
@@ -555,66 +453,81 @@ export function createSaver(
       };
     },
 
-    async start() {
+    /** She closed a message, or keeps the other device's value. A draft stays. */
+    async dismiss(id: string): Promise<void> {
+      broken = broken.filter((report) => report.id !== id);
+      emit();
+      const item = itemOf(id);
+      if (item) await close(item);
+      else await outbox.remove(id);
+    },
+    /** She wants her value after all: the same change once more, over what is there now. */
+    async insist(id: string): Promise<void> {
+      const item = itemOf(id);
+      if (!item || !allowed) return;
+      const { change } = item;
+      if (change.type === 'ingredient') void changes.ingredient(change.item);
+      else if (change.type === 'settings') void changes.settings(change.settings);
+      else if (change.type === 'remove') void changes.remove(change.kind, change.id);
+      // The new one is on the phone before the old one goes.
+      await Promise.all(queue.map((other) => other.written));
+      await close(item);
+    },
+
+    /** Reads the outbox and begins. Safe to call again, also after `stop`. */
+    async start(): Promise<void> {
       stopped = false;
-      await (loading ??= load());
+      await read();
       // Not awaited: a request may take its whole limit.
       void drain();
     },
+    /** Sends nothing more. What is on its way stays on the phone. */
     stop() {
       stopped = true;
-      for (const item of queue) {
-        for (const tell of item.waiters) tell({ kind: 'unknown' }, item.change);
-      }
+      request?.abort();
+      tellWaiting();
     },
-    setAllowed(next) {
+    /** Whether she may make new changes. */
+    setAllowed(next: boolean) {
       allowed = next;
     },
-    setSending(next, isHeld = false) {
-      const changed = held !== isHeld;
+    /** Whether changes may be sent. `isHeld`: she should be told that they wait. */
+    setSending(next: boolean, isHeld = false) {
       sending = next;
-      held = isHeld;
-      if (changed) emit();
-      if (sending) void drain();
+      if (!sending) {
+        pending().forEach((item) => { item.fresh = false; });
+        tellWaiting();
+      }
+      if (held !== isHeld) {
+        held = isHeld;
+        emit();
+      }
+      void drain();
     },
-    kick: () => void drain(),
-    async discard() {
+    /** Try again now. */
+    async kick(): Promise<void> {
+      if (stopped) return;
+      if (unreadable) await read();
+      void drain();
+      for (const item of queue) {
+        if (item.reported && item.change.type === 'cake' && !item.failed!.draft) await keep(item);
+      }
+      emit();
+    },
+    /** What signing out would lose, by name. */
+    unsaved: () => [...queue.map((item) => item.name), ...(unreadable || broken.length > 0 ? [UNREADABLE] : [])],
+    /** She signed out: forgets everything. */
+    async discard(): Promise<void> {
       discarded = true;
       stopped = true;
-      await loading;
+      request?.abort();
+      await reading;
       queue = [];
+      broken = [];
       emit();
       await outbox.clear();
     },
-
-    cake: (cake) => change(() => ({ change: { type: 'cake', cake }, name: cake.name }), cakeOutcome, cake),
-    keepMine(cake, theirs) {
-      const mine: ShownCake = { ...bareCake(cake), version: theirs?.version ?? cake.version };
-      return change(
-        () => ({ change: { type: 'cake', cake: mine, revive: theirs === null }, name: mine.name }),
-        cakeOutcome, mine,
-      );
-    },
-    ingredient: (item) => change(() => ({ change: { type: 'ingredient', item }, name: item.name.trim() }), sentOutcome),
-    settings: (settings) => change(() => ({ change: { type: 'settings', settings }, name: 'Settings' }), sentOutcome),
-
-    remove(kind, id) {
-      return change(() => {
-        const shown = kind === 'cakes' ? view()?.cakes ?? [] : [];
-        const index = shown.findIndex((cake) => cake.id === id);
-        if (index !== -1) removed.set(id, { cake: shown[index]!, index });
-        return { change: { type: 'remove', kind, id }, name: nameOf(kind, id) };
-      }, sentOutcome);
-    },
-
-    restore(kind, id) {
-      return change(() => {
-        const stash = kind === 'cakes' ? removed.get(id) : undefined;
-        return {
-          change: { type: 'restore', kind, id, cake: stash?.cake, index: stash?.index },
-          name: stash?.cake.name ?? nameOf(kind, id),
-        };
-      }, sentOutcome);
-    },
   };
 }
+
+const nameOrNew = (cake: Cake) => cake.name.trim() || 'a new cake';

@@ -1,16 +1,16 @@
+import { X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Route, Switch, useLocation } from 'wouter';
 import { supabase } from '../data/client';
 import {
   StoreProvider, useAccount, useConnection, useProblems, useSaveState, useSignOut, useWho, useWorkspace,
-  type Fallback, type Timing,
+  type Fallback, type Report, type Timing,
 } from '../data/store';
 import { eur } from '../domain/format';
-import { Button } from '../ui/Button';
+import { Button, IconButton } from '../ui/Button';
 import { Nav } from '../ui/Nav';
 import { Page } from '../ui/Page';
 import { Sheet } from '../ui/Sheet';
-import { useToast } from '../ui/Toast';
 import styles from './App.module.css';
 import { MoveData } from './MoveData';
 import { hasSignInError, removeSignInError } from './signInError';
@@ -146,30 +146,55 @@ function useAfter(on: boolean, delay: number): boolean {
   return on && passed;
 }
 
-/** About the connection, and about changes that aren't saved yet. */
+/** A change that failed. It stays until she has dealt with it. */
+function Problem({ report, more }: { report: Report; more: number }) {
+  const { dismiss, insist } = useProblems();
+  const { canSave } = useAccount();
+  const [, navigate] = useLocation();
+  const { id, text, draftOf, keepOpen, choice } = report;
+  const close = () => void dismiss(id);
+  return (
+    <div role="alert" className={status.bar}>
+      <div className={status.text}>
+        <p>{text}</p>
+        {keepOpen && <p>Keep Fofa open: this phone couldn’t keep your version.</p>}
+        {more > 0 && <p className={status.more}>{more} more {more === 1 ? 'message' : 'messages'} after this one</p>}
+      </div>
+      {choice && (
+        <div className={status.choice}>
+          <Button kind="outline" onClick={close}>{choice.theirs}</Button>
+          <Button disabled={!canSave} onClick={() => void insist(id)}>{choice.mine}</Button>
+        </div>
+      )}
+      {draftOf && (
+        <Button kind="outline" onClick={() => { close(); navigate(`/cakes/${draftOf}/edit`); }}>Look at it</Button>
+      )}
+      {!choice && <IconButton label="Close" icon={X} onClick={close} />}
+    </div>
+  );
+}
+
+/** About the connection, changes that aren't saved yet, and changes that failed. */
 function Notices({ connection }: { connection: 'offline' | 'unreachable' | null }) {
-  const { kind, kept, tryNow } = useSaveState();
+  const { kind, kept, unreadable, tryNow } = useSaveState();
   const saving = useAfter(kind === 'saving', 400);
   const waiting = kind === 'waiting';
-  const { names, dismiss } = useProblems();
-  const toast = useToast();
+  const { reports } = useProblems();
 
-  useEffect(() => {
-    if (names.length === 0) return;
-    const about = [...new Set(names.filter(Boolean))];
-    toast({
-      text: about.length > 0 ? `Couldn’t save your change to ${listed.format(about)}.` : 'Couldn’t save a change you made.',
-      tone: 'problem',
-    });
-    dismiss();
-  }, [names, dismiss, toast]);
-
-  if (!connection && !saving && !waiting) return null;
+  if (!connection && !saving && !waiting && !unreadable && reports.length === 0) return null;
   const keepOpen = !kept && <p>Keep Fofa open until it’s saved.</p>;
   return (
     <>
       <div className={status.room} />
       <div className={status.notices}>
+        {/* One at a time, so that they never cover the page. */}
+        {reports[0] && <Problem key={reports[0].id} report={reports[0]} more={reports.length - 1} />}
+        {unreadable && (
+          <div role="status" className={status.bar}>
+            <p>Couldn’t read the changes kept on this phone.</p>
+            <Button kind="outline" onClick={tryNow}>Try now</Button>
+          </div>
+        )}
         {connection === 'offline' && (
           <div role="status" className={status.bar}><p>You’re offline. You can look things up.</p></div>
         )}

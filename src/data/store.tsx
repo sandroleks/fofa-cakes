@@ -6,22 +6,25 @@ import { QueryClient, useIsRestoring, useQuery, useQueryClient } from '@tanstack
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import type { Session } from '@supabase/supabase-js';
 import {
-  createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode,
+  createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+  type ReactNode,
 } from 'react';
 import { costCake, type CakeCost, type CostInput } from '../domain/cost';
-import type { Ingredient } from '../domain/types';
+import type { Cake, Ingredient, ShownCake } from '../domain/types';
 import { forget, remember, remembered, whoIsHere, type Account, type Who } from './account';
 import { cachePersister, closeCache, ownsCache, purgeCaches } from './cache';
-import { remove, restore, saveIngredient, saveSettings, trySave } from './changes';
 import { dropStoredSession, forgetRefreshFailure, storedUserId, supabase } from './client';
-import { allDrafts, dropDraft, findDraft, keepDraft } from './drafts';
+import { dropAllDrafts, dropDraft, keepDraft, readDrafts } from './drafts';
 import { withLimit } from './limit';
 import { deviceOutbox } from './outbox';
-import { createSaver, type Changes, type Saver, type SaveState } from './saver';
+import type { Report, SaveProblem } from './reports';
+import { createSaver, UNREADABLE, type Saver, type SaveState } from './saver';
+import { sendChange } from './send';
 import { isMember, loadWorkspace, type Workspace } from './workspace';
 
-export { explain, type CakeOutcome, type Changes, type SaveState, type Sent } from './saver';
-export type { Kind } from './changes';
+export type { Kind } from './layers';
+export { explain, type Report, type SaveOutcome, type SaveProblem } from './reports';
+export type { SaveState } from './saver';
 
 /** How long a remembered account is shown without any notice while its session is checked. */
 const QUIET = 3000;
@@ -120,8 +123,7 @@ export function useWho(): Visitor {
     leaving.current = true;
     turn.current += 1;
     closeCache();
-    const drafts = await allDrafts(accountId);
-    await Promise.all(drafts.map((draft) => dropDraft(accountId, draft.cake.id)));
+    await dropAllDrafts(accountId);
     await purgeCaches(null);
     forget();
     // 'local' works without a connection. With an expired session and none, the
@@ -158,7 +160,7 @@ interface Store {
   saver: Saver;
   notice: 'offline' | 'unreachable' | null;
   saveState: SaveState;
-  problems: readonly string[];
+  reports: readonly Report[];
   /** True when her data was read again. */
   refresh(): Promise<boolean>;
   retry(): Promise<void>;
@@ -231,18 +233,11 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
   });
   const stranger = member.data === false;
 
-  const [saver] = useState(() => createSaver(client, ['workspace', account.id], {
-    load: () => loadWorkspace(supabase),
-    cake: (cake) => trySave(supabase, cake),
-    ingredient: (item) => saveIngredient(supabase, item),
-    settings: (settings) => saveSettings(supabase, settings),
-    remove: (kind, id) => remove(supabase, kind, id),
-    restore: (kind, id) => restore(supabase, kind, id),
-  }, {
+  const [saver] = useState(() => createSaver(client, ['workspace', account.id], (...change) => sendChange(supabase, ...change), {
     outbox: deviceOutbox(account.id),
     drafts: {
-      find: (cakeId) => findDraft(account.id, cakeId),
-      keep: (cake) => keepDraft(account.id, cake),
+      keep: (cake, source, changedAt) => keepDraft(account.id, cake, source, changedAt),
+      drop: (cakeId, source) => dropDraft(account.id, cakeId, source),
     },
     // Another tab may have signed someone else in: nothing of hers goes out as them.
     owner: async () => (await supabase.auth.getSession()).data.session?.user.id === account.id,
@@ -256,7 +251,7 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
   }));
   const view = useSyncExternalStore(saver.subscribe, saver.view);
   const saveState = useSyncExternalStore(saver.subscribe, saver.state);
-  const problems = useSyncExternalStore(saver.subscribe, saver.problems);
+  const reports = useSyncExternalStore(saver.subscribe, saver.reports);
 
   useEffect(() => {
     if (!stranger) return;
@@ -274,7 +269,8 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
     void saver.start();
     return () => saver.stop();
   }, [saver]);
-  useEffect(() => {
+  // Before any effect of a screen, which may save as soon as `canSave` says so.
+  useLayoutEffect(() => {
     saver.setAllowed(canSave);
     saver.setSending(canSave, held);
   }, [saver, canSave, held]);
@@ -298,13 +294,14 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
     } else {
       await askAgain({ cancelRefetch: false });
     }
-    saver.kick();
+    void saver.kick();
   }, [who, isThere, askAgain, refetch, saver]);
 
   // While something is waiting or unreachable, keep trying: the phone may say
   // it is online all along, so no event announces that the connection is back.
   const unreachable = notice === 'unreachable' && who.kind === 'signed-in';
-  const trying = unreachable || saveState.kind !== 'idle';
+  const trying = unreachable || saveState.kind !== 'idle' || saveState.unreadable
+    || reports.some((report) => report.keepOpen);
   const again = useRef(retry);
   useEffect(() => { again.current = retry; });
   useEffect(() => {
@@ -312,7 +309,7 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
     const look = () => {
       if (document.visibilityState !== 'visible' || !navigator.onLine) return;
       if (unreachable) void again.current();
-      else saver.kick();
+      else void saver.kick();
     };
     window.addEventListener('online', look);
     document.addEventListener('visibilitychange', look);
@@ -333,8 +330,8 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
   }, [client, saver, who]);
 
   const store = useMemo<Store>(
-    () => ({ account, canSave, workspace, saver, notice, saveState, problems, refresh, retry, signOut }),
-    [account, canSave, workspace, saver, notice, saveState, problems, refresh, retry, signOut],
+    () => ({ account, canSave, workspace, saver, notice, saveState, reports, refresh, retry, signOut }),
+    [account, canSave, workspace, saver, notice, saveState, reports, refresh, retry, signOut],
   );
 
   let content = children;
@@ -385,19 +382,37 @@ export function useAccount(): { account: Account; canSave: boolean } {
   return useMemo(() => ({ account, canSave }), [account, canSave]);
 }
 
+/** `onProblem`: this screen deals with a problem itself, also one that comes later. */
+export interface SaveOptions {
+  onProblem?(problem: SaveProblem): void;
+}
+
 /**
- * Each change is kept on the phone, shown at once and sent after the ones before
- * it. The promise settles after the first try: saved, `waiting` (kept and sent
- * again), `changed-elsewhere` for a cake, or a rejection when refused (the
- * stored value is back: show `explain(problem)`). A failure nobody listens to is
- * reported by the shell.
+ * Each change is shown at once, kept on the phone, and sent after the ones before
+ * it. The promise settles after the first try and never rejects. The shell tells
+ * her about every problem, unless the screen took it with `onProblem` and is still
+ * there. Her version of a cake that failed is always kept as a draft.
  */
-export function useSave(): Changes {
+export function useSave() {
   const { saver } = useStore();
-  return useMemo(() => ({
-    cake: saver.cake, keepMine: saver.keepMine, ingredient: saver.ingredient,
-    settings: saver.settings, remove: saver.remove, restore: saver.restore,
-  }), [saver]);
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
+  return useMemo(() => {
+    const whileHere = ({ onProblem }: SaveOptions) => onProblem && ((problem: SaveProblem) => {
+      if (here.current) onProblem(problem);
+      return here.current;
+    });
+    return {
+      cake: (cake: ShownCake, options: SaveOptions = {}) => saver.cake(cake, whileHere(options)),
+      /** Her version after all, over the one `changed-elsewhere` returned. */
+      keepMine: (mine: ShownCake, theirs: Cake | null, options: SaveOptions = {}) =>
+        saver.keepMine(mine, theirs, whileHere(options)),
+      ingredient: saver.ingredient, settings: saver.settings, remove: saver.remove, restore: saver.restore,
+    };
+  }, [saver]);
 }
 
 /** What is still on its way. */
@@ -406,10 +421,10 @@ export function useSaveState(): SaveState & { tryNow(): void } {
   return useMemo(() => ({ ...saveState, tryNow: () => void retry() }), [saveState, retry]);
 }
 
-/** Changes that failed with no screen there to say so. For the shell. */
-export function useProblems(): { names: readonly string[]; dismiss(): void } {
-  const { problems, saver } = useStore();
-  return useMemo(() => ({ names: problems, dismiss: saver.dismiss }), [problems, saver]);
+/** Failures that no screen took. For the shell. `insist`: her value after all. */
+export function useProblems(): { reports: readonly Report[] } & Pick<Saver, 'dismiss' | 'insist'> {
+  const { reports, saver } = useStore();
+  return useMemo(() => ({ reports, dismiss: saver.dismiss, insist: saver.insist }), [reports, saver]);
 }
 
 /** For the notice about the connection. */
@@ -420,12 +435,15 @@ export function useConnection(): Pick<Store, 'notice' | 'retry' | 'refresh'> {
 
 export function useSignOut() {
   const { account, saver, signOut } = useStore();
-  /** What signing out would lose: drafts and changes still on their way. */
+  /** What signing out would lose: drafts, and changes that aren't saved. */
   const unsaved = useCallback(async () => {
-    const drafts = await allDrafts(account.id);
-    await saver.start();
-    const names = [...drafts.map((draft) => draft.cake.name), ...saver.state().names];
-    return [...new Set(names.map((name) => name.trim() || 'a new cake'))];
+    const [stored] = await Promise.all([readDrafts(account.id), saver.start()]);
+    const names = [
+      ...(stored?.drafts ?? []).map((draft) => draft.cake.name.trim() || 'a new cake'),
+      ...(!stored || stored.damaged > 0 ? [UNREADABLE] : []),
+      ...saver.unsaved(),
+    ];
+    return [...new Set(names)];
   }, [account.id, saver]);
   return { unsaved, signOut };
 }

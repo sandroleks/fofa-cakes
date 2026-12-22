@@ -27,6 +27,9 @@
   font-weight: 600;
 }
 .bar p { margin: 0; }
+.text { flex: 1 1 200px; }
+.more { color: var(--muted); font-size: 15px; font-weight: 500; }
+.choice { display: flex; flex-wrap: wrap; gap: 8px; }
 /* The end of a long page can still be scrolled into view. */
 .room { height: 150px; }
 

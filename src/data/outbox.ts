@@ -1,20 +1,16 @@
 // The changes on their way, kept in IndexedDB until the database has answered,
-// and the version each finished cake change got. Apart for every account.
+// and what became of the finished ones. Apart for every account.
 // Nothing here throws, and nothing waits for ever for a storage that hangs.
-import { createStore, del, delMany, entries, keys, set, type UseStore } from 'idb-keyval';
-import type { Ingredient, Settings, ShownCake } from '../domain/types';
-import type { Kind } from './changes';
-import { withLimit } from './limit';
+import { del, delMany, entries, get, keys, set } from 'idb-keyval';
+import type { Cake, Ingredient, Settings, ShownCake } from '../domain/types';
+import type { Change } from './layers';
+import { onPhone } from './limit';
 import { isCake, isIngredient, isObject, isSettings } from './shape';
 
-export type Change =
-  /** `revive`: she keeps her version of a cake that was deleted elsewhere. */
-  | { type: 'cake'; cake: ShownCake; revive?: boolean }
-  | { type: 'ingredient'; item: Ingredient }
-  | { type: 'settings'; settings: Settings }
-  | { type: 'remove'; kind: Kind; id: string }
-  /** `cake` and `index` let Undo show the cake at once. */
-  | { type: 'restore'; kind: Kind; id: string; cake?: ShownCake; index?: number };
+/** Why a change failed. `theirs` is null when the row was deleted elsewhere. */
+export type Failure =
+  | { kind: 'refused'; message: string }
+  | { kind: 'changed-elsewhere'; theirs: Cake | Ingredient | Settings | null };
 
 export interface Entry {
   id: string;
@@ -23,27 +19,45 @@ export interface Entry {
   at: string;
   /** What to call it in a message. */
   name: string;
-  /** True once a request may have reached the database. */
-  sent: boolean;
   change: Change;
+  /** It is no longer sent, and stays until she has seen the message. `draft`: her cake is kept as one. */
+  failed?: Failure & { draft: boolean };
 }
 
-/** What a saved cake change became, so that copies marked with it can be settled. */
+/** A change that was saved. `version` is what its cake got, so that copies marked with it can be settled. */
 export interface Finished {
-  cakeId: string;
-  version: number;
+  version?: number;
   at: number;
 }
 
+/** What is left of an entry that can't be read. `cake` when that is still whole. */
+export interface Broken {
+  id: string;
+  name?: string;
+  cake?: ShownCake;
+}
+
+/** What is stored, sorted. Broken entries stay until `remove(id)`. */
+export interface Stored {
+  entries: Entry[];
+  finished: Map<string, Finished>;
+  broken: Broken[];
+}
+
 export interface Outbox {
-  /** `broken` are entries that can't be read. They stay until `remove(id)`. */
-  load(): Promise<{ entries: Entry[]; finished: Map<string, Finished>; broken: { id: string; value: unknown }[] }>;
+  /** Null when it can't be read, which doesn't mean that it is empty. */
+  load(): Promise<Stored | null>;
+  /** What another tab may have done with a change meanwhile. Null when it can't be read. */
+  find(id: string): Promise<{ entry?: Entry; finished?: Finished } | null>;
   /** False when this phone can't keep it. */
   put(entry: Entry): Promise<boolean>;
   remove(id: string): Promise<void>;
-  finish(changeId: string, result: Finished): Promise<void>;
-  /** Forgets every waiting change. */
+  /** Removes the change and keeps its result, both or neither. */
+  finish(id: string, result: Finished): Promise<void>;
+  /** Forgets everything of this account. */
   clear(): Promise<void>;
+  /** Runs while no other tab does the same. Undefined when the turn doesn't come within `limit`. */
+  inTurn<T>(work: () => Promise<T>, limit: number): Promise<T | undefined>;
 }
 
 const KEPT_FOR = 60 * 24 * 60 * 60 * 1000;
@@ -52,11 +66,13 @@ function isChange(value: unknown): value is Change {
   if (!isObject(value)) return false;
   switch (value.type) {
     case 'cake': return isCake(value.cake);
-    case 'ingredient': return isIngredient(value.item);
-    case 'settings': return isSettings(value.settings);
+    case 'ingredient': return isIngredient(value.item) && (value.from === null || isIngredient(value.from));
+    case 'settings': return isSettings(value.settings) && isSettings(value.from);
     case 'remove':
+      return typeof value.id === 'string' && (value.from === null
+        || (value.kind === 'cakes' ? isCake(value.from) : value.kind === 'ingredients' && isIngredient(value.from)));
     case 'restore':
-      return (value.kind === 'cakes' || value.kind === 'ingredients') && typeof value.id === 'string'
+      return typeof value.id === 'string' && (value.kind === 'cakes' || value.kind === 'ingredients')
         && (value.cake === undefined || isCake(value.cake));
     default: return false;
   }
@@ -64,52 +80,80 @@ function isChange(value: unknown): value is Change {
 
 function isEntry(value: unknown): value is Entry {
   return isObject(value) && typeof value.id === 'string' && typeof value.order === 'number'
-    && typeof value.at === 'string' && typeof value.name === 'string' && typeof value.sent === 'boolean'
-    && isChange(value.change);
+    && typeof value.at === 'string' && typeof value.name === 'string' && isChange(value.change)
+    && (value.failed === undefined || isObject(value.failed));
 }
 
-/** Opened on first use, so a phone that refuses storage only fails when it is touched. */
-let opened: UseStore | undefined;
-const store = (): UseStore => (opened ??= createStore('fofa-outbox', 'changes'));
+function remains(id: string, value: unknown): Broken {
+  const cake = isObject(value) && isObject(value.change) ? value.change.cake : undefined;
+  if (isCake(cake)) return { id, name: cake.name, cake };
+  return { id, name: isObject(cake) && typeof cake.name === 'string' ? cake.name : undefined };
+}
+
+function isFinished(value: unknown): value is Finished {
+  return isObject(value) && typeof value.at === 'number' && Date.now() - value.at < KEPT_FOR
+    && (value.version === undefined || typeof value.version === 'number');
+}
+
+const outbox = onPhone('fofa-outbox', 'changes');
 
 export function deviceOutbox(accountId: string): Outbox {
   const change = (id: string) => `${accountId}/change/${id}`;
   const done = (id: string) => `${accountId}/done/${id}`;
-  const quietly = (work: () => Promise<unknown>) => withLimit(work().then(() => {}), undefined);
 
   return {
-    load: () => withLimit((async () => {
-      const found: Entry[] = [];
-      const broken: { id: string; value: unknown }[] = [];
-      const finished = new Map<string, Finished>();
+    load: () => outbox(async (store) => {
+      const stored: Stored = { entries: [], finished: new Map(), broken: [] };
       const old: string[] = [];
-      for (const [key, value] of await entries<string, unknown>(store())) {
+      for (const [key, value] of await entries<string, unknown>(store)) {
         if (key.startsWith(change(''))) {
-          if (isEntry(value)) found.push(value);
-          else broken.push({ id: key.slice(change('').length), value });
+          if (isEntry(value)) stored.entries.push(value);
+          else stored.broken.push(remains(key.slice(change('').length), value));
         } else if (key.startsWith(done(''))) {
-          const result = value as Partial<Finished>;
-          if (typeof result.cakeId === 'string' && typeof result.version === 'number'
-            && typeof result.at === 'number' && Date.now() - result.at < KEPT_FOR) {
-            finished.set(key.slice(done('').length), result as Finished);
-          } else old.push(key);
+          if (isFinished(value)) stored.finished.set(key.slice(done('').length), value);
+          else old.push(key);
         }
       }
-      if (old.length > 0) await delMany(old, store());
-      return { entries: found.sort((a, b) => a.order - b.order), finished, broken };
-    })(), { entries: [], finished: new Map<string, Finished>(), broken: [] }),
+      if (old.length > 0) await delMany(old, store);
+      stored.entries.sort((a, b) => a.order - b.order);
+      return stored;
+    }, null),
 
-    put: (entry) => withLimit((async () => {
-      await set(change(entry.id), entry, store());
+    find: (id) => outbox(async (store) => ({
+      entry: await get<Entry>(change(id), store), finished: await get<Finished>(done(id), store),
+    }), null),
+
+    put: (entry) => outbox(async (store) => {
+      await set(change(entry.id), entry, store);
       return true;
-    })(), false),
+    }, false),
 
-    remove: (id) => quietly(async () => del(change(id), store())),
-    finish: (id, result) => quietly(async () => set(done(id), result, store())),
+    remove: (id) => outbox((store) => del(change(id), store), undefined),
 
-    clear: () => quietly(async () => {
-      const mine = (await keys<string>(store())).filter((key) => key.startsWith(change('')));
-      await delMany(mine, store());
-    }),
+    finish: (id, result) => outbox((store) => store('readwrite', (rows) => new Promise<void>((resolve, reject) => {
+      rows.put(result, done(id));
+      rows.delete(change(id));
+      rows.transaction.oncomplete = () => resolve();
+      rows.transaction.onabort = () => reject(rows.transaction.error);
+    })), undefined),
+
+    clear: () => outbox(async (store) => {
+      await delMany((await keys<string>(store)).filter((key) => key.startsWith(`${accountId}/`)), store);
+    }, undefined),
+
+    async inTurn(work, limit) {
+      // Without locks, two tabs may send the same change. The versions still protect her cakes.
+      if (!('locks' in navigator)) return work();
+      let turn = false;
+      try {
+        return await navigator.locks.request(`fofa-outbox/${accountId}`, { signal: AbortSignal.timeout(limit) }, () => {
+          turn = true;
+          return work();
+        });
+      } catch (problem) {
+        if (turn) throw problem;
+        return undefined;
+      }
+    },
   };
 }
