@@ -37,15 +37,15 @@ export function YourData() {
           note={some ? (
             <>
               {last && <b>Last copy: {dayText(last)}{due && '. Time for a new one.'}</b>}
-              Your cakes, ingredients and usual costs. Not recently deleted ones or unfinished recipes.
-              {asOf && ` You’re offline, so the copy is as of ${momentText(asOf)}.`}
+              <span>Cakes, ingredients and costs. Nothing deleted or unfinished.</span>
+              {asOf && ` It would be as of ${momentText(asOf)}.`}
             </>
           ) : 'As soon as you have a cake or an ingredient'}
         />
         <div className={styles.under}><CopyQuestion step={step} onAnswer={answer} /></div>
         <ActionRow icon={Trash2} title="Recently deleted" href="/settings/deleted" />
         {isEmptyAccount(workspace) && !offline
-          && <ActionRow icon={ArchiveRestore} title="Restore from a copy" note="Choose the file you saved" onFile={open} />}
+          && <ActionRow icon={ArchiveRestore} title="Restore from a copy" note="Choose the Fofa copy you saved" onFile={open} />}
       </ActionRows>
       {!isEmptyAccount(workspace) && <p className={styles.hint}>A copy can only be restored into an empty account.</p>}
       {isEmptyAccount(workspace) && offline && <p className={styles.hint}>You can restore a copy when you’re back online.</p>}

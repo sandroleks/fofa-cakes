@@ -10,7 +10,7 @@ export function CopyReminder() {
   return (
     <div className={styles.reminder}>
       <p>{last ? `Your last copy is from ${dayText(last)}.` : 'You haven’t saved a copy of your cakes yet.'}</p>
-      {step?.kind !== 'asking' && <Button kind="quiet" onClick={save}>Save a copy</Button>}
+      {step?.kind !== 'asking' && step?.kind !== 'making' && <Button kind="quiet" onClick={save}>Save a copy</Button>}
       <CopyQuestion step={step} onAnswer={answer} />
     </div>
   );

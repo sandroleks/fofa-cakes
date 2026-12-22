@@ -145,6 +145,8 @@ export function parseLegacy(json: string): ImportData {
   };
 
   repaired('Your usual costs', unreadable(rawSettings, ['hourlyRate', 'box', 'energy', 'delivery', 'markup']));
+  const title = text(rawSettings.menuTitle).trim();
+  repaired('Your menu', title === '' ? `There was no title. It’s “${settings.menuTitle}” now.` : title !== settings.menuTitle && 'The title was too long, and is cut.');
 
   const ingredientId = idMaker('ingredient');
   const ingredients = rows(raw.ingredients).map((row, index): ImportIngredient => {
@@ -172,6 +174,15 @@ export function parseLegacy(json: string): ImportData {
       checkedOn,
     };
   });
+  repaired('Your pantry', !Array.isArray(raw.ingredients) && 'The list couldn’t be read.');
+  const first = new Map<string, string>();
+  rows(raw.ingredients).forEach((row, index) => {
+    const { name } = ingredients[index]!;
+    const id = text(row.id);
+    const other = id === '' ? undefined : first.get(id);
+    if (other === undefined) first.set(id, name);
+    else repaired(name, `It had the same id as ${other}. Recipes with either of them use ${other} now.`);
+  });
   repaired('Your pantry', leftOut(raw.ingredients) > 0 && countText(leftOut(raw.ingredients), 'ingredient'));
   const byId = new Map(ingredients.map((item) => [item.legacyId, item]));
 
@@ -183,6 +194,7 @@ export function parseLegacy(json: string): ImportData {
     repaired(name, parseNumber(row.tinCm) === null && 'There was no tin size. It’s 18 cm now.');
     repaired(name, [...text(row.description)].length > 160 && 'The description was too long, and is cut.');
     repaired(name, [...text(row.weightLabel)].length > 40 && 'The weight was too long, and is cut.');
+    repaired(name, typeof row.menuVisible !== 'boolean' && 'It didn’t say whether it’s on the menu. It is now.');
 
     const lines = rows(row.lines).map((line): ImportLine => {
       const ingredient = byId.get(text(line.ingredientId));
@@ -229,6 +241,7 @@ export function parseLegacy(json: string): ImportData {
     };
   });
 
+  repaired('Your cakes', !Array.isArray(raw.recipes) && 'The list couldn’t be read.');
   repaired('Your cakes', leftOut(raw.recipes) > 0 && countText(leftOut(raw.recipes), 'cake'));
 
   return { settings, ingredients, cakes, issues, repairs };

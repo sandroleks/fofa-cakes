@@ -94,13 +94,15 @@ export interface Copy {
   savedAt: string | null;
   /** Made without a connection: how fresh it was. */
   asOf: string | null;
+  /** From Fofa itself, so everything in it is just as it was. Not from the old app. */
+  own: boolean;
   /** Ingredients she had deleted, that a cake still uses: id in the file -> when. */
   deleted: ReadonlyMap<string, string>;
 }
 
 /** Why a file can't be restored. The message is for her. */
 export class CopyError extends Error {}
-const NOT_A_COPY = 'This file isn’t a copy from Fofa. Choose one with a name like fofa-2026-12-22.json.';
+const NOT_A_COPY = 'This file isn’t a copy from Fofa. Choose the Fofa copy you saved.';
 const DAMAGED = 'This copy is damaged, so nothing was restored.';
 const NEWER = 'This copy is from a newer Fofa. Update Fofa first.';
 
@@ -127,10 +129,21 @@ export async function readCopy(file: string): Promise<Copy> {
     throw new CopyError(NOT_A_COPY);
   }
   if (data.cakes.length === 0 && data.ingredients.length === 0) throw new CopyError(NOT_A_COPY);
-  return { data, savedAt: isTime(raw.exportedAt) ? raw.exportedAt : null, asOf: null, deleted: new Map() };
+  return { data, savedAt: isTime(raw.exportedAt) ? raw.exportedAt : null, asOf: null, own: false, deleted: new Map() };
 }
 
 const isTime = (value: unknown): value is string => typeof value === 'string' && !Number.isNaN(Date.parse(value));
+/** Every field that `toBackup` writes. A new one needs a higher VERSION, too. */
+const KNOWN = {
+  file: ['app', 'version', 'exportedAt', 'asOf', 'settings', 'ingredients', 'recipes', 'checksum'],
+  settings: ['hourlyRate', 'box', 'energy', 'delivery', 'markup', 'menuTitle'],
+  ingredient: ['id', 'name', 'price', 'amount', 'unit', 'note', 'checked', 'deletedAt'],
+  recipe: [
+    'id', 'name', 'type', 'tinCm', 'description', 'weightLabel', 'menuVisible',
+    'box', 'energy', 'delivery', 'labourHours', 'markup', 'myPrice', 'lines',
+  ],
+  line: ['ingredientId', 'amount', 'unit'],
+};
 const TYPES: readonly CakeType[] = ['cheesecake', 'cake', 'dessert'];
 
 /** Everything must be there, and be what Fofa writes and the database takes. Nothing is filled in. */
@@ -140,8 +153,13 @@ async function readOwn(raw: Record<string, unknown>): Promise<Copy> {
     if (!isRight(value)) throw damaged();
     return value;
   };
-  const row = (value: unknown) => must(value, isRaw);
-  const rows = (value: unknown) => must(value, Array.isArray).map(row);
+  /** With nothing in it that this Fofa doesn't know: she would lose that without a word. */
+  const row = (value: unknown, known: readonly string[]) => {
+    const it = must(value, isRaw);
+    if (Object.keys(it).some((key) => !known.includes(key))) throw damaged();
+    return it;
+  };
+  const rows = (value: unknown, known: readonly string[]) => must(value, Array.isArray).map((it) => row(it, known));
   const cost = (value: unknown) => must(value, (it): it is number => typeof it === 'number' && Number.isFinite(it) && it >= 0);
   const size = (value: unknown) => must(value, (it): it is number | null => it === null || (typeof it === 'number' && Number.isFinite(it) && it > 0));
   const text = (value: unknown, most = Infinity) => must(value, (it): it is string => typeof it === 'string' && [...it].length <= most);
@@ -158,15 +176,17 @@ async function readOwn(raw: Record<string, unknown>): Promise<Copy> {
   const { checksum, ...content } = raw;
   if (raw.app !== 'Fofa' || raw.version !== VERSION || checksum !== await checksumOf(content)) throw damaged();
 
+  row(raw, KNOWN.file);
+
   const issues: ImportIssue[] = [];
-  const costs = row(raw.settings);
+  const costs = row(raw.settings, KNOWN.settings);
   const settings = {
     hourlyRate: cost(costs.hourlyRate), box: cost(costs.box), energy: cost(costs.energy),
     delivery: cost(costs.delivery), markup: cost(costs.markup), menuTitle: name(costs.menuTitle, 40),
   };
 
   const deleted = new Map<string, string>();
-  const ingredients = unique(rows(raw.ingredients).map((item): ImportIngredient => {
+  const ingredients = unique(rows(raw.ingredients, KNOWN.ingredient).map((item): ImportIngredient => {
     const checked = text(item.checked);
     if (checked !== '' && !isDate(checked)) throw damaged();
     if (item.deletedAt !== undefined) deleted.set(name(item.id), must(item.deletedAt, isTime));
@@ -179,7 +199,7 @@ async function readOwn(raw: Record<string, unknown>): Promise<Copy> {
   }));
 
   const byId = new Map(ingredients.map((item) => [item.legacyId, item]));
-  const cakes = unique(rows(raw.recipes).map((item): ImportCake => {
+  const cakes = unique(rows(raw.recipes, KNOWN.recipe).map((item): ImportCake => {
     const own = name(item.name);
     return {
       legacyId: name(item.id), name: own, type: must(item.type, (it): it is CakeType => TYPES.includes(it as CakeType)),
@@ -187,7 +207,7 @@ async function readOwn(raw: Record<string, unknown>): Promise<Copy> {
       onMenu: must(item.menuVisible, (it): it is boolean => typeof it === 'boolean'),
       box: cost(item.box), energy: cost(item.energy), delivery: cost(item.delivery),
       labourHours: cost(item.labourHours), markup: cost(item.markup), myPrice: size(item.myPrice),
-      lines: rows(item.lines).map((line) => {
+      lines: rows(item.lines, KNOWN.line).map((line) => {
         const id = line.ingredientId === null ? null : name(line.ingredientId);
         const ingredient = id === null ? undefined : byId.get(id);
         if (id !== null && !ingredient) throw damaged();
@@ -201,7 +221,7 @@ async function readOwn(raw: Record<string, unknown>): Promise<Copy> {
 
   return {
     data: { settings, ingredients, cakes, issues, repairs: [] },
-    savedAt: must(raw.exportedAt, isTime), asOf: raw.asOf === undefined ? null : must(raw.asOf, isTime), deleted,
+    savedAt: must(raw.exportedAt, isTime), asOf: raw.asOf === undefined ? null : must(raw.asOf, isTime), own: true, deleted,
   };
 }
 

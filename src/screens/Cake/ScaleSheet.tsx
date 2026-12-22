@@ -2,6 +2,7 @@
 // the price before she decides, worked out from just the amounts that will be saved.
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
+import { withLimit } from '../../data/limit';
 import { useSave, useWorkspace, type SaveOutcome, type SaveProblem } from '../../data/store';
 import { amountText, eur, numberText } from '../../domain/format';
 import { together } from '../../domain/package';
@@ -10,7 +11,7 @@ import type { Cake, ShownCake } from '../../domain/types';
 import { Amount } from '../../ui/Amount';
 import { Button } from '../../ui/Button';
 import { Chip } from '../../ui/Chip';
-import { navigate } from '../../ui/history';
+import { navigate, useBack } from '../../ui/history';
 import { NumberField } from '../../ui/NumberField';
 import { Sheet } from '../../ui/Sheet';
 import { About, useToast } from '../../ui/Toast';
@@ -19,6 +20,9 @@ import { showDraft } from '../EditCake/opening';
 import { useUnfinished } from '../EditCake/useDraft';
 import { COMMON_TIMES, commonSizes, inRange, nameFor, scaledCake, sizeText, TIMES_RANGE, TIN_RANGE, type Scale } from './scaling';
 import styles from './ScaleSheet.module.css';
+
+/** She doesn't wait longer than this for an answer, in ms. The new cake is kept until there is one. */
+const PATIENCE = 5000;
 
 const arrived = ({ kind }: SaveOutcome) => kind === 'saved' || kind === 'waiting';
 
@@ -39,6 +43,7 @@ export function ScaleSheet({ cake, onClose }: { cake: ShownCake; onClose: () => 
   const toast = useToast();
   const typing = useTyping();
   const unfinished = useUnfinished();
+  const back = useBack(`/cakes/${cake.id}`);
   const field = useRef<HTMLInputElement>(null);
   const [number, setNumber] = useState<number | null>(null);
   /** She has left the field with something in it, or tried to go on. */
@@ -102,12 +107,16 @@ export function ScaleSheet({ cake, onClose }: { cake: ShownCake; onClose: () => 
     };
     setSaving(made.name);
     // She goes on to the new cake only when there is one, or when it is kept until there is.
-    const outcome = await save.cake(made, { onProblem: (problem) => setFailed({ name: made.name, problem }) });
+    const saved = save.cake(made, { onProblem: (problem) => setFailed({ name: made.name, problem }) });
+    const outcome = await withLimit(saved, null, PATIENCE);
     setSaving(null);
-    if (!arrived(outcome)) return;
-    if (outcome.kind === 'saved') toast({ text: <Saved cake={made} /> });
+    if (outcome && !arrived(outcome)) return;
     // The panel closes along with it.
     if (here.current) navigate(`/cakes/${made.id}`);
+    const { kind } = outcome ?? await saved;
+    if (kind === 'saved') toast({ text: <Saved cake={made} /> });
+    // Refused after all. The app says so, and she isn't left on the page of a cake that isn't there.
+    else if (kind !== 'waiting' && window.location.pathname === `/cakes/${made.id}`) back();
   });
 
   const change = orSay(async (result) => {

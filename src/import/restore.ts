@@ -4,6 +4,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { saveSettings } from '../data/changes';
 import { loadWorkspace, type Workspace } from '../data/workspace';
+import type { Settings } from '../domain/types';
 import { isEmptyAccount, type Copy } from './backup';
 import { findProblems, sendImport, type MoveReport } from './move';
 
@@ -13,6 +14,8 @@ export interface Begun {
   copy: Copy;
   /** As it was sent: with ids of its own where hers were taken. */
   sent: Copy;
+  /** Her usual costs until then. They come back while nothing of the copy has arrived. */
+  before: Settings;
 }
 
 /** Where it is remembered. It never throws; a phone that refuses remembers nothing. */
@@ -31,7 +34,15 @@ export class NoAnswerError extends Error {}
 
 const isAnswer = (problem: unknown) =>
   typeof problem === 'object' && problem !== null && 'code' in problem && Boolean(problem.code);
-const same = (a: Copy, b: Copy) => JSON.stringify([a.savedAt, a.data]) === JSON.stringify([b.savedAt, b.data]);
+export const isSameCopy = (a: Copy, b: Copy) => JSON.stringify([a.savedAt, a.data]) === JSON.stringify([b.savedAt, b.data]);
+
+const sameSettings = (a: Settings, b: Settings) => (Object.keys(b) as (keyof Settings)[]).every((key) => a[key] === b[key]);
+
+/** Her usual costs from `from` to `to`, unless they are something else by now. */
+async function exchange(client: SupabaseClient, from: Settings, to: Settings): Promise<void> {
+  const { settings } = await loadWorkspace(client);
+  if (sameSettings(settings, from) && !sameSettings(from, to)) await saveSettings(client, to);
+}
 
 /** What the account holds, compared with the file. What the copy hides again may still be there. */
 function differences({ data, deleted }: Copy, now: Workspace): string[] {
@@ -63,31 +74,41 @@ export function restorer(client: SupabaseClient, copy: Copy, memory: Memory): ()
   let begun: Begun | null = null;
 
   /** After the import: hides what she had deleted, reads all of it again, and compares. */
-  const finish = async (sent: Copy): Promise<MoveReport> => {
+  const finish = async (sent: Copy, before?: Settings): Promise<MoveReport> => {
+    // Put back while it looked as if nothing would arrive (`unfinished`).
+    if (before) await exchange(client, before, sent.data.settings);
     await Promise.all([...sent.deleted].map(async ([id, at]) => {
       const { error } = await client.from('ingredients').update({ deleted_at: at }).eq('legacy_id', id);
       if (error) throw error;
     }));
     const now = await loadWorkspace(client);
+    const own = new Set([...sent.data.cakes, ...sent.data.ingredients].map((item) => item.legacyId));
+    const other = [...now.cakes, ...now.ingredients.filter((item) => item.deletedAt === null)].filter(({ legacyId }) => legacyId === null || !own.has(legacyId));
     const shown = now.ingredients.filter((item) => item.deletedAt === null && sent.deleted.has(item.legacyId ?? ''));
     await memory.clear();
     return {
       cakes: copy.data.cakes.length, ingredients: copy.data.ingredients.length, issues: copy.data.issues,
-      problems: [...differences(sent, now), ...shown.map((item) => `${item.name} is in your pantry again. You had deleted it.`)],
+      problems: [
+        ...differences(sent, now),
+        ...shown.map((item) => `${item.name} is in your pantry again. You had deleted it.`),
+        ...other.map((item) => `${item.name} is in your account too. It isn’t in the copy.`),
+      ],
     };
   };
 
   const run = async (): Promise<MoveReport> => {
     const now = await loadWorkspace(client);
     if (!isEmptyAccount(now)) {
-      if (begun && hasArrived(begun.sent, now)) return finish(begun.sent);
+      if (begun && hasArrived(begun.sent, now)) return finish(begun.sent, begun.before);
       // Perhaps sent from another phone, or one that couldn't remember it.
       if (isExactly(copy, now)) return finish(copy);
       begun = null;
       throw new NotEmptyError();
     }
 
-    begun = { copy, sent: apartFrom(copy, await deletedIds(client, now)) };
+    // What a try before this one left behind isn't hers.
+    const before = begun && sameSettings(now.settings, begun.sent.data.settings) ? begun.before : now.settings;
+    begun = { copy, sent: apartFrom(copy, await deletedIds(client, now)), before };
     await memory.put(begun);
     const { data } = begun.sent;
     try {
@@ -100,7 +121,7 @@ export function restorer(client: SupabaseClient, copy: Copy, memory: Memory): ()
       // Refused, so nothing of it is there. Neither are the costs, then.
       begun = null;
       await memory.clear();
-      await saveSettings(client, now.settings).catch(() => {});
+      await saveSettings(client, before).catch(() => {});
       throw new RefusedError('The database refused it.', { cause: problem });
     }
     return finish(begun.sent);
@@ -108,7 +129,7 @@ export function restorer(client: SupabaseClient, copy: Copy, memory: Memory): ()
 
   return async () => {
     const remembered = await memory.get();
-    if (remembered && same(remembered.copy, copy)) begun = remembered;
+    if (remembered && isSameCopy(remembered.copy, copy)) begun = remembered;
     try {
       return await run();
     } catch (problem) {
@@ -127,7 +148,10 @@ export async function unfinished(client: SupabaseClient, memory: Memory): Promis
   if (!begun) return null;
   const now = await loadWorkspace(client);
   const arrived = hasArrived(begun.sent, now);
-  if (arrived || isEmptyAccount(now)) return { copy: begun.copy, arrived };
+  if (arrived) return { copy: begun.copy, arrived };
+  // Nothing of it is there. Then its costs aren't hers, either.
+  await exchange(client, begun.sent.data.settings, begun.before);
+  if (isEmptyAccount(now)) return { copy: begun.copy, arrived };
   // It never arrived, and she has gone on without it.
   await memory.clear();
   return null;

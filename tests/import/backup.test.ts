@@ -4,6 +4,7 @@ import { costCake } from '../../src/domain/cost';
 import { copyOf, readCopy, toBackup } from '../../src/import/backup';
 import { parseLegacy } from '../../src/import/legacy';
 import { expectedCosts } from '../../src/import/preview';
+import { SAMPLE } from '../../src/import/sample';
 import { messyJson, sampleJson } from '../helpers/fixtures';
 
 const base = { legacyId: null, note: '', checkedOn: null, deletedAt: null };
@@ -158,6 +159,11 @@ describe('a file that isn’t whole', () => {
     ['a description that is too long', (raw) => { raw.recipes[0]!.description = 'a'.repeat(161); }],
     ['a switch that is neither', (raw) => { raw.recipes[0]!.menuVisible = 'yes'; }],
     ['no version', (raw) => delete raw.version],
+    ['something unknown in the file', (raw) => { raw.photos = []; }],
+    ['something unknown in her costs', (raw) => { raw.settings.tax = 23; }],
+    ['something unknown in an ingredient', (raw) => { raw.ingredients[0]!.shop = 'Continente'; }],
+    ['something unknown in a cake', (raw) => { raw.recipes[0]!.photo = 'a.png'; }],
+    ['something unknown in a line', (raw) => { raw.recipes[0]!.lines[0]!.note = 'sifted'; }],
   ])('is refused: %s', async (_, change) => {
     await expect(readCopy(await changed(change))).rejects.toThrow(DAMAGED);
   });
@@ -182,7 +188,7 @@ describe('a file that isn’t whole', () => {
 
   it('is told from one that never was a copy', async () => {
     for (const text of ['', 'hello', '{"a":1}', 'null', '[]', '{"ingredients":[],"recipes":[]}', '{"app":"Other","ingredients":[],"recipes":[{}]}']) {
-      await expect(readCopy(text)).rejects.toThrow('This file isn’t a copy from Fofa. Choose one with a name like fofa-2026-12-22.json.');
+      await expect(readCopy(text)).rejects.toThrow('This file isn’t a copy from Fofa. Choose the Fofa copy you saved.');
     }
   });
 });
@@ -207,15 +213,30 @@ describe('a file of the old app', () => {
     };
     expect((await readCopy(JSON.stringify(old))).data.repairs).toEqual([
       { where: 'Your usual costs', message: 'Box, energy, delivery and markup couldn’t be read. They are the usual ones now.' },
+      { where: 'Your menu', message: 'There was no title. It’s “Menu” now.' },
       { where: 'Flour', message: 'The unit couldn’t be read. It’s g now.' },
       { where: 'Your pantry', message: '1 ingredient couldn’t be read, and is left out.' },
       { where: 'Cake', message: 'The type couldn’t be read. It’s a cake now.' },
       { where: 'Cake', message: 'There was no tin size. It’s 18 cm now.' },
       { where: 'Cake', message: 'The description was too long, and is cut.' },
+      { where: 'Cake', message: 'It didn’t say whether it’s on the menu. It is now.' },
       { where: 'Cake', message: 'The unit of Eggs didn’t fit. It’s piece now.' },
       { where: 'Cake', message: '1 ingredient couldn’t be read, and is left out.' },
+      { where: 'Tart', message: 'It didn’t say whether it’s on the menu. It is now.' },
       { where: 'Tart', message: 'The recipe couldn’t be read.' },
       { where: 'Tart', message: 'Box, energy, delivery, your hours and markup couldn’t be read. They are the usual ones now.' },
     ]);
+  });
+
+  it('says when a whole list is missing, and when two have the same id', async () => {
+    const row = { price: 1, amount: 1, unit: 'kg' };
+    const settings = SAMPLE.settings;
+    const repairsOf = async (old: object) => (await readCopy(JSON.stringify({ settings, ...old }))).data.repairs;
+    expect(await repairsOf({ ingredients: [{ id: 'a', name: 'Flour', ...row }] }))
+      .toEqual([{ where: 'Your cakes', message: 'The list couldn’t be read.' }]);
+    expect(await repairsOf({ recipes: [SAMPLE.recipes[0]] }))
+      .toEqual([{ where: 'Your pantry', message: 'The list couldn’t be read.' }]);
+    expect(await repairsOf({ recipes: [], ingredients: [{ id: 'a', name: 'Flour', ...row }, { id: 'a', name: 'Rye', ...row }] }))
+      .toEqual([{ where: 'Rye', message: 'It had the same id as Flour. Recipes with either of them use Flour now.' }]);
   });
 });

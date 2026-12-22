@@ -8,13 +8,13 @@ import { useAccount, useConnection } from '../../data/store';
 import type { Copy } from '../../import/backup';
 import type { ImportIssue } from '../../import/legacy';
 import type { MoveReport } from '../../import/move';
-import { NoAnswerError, NotEmptyError, RefusedError, restorer } from '../../import/restore';
+import { NoAnswerError, NotEmptyError, RefusedError, isSameCopy, restorer } from '../../import/restore';
 import { Button } from '../../ui/Button';
 import { navigate } from '../../ui/history';
 import { Sheet } from '../../ui/Sheet';
 import { useToast } from '../../ui/Toast';
-import { dayText, momentText } from './copies';
-import { hold, leaveUnfinished, memoryOf } from './restoring';
+import { dayText, momentText, shortDay } from './copies';
+import { hold, inTurn, memoryOf } from './restoring';
 import styles from './Settings.module.css';
 
 /** How long one try may take, in ms. */
@@ -28,12 +28,17 @@ const someOf = (names: string[]) => listed.format(names.length > 4 ? [...names.s
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
-/** `exact`: everything is as the file says, and the file was clear. */
-function success({ cakes, ingredients }: MoveReport, exact: boolean): string {
-  if (cakes === 0) return `Your ${plural(ingredients, 'ingredient')} ${ingredients === 1 ? 'is' : 'are'} back.`;
-  if (cakes === 1) return exact ? 'Your cake is back, and its price is the same.' : 'Your cake is back.';
-  return exact ? `Your ${cakes} cakes are back, and every price is the same.` : `Your ${cakes} cakes are back.`;
+/** By its day, so that it can't be taken for another copy. */
+const nameOf = ({ savedAt }: Copy) => (savedAt ? `the copy of ${shortDay(savedAt)}` : 'the old app’s file');
+
+/** Everything is as in the file. With one of the old app that wasn't clear, that isn't saying much. */
+function success(copy: Copy, { cakes, ingredients }: MoveReport): string {
+  const from = `from ${nameOf(copy)}`;
+  if (cakes === 0) return `Your ${plural(ingredients, 'ingredient')} ${from} ${ingredients === 1 ? 'is' : 'are'} back.`;
+  if (cakes === 1) return isExact(copy) ? `Your cake ${from} is back, and its price is the same.` : `Your cake ${from} is back.`;
+  return isExact(copy) ? `Your ${cakes} cakes ${from} are back, and every price is the same.` : `Your ${cakes} cakes ${from} are back.`;
 }
+const isExact = ({ own, data }: Copy) => own || (data.repairs.length === 0 && data.issues.length === 0);
 
 interface Problem {
   text: string;
@@ -77,16 +82,18 @@ export function RestoreSheet({ copy, report: known, again, onClose }: {
   }, []);
 
   const { cakes, ingredients, issues, repairs } = copy.data;
-  const exact = repairs.length === 0;
   const fine = report !== null && report.problems.length === 0;
 
   /** One try. A try that hangs may have arrived, once it was sent. */
   const attempt = async (): Promise<MoveReport> => {
     const late = Symbol('late');
     const done = await withLimit<{ value: MoveReport } | { error: unknown } | typeof late>(
-      restore().then((value) => ({ value }), (error: unknown) => ({ error })), late, LIMIT,
+      inTurn(account.id, restore).then((value) => ({ value }), (error: unknown) => ({ error })), late, LIMIT,
     );
-    if (done === late) throw await memory.get() ? new NoAnswerError() : new Error('Nothing was sent.');
+    if (done === late) {
+      const begun = await memory.get();
+      throw begun && isSameCopy(begun.copy, copy) ? new NoAnswerError() : new Error('Nothing was sent.');
+    }
     if ('error' in done) throw done.error;
     return done.value;
   };
@@ -109,8 +116,8 @@ export function RestoreSheet({ copy, report: known, again, onClose }: {
       await refresh();
       setReport(done);
       if (!here.current) {
-        toast(done.problems.length === 0 ? { text: success(done, exact) }
-          : { text: 'Your cakes are back, but some things differ from the copy. Please check them.', tone: 'problem' });
+        toast(done.problems.length === 0 ? { text: success(copy, done) }
+          : { text: `Your cakes from ${nameOf(copy)} are back, but some things differ from it. Please check them.`, tone: 'problem' });
       }
     } catch (error) {
       console.error(error);
@@ -121,27 +128,25 @@ export function RestoreSheet({ copy, report: known, again, onClose }: {
     } finally {
       release();
       setBusy(false);
-      // It goes on without the panel, if anything is left to do.
-      if (!here.current) leaveUnfinished();
     }
   };
 
   const close = () => {
     onClose();
-    if (busy || report) return;
-    // Not known yet: it goes on once the panel is gone.
-    if (problem?.again === 'Check again') window.setTimeout(leaveUnfinished);
-    // She began it earlier and doesn't want it any more. She still has the file.
-    else if (again) void memory.clear();
+    // What isn't known yet goes on without the panel (RestoreAgain).
+    if (busy || report || problem?.again === 'Check again') return;
+    // She began it earlier and doesn't want it any more. She still has the file, and her own
+    // costs are back already.
+    if (again) void memory.clear();
   };
 
   const title = !report ? 'Restore this copy?'
-    : !fine ? 'Please check these' : exact ? 'Everything is back' : 'Your cakes are back';
+    : !fine ? 'Please check these' : isExact(copy) ? 'Everything is back' : 'Your cakes are back';
   return (
     <Sheet title={title} open onClose={close}>
       {!report && (
         <div>
-          {again && <p className={styles.began}>You began to restore this copy, and nothing has arrived.</p>}
+          {again && <p className={styles.began}>You began to restore this copy, and nothing of it has arrived.</p>}
           <p className={styles.count}>
             {[cakes.length > 0 && plural(cakes.length, 'cake'), ingredients.length > 0 && plural(ingredients.length, 'ingredient')].filter(Boolean).join(' and ')}
           </p>
@@ -153,10 +158,10 @@ export function RestoreSheet({ copy, report: known, again, onClose }: {
         </div>
       )}
       <div role="status">
-        {fine && <p className={styles.count}>{success(report, exact)}</p>}
+        {fine && <p className={styles.count}>{success(copy, report)}</p>}
         {report && !fine && (
           <>
-            <p>Your cakes are back, but these differ from the copy:</p>
+            <p>Your cakes from {nameOf(copy)} are back, but these differ from it:</p>
             <ul className={styles.list}>{report.problems.map((text) => <li key={text}>{text.replaceAll('\'', '’')}</li>)}</ul>
           </>
         )}

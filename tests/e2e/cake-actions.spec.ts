@@ -416,6 +416,24 @@ test.describe('what she can do with a cake', () => {
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
 
+  test('without an answer she goes on after five seconds, and is told if it is refused after all', async ({ her: { page, client } }) => {
+    await open(page, client);
+    let answer = () => {};
+    const held = new Promise<void>((done) => { answer = done; });
+    await page.route(SAVE, async (route) => { await held; await route.fulfill({ status: 403, json: { code: '42501', message: 'no' } }); });
+    await choose(page, 'Scale');
+    await tin(page).fill('22');
+    const started = Date.now();
+    await button(page, 'Save as a new cake').tap();
+    await expect(h1(page, SCALED)).toBeVisible({ timeout: 9000 });
+    expect(Date.now() - started).toBeLessThan(8000);
+    answer();
+    // Never a page for a cake that isn't there.
+    await expect(h1(page, CAKE)).toBeVisible();
+    await expect(page.locator('[data-bar] [data-line]')).toContainText('Not saved');
+    expect(await cakes(client)).toHaveLength(1);
+  });
+
   test('without an answer the new cake is kept, and shown', async ({ her: { page, client } }) => {
     await open(page, client);
     await page.route(SAVE, (route) => route.abort());

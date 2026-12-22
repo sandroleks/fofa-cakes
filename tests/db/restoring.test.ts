@@ -9,7 +9,7 @@ import { newCake } from '../../src/domain/recipe';
 import { DEFAULT_SETTINGS } from '../../src/domain/types';
 import { copyOf as withProblems, readCopy, type Copy } from '../../src/import/backup';
 import { parseLegacy } from '../../src/import/legacy';
-import { moveToAccount } from '../../src/import/move';
+import { moveToAccount, sendImport } from '../../src/import/move';
 import { NoAnswerError, NotEmptyError, RefusedError, restorer, unfinished, type Begun, type Memory } from '../../src/import/restore';
 import { messyJson, sampleJson } from '../helpers/fixtures';
 import { newAccount } from './accounts';
@@ -242,5 +242,90 @@ describe('a restore that is interrupted', () => {
     expect(await unfinished(client, memory)).toBeNull();
     await expect(restorer(client, await readCopy(sampleJson), memory)()).rejects.toThrow(NotEmptyError);
     expect((await loadWorkspace(client)).cakes).toEqual([]);
+  });
+
+  it('puts her old costs back while nothing has arrived, and takes the new ones once it has', async () => {
+    const before = await fill(await newAccount({ member: true }));
+    const client = await newAccount({ member: true });
+    await saveSettings(client, { ...DEFAULT_SETTINGS, hourlyRate: 99 });
+    const memory = phone();
+    const net = connection(client);
+    net.breaks(isImport, false);
+    await expect(restorer(client, await copied(before), memory)()).rejects.toThrow(NoAnswerError);
+    net.works();
+    expect((await unfinished(client, memory))?.arrived).toBe(false);
+    expect((await loadWorkspace(client)).settings.hourlyRate).toBe(99);
+    // The import was only slow, and arrives after all.
+    const { sent } = memory.begun!;
+    await sendImport(client, sent.data);
+    const left = await unfinished(client, memory);
+    expect(left?.arrived).toBe(true);
+    expect((await restorer(client, left!.copy, memory)()).problems).toEqual([]);
+    expect(whatSheSees(await loadWorkspace(client))).toEqual(whatSheSees(before));
+  });
+
+  it('puts them back too when she has gone on without the copy', async () => {
+    const client = await newAccount({ member: true });
+    await saveSettings(client, { ...DEFAULT_SETTINGS, hourlyRate: 99 });
+    const memory = phone();
+    const net = connection(client);
+    net.breaks(isImport, false);
+    await expect(restorer(client, await readCopy(sampleJson), memory)()).rejects.toThrow(NoAnswerError);
+    net.works();
+    await saveIngredient(client, ingredient('Flour', 1));
+    expect(await unfinished(client, memory)).toBeNull();
+    expect((await loadWorkspace(client)).settings.hourlyRate).toBe(99);
+    expect(memory.begun).toBeNull();
+  });
+});
+
+describe('what stands between her and a false “everything is back”', () => {
+  it('an ingredient that should be hidden again and isn’t', async () => {
+    const copy = await copied(await fill(await newAccount({ member: true })));
+    const client = await newAccount({ member: true });
+    const rest = (client as unknown as { rest: { fetch: typeof fetch } }).rest;
+    const real = rest.fetch;
+    // The database says yes, and does nothing.
+    rest.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => (init?.method === 'PATCH' && String(input).includes('/ingredients')
+      ? new Response(null, { status: 204 }) : real(input, init))) as typeof fetch;
+    expect((await restorer(client, copy, phone())()).problems).toEqual(['Manteiga is in your pantry again. You had deleted it.']);
+  });
+
+  it('something else in the account, beside all that is in the copy', async () => {
+    const copy = await readCopy(sampleJson);
+    for (const add of [
+      (client: SupabaseClient) => saveIngredient(client, ingredient('Rye', 1)),
+      (client: SupabaseClient) => trySave(client, { ...newCake(randomUUID(), DEFAULT_SETTINGS), name: 'Another' }),
+    ]) {
+      const client = await newAccount({ member: true });
+      await moveToAccount(client, copy.data);
+      await add(client);
+      // Without the memory of having begun, this is just an account with cakes of its own.
+      await expect(restorer(client, copy, phone())()).rejects.toThrow(NotEmptyError);
+    }
+  });
+
+  it('something else that came in between is named', async () => {
+    const client = await newAccount({ member: true });
+    const memory = phone();
+    const net = connection(client);
+    net.breaks(isImport, true);
+    await expect(restorer(client, await readCopy(sampleJson), memory)()).rejects.toThrow(NoAnswerError);
+    net.works();
+    await saveIngredient(client, ingredient('Rye', 1));
+    expect((await restorer(client, await readCopy(sampleJson), memory)()).problems).toEqual(['Rye is in your account too. It isn’t in the copy.']);
+  });
+
+  it('another file that is chosen while this one isn’t finished', async () => {
+    const client = await newAccount({ member: true });
+    const memory = phone();
+    const net = connection(client);
+    net.breaks(isImport, true);
+    await expect(restorer(client, await readCopy(sampleJson), memory)()).rejects.toThrow(NoAnswerError);
+    net.works();
+    const other = await copied(await fill(await newAccount({ member: true })));
+    await expect(restorer(client, other, memory)()).rejects.toThrow(NotEmptyError);
+    // The first one is still remembered, and finished as itself.
+    expect((await unfinished(client, memory))?.copy.data.cakes).toHaveLength(1);
   });
 });

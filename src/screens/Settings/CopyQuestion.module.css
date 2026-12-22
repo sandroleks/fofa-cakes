@@ -1,3 +1,7 @@
 .question { padding: 4px 0 8px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .question > div { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 10px; }
+.age { color: var(--muted); font-weight: 500; }
+/* Only when it takes long enough to be noticed. */
+.making { color: var(--muted); animation: show 1ms 400ms both; }
+@keyframes show { from { visibility: hidden; } }
 .problem { color: var(--lose); }
