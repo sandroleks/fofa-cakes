@@ -50,7 +50,6 @@ function LongMessage() {
 
 function ToastButtons({ where }: { where: string }) {
   const toast = useToast();
-  const read = useNewsRead();
   return (
     <>
       <Button kind="outline" onClick={() => toast({ text: 'Saved' })}>{where} plain</Button>
@@ -59,10 +58,6 @@ function ToastButtons({ where }: { where: string }) {
         {where} undo
       </Button>
       <Button kind="outline" onClick={() => toast({ text: 'Not saved', tone: 'problem' })}>{where} problem</Button>
-      <Button kind="outline" onClick={() => toast({ text: 'Cake saved', next: { text: 'Add another', run: () => { log.push('next'); } } })}>
-        {where} next
-      </Button>
-      <Button kind="outline" onClick={read}>{where} news read</Button>
     </>
   );
 }
@@ -177,6 +172,20 @@ function Cover({ name }: { name: string }) {
   );
 }
 
+/** A message that leads on, and what a new screen does with the news of the last one. */
+function News() {
+  const toast = useToast();
+  const read = useNewsRead();
+  return (
+    <>
+      <Button kind="outline" onClick={() => toast({ text: 'Cake saved', next: { text: 'Add another', run: () => { log.push('next'); } } })}>
+        Page next
+      </Button>
+      <Button kind="outline" onClick={read}>Page news read</Button>
+    </>
+  );
+}
+
 /** A field whose value is empty already, put back from outside. */
 function Resettable() {
   const [reset, setReset] = useState(0);
@@ -250,6 +259,7 @@ function Parts() {
       <Button onClick={() => setSheet('one')}>Open sheet</Button>
       <Numbers />
       <ToastButtons where="Page" />
+      <News />
       <Resettable />
       <Sheet title="First" open={sheet === 'one'} onClose={close}>
         <Button onClick={() => setSheet('two')}>Next sheet</Button>
