@@ -676,6 +676,8 @@ test.describe('a recipe she is entering', () => {
     const sheet = page.getByRole('dialog');
     await expect(sheet).toContainText('You have unsaved changes to Honey cake. Sign out and lose them?');
     await sheet.getByRole('button', { name: 'Stay' }).click();
+    // The panel takes its own step back first. A page opened during that is stopped by the browser.
+    await expect.poll(() => page.evaluate(() => (history.state as { depth?: number } | null)?.depth ?? 0)).toBe(0);
     await page.goto('/cakes/new');
     await page.getByRole('button', { name: 'Continue' }).click();
     await hasAll(page);
