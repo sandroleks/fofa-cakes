@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Link, Route, Switch, useLocation } from 'wouter';
 import { supabase } from '../data/client';
 import {
@@ -11,6 +11,9 @@ import { PriceQuestions } from '../screens/Cake/PriceQuestions';
 import { PricesProvider } from '../screens/Cake/prices';
 import { Cakes } from '../screens/Cakes/Cakes';
 import { Pantry } from '../screens/Pantry/Pantry';
+import { EditCake } from '../screens/EditCake/EditCake';
+import { showDraft } from '../screens/EditCake/opening';
+import { dropLastLetters } from '../screens/EditCake/useDraft';
 import { eur } from '../domain/format';
 import { Button, IconButton } from '../ui/Button';
 import { Nav } from '../ui/Nav';
@@ -19,6 +22,7 @@ import { Sheet } from '../ui/Sheet';
 import { TopLine, useTopLinePlace } from '../ui/TopLine';
 import styles from './App.module.css';
 import { useMoveData } from './MoveData';
+import { noteReturn, takeReturn } from './returning';
 import { hasSignInError, removeSignInError } from './signInError';
 import status from './Status.module.css';
 
@@ -55,6 +59,8 @@ function Gate({ children }: { children: ReactNode }) {
 
 function SignIn({ returnedError }: { returnedError: boolean }) {
   const [problem, setProblem] = useState(returnedError ? 'Couldn’t sign you in. Try again.' : '');
+  // Before Google takes her away. Afterwards the app goes on from there.
+  useEffect(noteReturn, []);
   const signIn = async () => {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
@@ -99,7 +105,7 @@ function TryAgain() {
 }
 
 function Shell() {
-  const [location] = useLocation();
+  const [location, navigate] = useLocation();
   const { notice, refresh } = useConnection();
   /** The list couldn't be read again after moving old data. */
   const [afterMove, setAfterMove] = useState(false);
@@ -107,6 +113,11 @@ function Shell() {
   const moving = useMoveData();
   const moveNotice = afterMove && notice === 'unreachable';
   const bar = notice !== null && !(moveNotice && location === '/');
+  // Where her sign-in ended.
+  useLayoutEffect(() => {
+    const path = takeReturn();
+    if (path && window.location.pathname === '/') navigate(path);
+  }, [navigate]);
 
   return (
     <div className={styles.shell}>
@@ -125,10 +136,8 @@ function Shell() {
             onMoved={async () => setAfterMove(!(await refresh()))}
           />
         </Route>
-        <Route path="/cakes/new"><Page title="New cake" back="/" pink><p>This comes next.</p></Page></Route>
-        <Route path="/cakes/:id/edit">
-          {({ id }) => <Page title="Edit recipe" back={`/cakes/${id}`} pink><p>This comes next.</p></Page>}
-        </Route>
+        <Route path="/cakes/new"><EditCake key="new" /></Route>
+        <Route path="/cakes/:id/edit">{({ id }) => <EditCake key={id} id={id!} />}</Route>
         <Route path="/cakes/:id">{({ id }) => <Cake id={id!} />}</Route>
         <Route path="/pantry"><Pantry /></Route>
         <Route path="/menu"><Page title="Menu" pink main /></Route>
@@ -236,7 +245,7 @@ function useNotice(connection: 'offline' | 'unreachable' | null): Notice | null 
             </div>
           )}
           {draftOf && (
-            <Button kind="outline" onClick={() => { close(); done?.(); navigate(`/cakes/${draftOf}/edit`); }}>Look at it</Button>
+            <Button kind="outline" onClick={() => { close(); done?.(); showDraft(draftOf); navigate(`/cakes/${draftOf}/edit`); }}>Look at it</Button>
           )}
           {!choice && closeButton(close, done)}
         </>
@@ -325,12 +334,14 @@ function Who() {
 const listed = new Intl.ListFormat('en-GB', { type: 'conjunction' });
 
 function SignOut() {
+  const { account } = useAccount();
   const { unsaved, signOut } = useSignOut();
   const [losing, setLosing] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const leave = async () => {
     setLosing(null);
     setBusy(true);
+    dropLastLetters(account.id);
     await signOut();
   };
   const ask = async () => {

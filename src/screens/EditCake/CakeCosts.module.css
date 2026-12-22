@@ -1,0 +1,23 @@
+.heading { font-size: 17px; }
+.head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 68px;
+  padding: 12px 14px 12px 12px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: none;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+}
+.head:active { background: var(--pale); filter: none; transform: none; }
+.text { flex: 1; min-width: 0; }
+.summary { display: block; color: var(--muted); font-size: 16px; font-weight: 400; }
+.arrow { flex: none; color: var(--muted); transition: transform 180ms ease-out; }
+.head[aria-expanded='true'] .arrow { transform: rotate(180deg); }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(116px, 100%), 1fr)); gap: 16px 12px; padding: 4px 16px 20px; }
+.fields[hidden] { display: none; }
+.fields > * { min-width: 0; }

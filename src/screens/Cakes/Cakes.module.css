@@ -5,6 +5,8 @@
 .matched mark { background: none; color: inherit; font-weight: 800; }
 /* As high as a price, so that every card is. */
 .missing { color: var(--muted); font-weight: 500; line-height: 28.6px; }
+/* The same height. */
+.unsaved { color: var(--accent); font-weight: 600; line-height: 28.6px; }
 
 .bar { display: flex; height: 6px; margin-top: 10px; border-radius: 3px; background: var(--line); }
 .bar[data-share] { background: none; }

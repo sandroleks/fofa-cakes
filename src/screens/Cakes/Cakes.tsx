@@ -16,6 +16,7 @@ import { useOpened, type Moves } from '../../ui/opened';
 import { Page } from '../../ui/Page';
 import { SearchField } from '../../ui/SearchField';
 import { Keep } from '../Cake/Keep';
+import { useUnfinished } from '../EditCake/useDraft';
 import { MISSING } from '../missing';
 import styles from './Cakes.module.css';
 
@@ -42,6 +43,7 @@ export function Cakes({ notice, moving, onMoved }: {
   const [chosen, setChosen] = useState(kept);
   const { open, moves } = useOpened('cakes');
   const { cakes } = workspace;
+  const unfinished = useUnfinished();
 
   const types = TYPES.filter(({ value }) => cakes.some((cake) => cake.type === value));
   const filter = types.length > 1 && types.some(({ value }) => value === chosen) ? chosen : 'all';
@@ -54,7 +56,7 @@ export function Cakes({ notice, moving, onMoved }: {
   const ofType = filter === 'all' ? cakes : cakes.filter((cake) => cake.type === filter);
   const found = text === '' ? ofType : searchByName(ofType, text);
 
-  const empty = cakes.length === 0;
+  const empty = cakes.length === 0 && unfinished.fresh.length === 0;
   const offered = hasSomethingToMove(moving, workspace);
   const search = searching && <SearchField label="Find a cake" value={query} onChange={setQuery} />;
   const filters = types.length > 1 && (
@@ -71,16 +73,23 @@ export function Cakes({ notice, moving, onMoved }: {
       edge={filters || (search && <div className={styles.search}>{search}</div>) || !notice}
     >
       {notice && <div className={styles.notice}>{notice}</div>}
-      {empty && <Empty offered={offered} />}
-      {!empty && (
+      {unfinished.ready && empty && <Empty offered={offered} />}
+      {unfinished.ready && !empty && (
         <CardList>
+          {/* Never saved: first, whatever she looks for. */}
+          {unfinished.fresh.map((cake) => (
+            <CardRow
+              key={cake.id} href={`/cakes/${cake.id}/edit`} name={cake.name.trim() || 'New cake'} tint={cakeTint(cake)}
+              picture={<CakePicture cake={cake} size={88} />} note={<span className={styles.unsaved}>Unsaved changes</span>}
+            />
+          ))}
           {found.map((cake) => (
-            <Row key={cake.id} cake={cake} query={text} moves={moves(cake.id)} onOpen={() => open(cake.id)} />
+            <Row key={cake.id} cake={cake} query={text} unsaved={unfinished.has(cake.id)} moves={moves(cake.id)} onOpen={() => open(cake.id)} />
           ))}
         </CardList>
       )}
       <div role="status">
-        {!empty && found.length === 0 && (
+        {cakes.length > 0 && found.length === 0 && (
           <div className={styles.none}>
             <CakePicture cake={{ name: '', type: filter === 'all' ? 'cake' : filter }} size={132} />
             <p>{none}</p>
@@ -88,7 +97,7 @@ export function Cakes({ notice, moving, onMoved }: {
           </div>
         )}
       </div>
-      {(empty || offered) && (
+      {offered && (
         <fieldset disabled={!canSave} className={styles.move}>
           <Card large><MoveData workspace={workspace} onMoved={onMoved} state={moving} /></Card>
         </fieldset>
@@ -111,7 +120,14 @@ function Empty({ offered }: { offered: boolean }) {
   );
 }
 
-function Row({ cake, query, moves, onOpen }: { cake: ShownCake; query: string; moves?: Moves; onOpen: () => void }) {
+function Row({ cake, query, unsaved, moves, onOpen }: {
+  cake: ShownCake;
+  query: string;
+  /** She has begun to change it, and hasn't saved that. */
+  unsaved: boolean;
+  moves?: Moves;
+  onOpen: () => void;
+}) {
   const cost = useWorkspace().costOf(cake);
   const problem = cost.problems[0]?.problem;
   const keep = shownKeep(cost.price, cost.total);
@@ -124,7 +140,8 @@ function Row({ cake, query, moves, onOpen }: { cake: ShownCake; query: string; m
       shownName={<Name name={cake.name} query={query} />}
       tint={cakeTint(cake)}
       picture={<CakePicture cake={cake} size={88} />}
-      note={problem ? <span className={styles.missing}>{MISSING[problem]}</span> : <Keep amount={keep} />}
+      note={unsaved ? <span className={styles.unsaved}>Unsaved changes</span>
+        : problem ? <span className={styles.missing}>{MISSING[problem]}</span> : <Keep amount={keep} />}
       value={!problem && eur(cost.price)}
       footer={<Bar share={problem ? null : keptShare(cost.price, cost.total)} loss={isLoss(keep)} />}
     />

@@ -143,8 +143,9 @@ test('a move carries on, and keeps its result, while she looks at another page',
   let finish = () => {};
   const held = new Promise<void>((done) => { finish = done; });
   await page.route('**/rest/v1/rpc/import_legacy', async (route) => { await held; await route.continue(); });
+  await oldData(page);
   await page.goto('/');
-  await page.getByLabel('Choose a backup file').setInputFiles({
+  await page.getByLabel('Or choose a backup file').setInputFiles({
     name: 'backup.json', mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify({ ingredients: [{ id: 'x', name: 'Salt', price: 1, amount: 1, unit: 'kg' }], recipes: [] })),
   });

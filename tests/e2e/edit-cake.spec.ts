@@ -1,0 +1,851 @@
+// Entering and editing a recipe.
+import AxeBuilder from '@axe-core/playwright';
+import type { Page, Route } from '@playwright/test';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { saveCake } from '../../src/data/saveCake';
+import { loadWorkspace } from '../../src/data/workspace';
+import { newCake } from '../../src/domain/recipe';
+import { DEFAULT_SETTINGS, type Cake } from '../../src/domain/types';
+import { cutOff, expireSession, onDevice, reconnect, sessionFor } from './device';
+import { expect, seed, test } from './session';
+
+const CAKE = 'Basque cheesecake';
+const SAVE = '**/rest/v1/rpc/save_cake';
+const OFFLINE = 'You’re offline. You can look things up.';
+
+const h1 = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const nameField = (page: Page) => page.getByLabel('Cake name');
+const search = (page: Page) => page.getByRole('combobox', { name: 'Add an ingredient' });
+const options = (page: Page) => page.getByRole('option');
+const rows = (page: Page) => page.getByRole('list', { name: 'Recipe' }).getByRole('listitem');
+const row = (page: Page, name: string) => rows(page).filter({ hasText: name });
+const amountOf = (page: Page, name: string) => page.getByRole('textbox', { name: `Amount of ${name}` });
+/** The closed row's amount. */
+const amountButton = (page: Page, name: string) => row(page, name).getByRole('button', { name: /change amount/ });
+const unit = (page: Page, name: string) => page.getByRole('group', { name: 'Unit' }).getByRole('button', { name, exact: true });
+const totals = (page: Page) => page.getByRole('region', { name: 'So far' });
+const save = (page: Page) => button(page, 'Save');
+const cancel = (page: Page) => button(page, 'Cancel');
+const undo = (page: Page) => button(page, 'Undo');
+const offer = (page: Page, name: string) => page.getByRole('heading', { name: `You have unsaved changes to ${name}` });
+
+const FLOUR = 'Flour T55 1 kg';
+const CHEESE = 'Cream cheese Philadelphia 300 g';
+const SUGAR = 'White sugar 1 kg';
+
+const stored = async (client: SupabaseClient, name = CAKE) =>
+  (await loadWorkspace(client)).cakes.find((cake) => cake.name === name)!;
+const count = async (client: SupabaseClient) => (await loadWorkspace(client)).cakes.length;
+
+async function openNew(page: Page, client?: SupabaseClient) {
+  if (client) await seed(client, 'sample');
+  await page.goto('/cakes/new');
+  await expect(nameField(page)).toBeFocused();
+}
+
+/** From the list to the cake to its recipe, as she does it. */
+async function openEdit(page: Page, client: SupabaseClient) {
+  await seed(client, 'sample');
+  await page.goto('/');
+  await page.getByRole('main').getByRole('link').filter({ hasText: CAKE }).click();
+  await page.getByRole('link', { name: 'Edit recipe' }).click();
+  await expect(nameField(page)).toHaveValue(CAKE);
+  await expect(save(page)).toBeEnabled();
+}
+
+/** Picks the best match and gives its amount, with nothing but the keyboard. */
+async function add(page: Page, text: string, amount: string) {
+  await expect(search(page)).toBeFocused();
+  await page.keyboard.type(text);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('textbox', { name: /^Amount of/ })).toBeFocused();
+  await page.keyboard.type(amount);
+  await page.keyboard.press('Enter');
+}
+
+/** Nothing sticks out sideways, and axe finds nothing. */
+async function checkPage(page: Page) {
+  const widths = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+  expect(widths[0]).toBeLessThanOrEqual(widths[1]!);
+  await page.evaluate(() => Promise.allSettled(document.getAnimations().map((animation) => animation.finished)));
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(violations).toEqual([]);
+}
+
+/** What she typed is safe on this phone. */
+const keptOnPhone = (page: Page, text: string) => expect.poll(() => onDevice(page)).toContain(text);
+const draftsOnPhone = (page: Page) => page.evaluate(() => new Promise<{ cake: Cake; source: string }[]>((resolve, reject) => {
+  const open = indexedDB.open('fofa-drafts');
+  open.onupgradeneeded = () => open.result.createObjectStore('drafts');
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const all = open.result.transaction('drafts').objectStore('drafts').getAll();
+    all.onsuccess = () => { open.result.close(); resolve(all.result); };
+  };
+}));
+
+/** Another phone saves this cake. */
+async function elsewhere(client: SupabaseClient, fields: Partial<Cake>) {
+  await saveCake(client, { ...await stored(client), ...fields });
+}
+
+async function deleteElsewhere(client: SupabaseClient, table: 'cakes' | 'ingredients', name: string) {
+  const { error } = await client.from(table).update({ deleted_at: new Date().toISOString() }).eq('name', name);
+  if (error) throw error;
+}
+
+/** The request arrives, but its answer is lost. */
+const loseReply = async (route: Route) => {
+  await route.fetch();
+  await route.abort();
+};
+
+test.describe('on every size', () => {
+  test('a new cake with five ingredients, by keyboard alone', async ({ her: { page, client } }) => {
+    await openNew(page, client);
+    await checkPage(page);
+    await page.keyboard.type('Lemon cheesecake');
+    // The name says what it is, until she chooses.
+    await expect(button(page, 'Cheesecake')).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Enter');
+    await expect(page.getByLabel('Tin size')).toBeFocused();
+    await page.keyboard.type('22');
+    await page.keyboard.press('Enter');
+    await add(page, 'cream ch', '600');
+    await add(page, 'sug', '150');
+    await add(page, 'egg', '3');
+    await add(page, 'whip', '250');
+    await add(page, 'flour', '20,5');
+    await expect(search(page)).toBeFocused();
+    await expect(search(page)).toHaveValue('');
+    await expect(rows(page)).toHaveCount(5);
+    await expect(totals(page)).toContainText('8,25 €');
+    await checkPage(page);
+
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(page).toHaveURL(/\/cakes\/[\w-]{36}$/);
+    await expect(h1(page, 'Lemon cheesecake')).toBeVisible();
+    await expect(page.getByText('Lemon cheesecake saved')).toBeVisible();
+
+    const { ingredients } = await loadWorkspace(client);
+    const cake = await stored(client, 'Lemon cheesecake');
+    expect(cake).toMatchObject({ type: 'cheesecake', tinCm: 22, version: 1, box: 1.5, markup: 60 });
+    expect(cake.lines.map(({ ingredientId, amount, unit }) => [ingredients.find(({ id }) => id === ingredientId)!.name, amount, unit])).toEqual([
+      // Flour and sugar are bought by the kilo and weighed in grams.
+      [CHEESE, 600, 'g'], [SUGAR, 150, 'g'], ['Eggs M · dozen', 3, 'piece'], ['Whipping cream 33% 500 ml', 250, 'ml'], [FLOUR, 20.5, 'g'],
+    ]);
+    // Nothing is left to ask about.
+    expect(await draftsOnPhone(page)).toEqual([]);
+    // Back goes to the list, not into the finished form.
+    await page.goBack();
+    await expect(page).not.toHaveURL(/new|edit/);
+  });
+
+  test('an empty cake says what is missing, and stores nothing', async ({ her: { page, client } }) => {
+    await openNew(page, client);
+    await expect(page.getByText('Enter a cake name.')).toHaveCount(0);
+    await save(page).click();
+    await expect(page.getByText('Enter a cake name.')).toBeVisible();
+    await expect(page.getByText('Add at least one ingredient.')).toBeVisible();
+    await expect(nameField(page)).toBeFocused();
+    await checkPage(page);
+
+    await nameField(page).fill('Lemon cake');
+    await expect(page.getByText('Enter a cake name.')).toHaveCount(0);
+    await search(page).fill('flour');
+    await page.keyboard.press('Enter');
+    await expect(amountOf(page, FLOUR)).toBeFocused();
+    await expect(page.getByText('Add at least one ingredient.')).toHaveCount(0);
+    await expect(page.getByText('Enter an amount above 0.')).toHaveCount(0);
+    await save(page).click();
+    await expect(page.getByText('Enter an amount above 0.')).toBeVisible();
+    await expect(amountOf(page, FLOUR)).toBeFocused();
+    await checkPage(page);
+    expect(await count(client)).toBe(1);
+  });
+
+  test('the recipe of a cake fits, open and closed', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    await expect(h1(page, 'Edit recipe')).toBeVisible();
+    await expect(rows(page)).toHaveCount(5);
+    await expect(row(page, CHEESE)).toContainText('6,38 €');
+    await expect(totals(page)).toContainText('8,25 €');
+    await expect(totals(page)).toContainText('64,89 €');
+    await checkPage(page);
+    await expect(page.getByText('Box 1,50 € · 2,5 h · 60%')).toBeVisible();
+    await page.getByRole('button', { name: /^Costs for this cake/ }).click();
+    for (const label of ['Box', 'Energy', 'Delivery', 'Your hours', 'Markup']) await expect(page.getByLabel(label, { exact: true })).toBeVisible();
+    await amountButton(page, SUGAR).click();
+    await expect(amountOf(page, SUGAR)).toBeFocused();
+    await checkPage(page);
+    await search(page).fill('cr');
+    await expect(options(page)).toHaveCount(3);
+    await checkPage(page);
+  });
+
+  test('the search and its whole list fit between the bars', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    if (page.viewportSize()!.width < 1000) await page.setViewportSize({ width: 195, height: 422 });
+    await search(page).click();
+    await page.keyboard.type('a');
+    await expect(options(page)).toHaveCount(7);
+    await page.waitForTimeout(100);
+    const top = (await page.locator('[data-bar]').boundingBox())!;
+    const field = (await search(page).boundingBox())!;
+    expect(field.y).toBeGreaterThanOrEqual(top.y + top.height);
+    if (page.viewportSize()!.width > 1000) {
+      const last = (await options(page).last().boundingBox())!;
+      expect(last.y + last.height).toBeLessThanOrEqual((await totals(page).boundingBox())!.y);
+    }
+    await checkPage(page);
+  });
+
+  test('a cake changed on another device: both choices, and closing the question', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    const question = page.getByRole('dialog', { name: 'Which version is right?' });
+
+    await nameField(page).fill('Mine');
+    await elsewhere(client, { tinCm: 24 });
+    await save(page).click();
+    await expect(question).toContainText('was also changed on another device');
+    await checkPage(page);
+    // Closing it decides nothing.
+    await question.getByRole('button', { name: 'Close' }).click();
+    await expect(nameField(page)).toHaveValue('Mine');
+    await save(page).click();
+    await question.getByRole('button', { name: /^My version/ }).click();
+    await expect(h1(page, 'Mine')).toBeVisible();
+    await expect.poll(async () => (await stored(client, 'Mine'))?.tinCm).toBe(18);
+
+    await page.getByRole('link', { name: 'Edit recipe' }).click();
+    await nameField(page).fill('Mine again');
+    await saveCake(client, { ...await stored(client, 'Mine'), name: 'Theirs' });
+    await save(page).click();
+    await question.getByRole('button', { name: /^Other device/ }).click();
+    await expect(h1(page, 'Theirs')).toBeVisible();
+    expect(await count(client)).toBe(1);
+    await expect.poll(() => draftsOnPhone(page)).toEqual([]);
+  });
+});
+
+test.describe('on a phone', () => {
+  test.beforeEach(({}, info) => {
+    test.skip(info.project.name !== 'phone', 'behaviour, not layout');
+  });
+
+  test('something new goes into the pantry and the recipe without leaving', async ({ her: { page, client } }) => {
+    await openNew(page, client);
+    await nameField(page).fill('Lemon cake');
+    await search(page).tap();
+    await page.keyboard.type('Lemons');
+    await page.getByRole('option', { name: 'Add “Lemons” to the pantry' }).tap();
+    const form = page.getByRole('dialog');
+    await expect(form.getByLabel('Name')).toHaveValue('Lemons');
+    await form.getByLabel('What did you pay?').fill('1,99');
+    await form.getByLabel(/amount/i).first().fill('500');
+    await form.getByRole('button', { name: 'Save', exact: true }).tap();
+    await expect(form).toHaveCount(0);
+    await expect(page).toHaveURL('/cakes/new');
+    await expect(amountOf(page, 'Lemons')).toBeFocused();
+    await page.keyboard.type('200');
+    await page.keyboard.press('Enter');
+    await expect(row(page, 'Lemons')).toContainText('0,80 €');
+    await save(page).tap();
+    await expect(h1(page, 'Lemon cake')).toBeVisible();
+    const { ingredients, cakes } = await loadWorkspace(client);
+    const lemons = ingredients.find(({ name }) => name === 'Lemons')!;
+    expect(lemons).toMatchObject({ price: 1.99, amount: 500, unit: 'g' });
+    expect(cakes.find(({ name }) => name === 'Lemon cake')!.lines).toEqual([{ ingredientId: lemons.id, amount: 200, unit: 'g' }]);
+  });
+
+  test('a first cake with an empty pantry, by keyboard alone', async ({ her: { page, client } }) => {
+    await openNew(page);
+    await page.keyboard.type('Bolo');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('farinha');
+    await expect(options(page)).toHaveText(['Add “farinha” to the pantry']);
+    await page.keyboard.press('Enter');
+    const form = page.getByRole('dialog');
+    await expect(form.getByLabel('What did you pay?')).toBeFocused();
+    await page.keyboard.type('0,95');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('1');
+    await page.keyboard.press('Enter');
+    // The shop. Enter there saves, and the same press does nothing in the recipe.
+    await page.keyboard.press('Enter');
+    await expect(form).toHaveCount(0);
+    await expect(amountOf(page, 'farinha')).toBeFocused();
+    await expect(page.getByText('Enter an amount above 0.')).toHaveCount(0);
+    await page.waitForTimeout(300);
+    await expect(amountOf(page, 'farinha')).toBeFocused();
+    await expect(unit(page, 'g')).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.type('500');
+    await page.keyboard.press('Enter');
+    await expect(search(page)).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(h1(page, 'Bolo')).toBeVisible();
+    const { cakes, ingredients } = await loadWorkspace(client);
+    expect(cakes[0]!.lines).toEqual([{ ingredientId: ingredients[0]!.id, amount: 500, unit: 'g' }]);
+  });
+
+  test('an ingredient she closed without saving comes back with Undo', async ({ her: { page, client } }) => {
+    await openNew(page, client);
+    await search(page).fill('Lemons');
+    await page.keyboard.press('Enter');
+    const form = page.getByRole('dialog');
+    await form.getByRole('button', { name: 'Close' }).tap();
+    // Nothing typed there: nothing to say.
+    await page.waitForTimeout(300);
+    await expect(undo(page)).toHaveCount(0);
+    await search(page).fill('Lemons');
+    await page.keyboard.press('Enter');
+    await form.getByLabel('What did you pay?').fill('1,99');
+    await form.getByRole('button', { name: 'Close' }).tap();
+    await expect(page.getByText('Lemons wasn’t saved')).toBeVisible();
+    await undo(page).tap();
+    await expect(form.getByLabel('Name')).toHaveValue('Lemons');
+    await expect(form.getByLabel('What did you pay?')).toHaveValue('1,99');
+  });
+
+  test('a package amount that is missing can be entered from the recipe', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    const { error } = await client.from('ingredients').update({ amount: null }).eq('name', SUGAR);
+    expect(error).toBeNull();
+    await page.goto(`/cakes/${(await stored(client)).id}/edit`);
+    await expect(row(page, SUGAR)).toContainText('Needs a package amount');
+    await expect(totals(page)).not.toContainText('Suggested price');
+    await button(page, 'Enter it now').tap();
+    const form = page.getByRole('dialog');
+    await form.getByLabel('Package amount').fill('1');
+    await form.getByRole('button', { name: 'Save', exact: true }).tap();
+    await expect(row(page, SUGAR)).toContainText('0,16 €');
+    await expect(rows(page)).toHaveCount(5);
+    await expect(totals(page)).toContainText('64,89 €');
+  });
+
+  test('changing the unit keeps what it costs, and only g and kg are offered', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    await amountButton(page, CHEESE).tap();
+    await expect(amountOf(page, CHEESE)).toHaveValue('600');
+    await expect(page.getByRole('group', { name: 'Unit' }).getByRole('button')).toHaveText(['g', 'kg']);
+    await unit(page, 'kg').tap();
+    // What she typed never changes its meaning by itself, and she can type on.
+    await expect(amountOf(page, CHEESE)).toHaveValue('0,6');
+    await expect(amountOf(page, CHEESE)).toBeFocused();
+    await expect(row(page, CHEESE)).toContainText('6,38 €');
+    await amountOf(page, CHEESE).fill('0,3');
+    await expect(row(page, CHEESE)).toContainText('3,19 €');
+    await amountOf(page, CHEESE).fill('0,6');
+    await page.keyboard.press('Enter');
+    await expect(totals(page)).toContainText('64,89 €');
+    await save(page).tap();
+    await expect(h1(page, CAKE)).toBeVisible();
+    expect((await stored(client)).lines[0]).toMatchObject({ amount: 0.6, unit: 'kg' });
+  });
+
+  test('a removed row comes back to the same place', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    const before = await rows(page).allTextContents();
+    await amountButton(page, SUGAR).tap();
+    await button(page, `Remove ${SUGAR}`).tap();
+    await expect(rows(page)).toHaveCount(4);
+    await expect(page.getByText(`${SUGAR} removed`)).toBeVisible();
+    await undo(page).tap();
+    await expect(rows(page)).toHaveText(before);
+  });
+
+  test('a reload in the middle: Continue has everything, Discard opens the stored cake', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    await nameField(page).fill('Half a name');
+    await amountButton(page, SUGAR).tap();
+    await amountOf(page, SUGAR).fill('175');
+    // At once, before the pause that usually saves it.
+    await page.reload();
+    await expect(offer(page, 'Half a name')).toBeVisible();
+    await checkPage(page);
+    await button(page, 'Continue').tap();
+    await expect(nameField(page)).toHaveValue('Half a name');
+    await expect(row(page, SUGAR)).toContainText('175 g');
+
+    await page.reload();
+    await button(page, 'Discard').tap();
+    await expect(nameField(page)).toHaveValue(CAKE);
+    await expect(row(page, SUGAR)).toContainText('150 g');
+    await expect.poll(() => draftsOnPhone(page)).toEqual([]);
+    // Even that can be taken back.
+    await undo(page).tap();
+    await expect(nameField(page)).toHaveValue('Half a name');
+    expect((await stored(client)).version).toBe(1);
+  });
+
+  test('so does a new cake, which the list shows first', async ({ her: { page, client } }) => {
+    await openNew(page, client);
+    await nameField(page).fill('Zebra cake');
+    await search(page).fill('flour');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('300');
+    await page.reload();
+    await expect(offer(page, 'Zebra cake')).toBeVisible();
+    await button(page, 'Continue').tap();
+    await expect(row(page, FLOUR)).toContainText('300 g');
+
+    // Back keeps it without a word.
+    await page.goto('/');
+    const cards = page.getByRole('main').getByRole('listitem');
+    await expect(cards).toHaveCount(2);
+    await expect(cards.first()).toContainText('Zebra cake');
+    await expect(cards.first()).toContainText('Unsaved changes');
+    await checkPage(page);
+    // She can start another one beside it.
+    await page.getByRole('link', { name: 'Add cake' }).tap();
+    await expect(offer(page, 'Zebra cake')).toBeVisible();
+    await button(page, 'Start another cake').tap();
+    await expect(nameField(page)).toHaveValue('');
+    await page.goBack();
+    await cards.first().getByRole('link').tap();
+    await expect(nameField(page)).toHaveValue('Zebra cake');
+    await save(page).tap();
+    await expect(h1(page, 'Zebra cake')).toBeVisible();
+    expect(await draftsOnPhone(page)).toEqual([]);
+  });
+
+  test('Cancel leaves at once, and Undo brings the edit back', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    await cancel(page).tap();
+    await expect(h1(page, CAKE)).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(page.getByText('Changes discarded')).toHaveCount(0);
+
+    await page.getByRole('link', { name: 'Edit recipe' }).tap();
+    await nameField(page).fill('Other name');
+    await keptOnPhone(page, 'Other name');
+    await cancel(page).tap();
+    await expect(h1(page, CAKE)).toBeVisible();
+    await expect(page.getByText('Changes discarded')).toBeVisible();
+    await expect.poll(() => draftsOnPhone(page)).toEqual([]);
+    await undo(page).tap();
+    await expect(nameField(page)).toHaveValue('Other name');
+    await keptOnPhone(page, 'Other name');
+  });
+
+  test('going back keeps the edit without asking, and the list says so', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    await nameField(page).fill('Other name');
+    await page.goBack();
+    await expect(h1(page, CAKE)).toBeVisible();
+    await expect(page.getByText('Changes discarded')).toHaveCount(0);
+    await page.goBack();
+    const card = page.getByRole('main').getByRole('listitem').filter({ hasText: CAKE });
+    await expect(card).toContainText('Unsaved changes');
+    await card.getByRole('link').tap();
+    await page.getByRole('link', { name: 'Edit recipe' }).tap();
+    await expect(offer(page, 'Other name')).toBeVisible();
+  });
+
+  test('offline she types on, and online again it saves', async ({ her: { page, client }, context }) => {
+    await openEdit(page, client);
+    await context.setOffline(true);
+    await expect(page.getByText(OFFLINE)).toBeVisible();
+    await expect(save(page)).toBeDisabled();
+    await nameField(page).fill('Typed offline');
+    await search(page).fill('pist');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('50');
+    await page.keyboard.press('Enter');
+    await expect(rows(page)).toHaveCount(6);
+    await context.setOffline(false);
+    await expect(save(page)).toBeEnabled({ timeout: 15_000 });
+    await save(page).tap();
+    await expect(h1(page, 'Typed offline')).toBeVisible();
+    await expect.poll(async () => (await stored(client, 'Typed offline'))?.lines.length).toBe(6);
+  });
+
+  test('editing starts only with a connection', async ({ her: { page, client }, context }) => {
+    await seed(client, 'sample');
+    await page.goto('/');
+    await page.getByRole('main').getByRole('link').filter({ hasText: CAKE }).tap();
+    await context.setOffline(true);
+    await expect(page.getByText(OFFLINE)).toBeVisible();
+    await page.getByRole('link', { name: 'Edit recipe' }).tap();
+    await expect(page.getByText('You can edit this recipe as soon as you’re online again.')).toBeVisible();
+    await expect(nameField(page)).toHaveCount(0);
+    await checkPage(page);
+    await context.setOffline(false);
+    await expect(nameField(page)).toHaveValue(CAKE, { timeout: 15_000 });
+  });
+
+  test('a save whose reply is lost ends as saved, without a question', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    await nameField(page).fill('Saved twice');
+    await page.route(SAVE, loseReply);
+    await save(page).tap();
+    await expect(button(page, 'Try again')).toBeVisible();
+    await expect(page.getByText(/Not saved yet/).first()).toBeVisible();
+    await expect(nameField(page)).toHaveValue('Saved twice');
+    await page.unroute(SAVE);
+    await button(page, 'Try again').tap();
+    await expect(h1(page, 'Saved twice')).toBeVisible();
+    await expect(page.getByText('Saved twice saved')).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(await stored(client, 'Saved twice')).toMatchObject({ version: 2 });
+    await expect.poll(() => draftsOnPhone(page)).toEqual([]);
+  });
+
+  test('a save that is refused keeps everything', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    await nameField(page).fill('Refused');
+    await page.route(SAVE, (route) => route.fulfill({ status: 400, json: { code: '22023', message: 'invalid_cake' } }));
+    await save(page).tap();
+    await expect(page.getByText('Couldn’t save. Nothing was changed.')).toBeVisible();
+    await expect(button(page, 'Try again')).toBeEnabled();
+    await expect(nameField(page)).toHaveValue('Refused');
+    // The shell doesn't say it a second time.
+    await expect(page.getByText(/Couldn’t save your change/)).toHaveCount(0);
+    await checkPage(page);
+    await page.unroute(SAVE);
+    await nameField(page).fill('Accepted');
+    await button(page, 'Try again').tap();
+    await expect(h1(page, 'Accepted')).toBeVisible();
+    await expect.poll(async () => (await stored(client, 'Accepted'))?.version).toBe(2);
+  });
+
+  const refuse = (route: Route) => route.fulfill({ status: 400, json: { code: '22023', message: 'invalid_cake' } });
+
+  test('a refused version is offered once, and gone when a later one is saved', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    await nameField(page).fill('Refused');
+    await page.route(SAVE, refuse);
+    await save(page).tap();
+    await expect(page.getByText('Couldn’t save. Nothing was changed.')).toBeVisible();
+    await page.reload();
+    await expect(offer(page, 'Refused')).toBeVisible();
+    await button(page, 'Continue').tap();
+    await nameField(page).fill('Better');
+    await page.unroute(SAVE);
+    await save(page).tap();
+    await expect(h1(page, 'Better')).toBeVisible();
+    await expect.poll(() => draftsOnPhone(page)).toEqual([]);
+    await page.getByRole('link', { name: 'Edit recipe' }).tap();
+    await expect(nameField(page)).toHaveValue('Better');
+
+    // Discarding it is also said once.
+    await nameField(page).fill('Refused again');
+    await page.route(SAVE, refuse);
+    await save(page).tap();
+    await expect(page.getByText('Couldn’t save. Nothing was changed.')).toBeVisible();
+    await page.reload();
+    await button(page, 'Discard').tap();
+    await expect(nameField(page)).toHaveValue('Better');
+    await expect.poll(() => draftsOnPhone(page)).toEqual([]);
+    await expect(page.getByText(/Couldn’t save your change/)).toHaveCount(0);
+  });
+
+  test('Cancel after the question about another device leaves nothing behind', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    await nameField(page).fill('Mine');
+    await elsewhere(client, { tinCm: 24 });
+    await save(page).tap();
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).tap();
+    await cancel(page).tap();
+    await expect(page.getByText('Changes discarded')).toBeVisible();
+    await expect.poll(() => draftsOnPhone(page)).toEqual([]);
+    await page.waitForTimeout(300);
+    await expect(page.getByText(/Couldn’t save your change/)).toHaveCount(0);
+    await expect(page.getByRole('main')).toContainText('24 cm');
+  });
+
+  test('a row she removed comes back with Undo also after saving', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    await amountButton(page, SUGAR).tap();
+    await button(page, `Remove ${SUGAR}`).tap();
+    await save(page).tap();
+    await expect(h1(page, CAKE)).toBeVisible();
+    await undo(page).tap();
+    await expect(rows(page)).toHaveCount(5);
+    await expect(rows(page).nth(1)).toContainText(SUGAR);
+    await save(page).tap();
+    await expect(h1(page, CAKE)).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect.poll(async () => (await stored(client)).lines.length).toBe(5);
+  });
+
+  test('the phone’s keyboard never closes from one ingredient to the next', async ({ her: { page, client } }) => {
+    await openNew(page, client);
+    await search(page).tap();
+    // Whatever has the focus at each drawing. Without a text field the keyboard would go.
+    await page.evaluate(() => {
+      const seen = new Set<string>();
+      Object.assign(window, { seen });
+      const look = () => { seen.add(document.activeElement!.tagName); requestAnimationFrame(look); };
+      look();
+    });
+    await page.keyboard.type('flour');
+    await options(page).first().tap();
+    await expect(amountOf(page, FLOUR)).toBeFocused();
+    await page.keyboard.type('0,5');
+    await unit(page, 'kg').tap();
+    await expect(amountOf(page, FLOUR)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(search(page)).toBeFocused();
+    await page.keyboard.type('Lemons 1 kg');
+    await page.getByRole('option', { name: /^Add/ }).tap();
+    const form = page.getByRole('dialog');
+    await expect(form.getByLabel('What did you pay?')).toBeFocused();
+    await page.keyboard.type('1,99');
+    await form.getByRole('button', { name: 'Save', exact: true }).tap();
+    await expect(amountOf(page, 'Lemons 1 kg')).toBeFocused();
+    expect(await page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen])).toEqual(['INPUT']);
+  });
+
+  test('what she types while it saves is not lost', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    await nameField(page).fill('First');
+    let open = () => {};
+    const opened = new Promise<void>((done) => { open = done; });
+    await page.route(SAVE, async (route) => { await opened; await route.continue(); });
+    await save(page).tap();
+    await nameField(page).fill('First and more');
+    open();
+    await expect.poll(async () => (await stored(client, 'First'))?.version).toBe(2);
+    await expect(save(page)).toBeEnabled();
+    await expect(nameField(page)).toHaveValue('First and more');
+    await save(page).tap();
+    await expect(h1(page, 'First and more')).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('a cake deleted on another device: a new cake, or nothing', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    const question = page.getByRole('dialog', { name: 'This cake was deleted on another device' });
+    await nameField(page).fill('Rescued');
+    await deleteElsewhere(client, 'cakes', CAKE);
+    await save(page).tap();
+    await expect(question).toBeVisible();
+    await checkPage(page);
+    await question.getByRole('button', { name: 'Save it as a new cake' }).tap();
+    await expect(h1(page, 'Rescued')).toBeVisible();
+    await expect.poll(async () => (await stored(client, 'Rescued'))?.version).toBe(1);
+
+    await page.getByRole('link', { name: 'Edit recipe' }).tap();
+    await nameField(page).fill('Given up');
+    await deleteElsewhere(client, 'cakes', 'Rescued');
+    await save(page).tap();
+    await question.getByRole('button', { name: 'Discard my changes' }).tap();
+    await expect(h1(page, 'Cakes')).toBeVisible();
+    expect(await count(client)).toBe(0);
+    await expect.poll(() => draftsOnPhone(page)).toEqual([]);
+  });
+
+  test('an ingredient that left the pantry says so, and the cake still saves', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await deleteElsewhere(client, 'ingredients', SUGAR);
+    const { id } = await stored(client);
+    await page.goto(`/cakes/${id}/edit`);
+    await expect(row(page, SUGAR)).toContainText('Not in your pantry');
+    await expect(row(page, SUGAR)).toContainText('0,16 €');
+    await search(page).fill('sugar');
+    await expect(options(page)).toHaveText(['Add “sugar” to the pantry']);
+    await nameField(page).fill('Still saves');
+    await save(page).tap();
+    await expect(h1(page, 'Still saves')).toBeVisible();
+    await expect.poll(async () => (await stored(client, 'Still saves'))?.lines.length).toBe(5);
+  });
+
+  for (const where of ['a new cake', 'a stored cake'] as const) {
+    test(`her sign-in ends under ${where}, and a new one leads back to it`, async ({ her: { page, client } }) => {
+      if (where === 'a new cake') await openNew(page, client);
+      else await openEdit(page, client);
+      await nameField(page).fill('Before signing in');
+      await search(page).fill('flour');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('250');
+      const session = await page.evaluate(() => Object.entries(localStorage).find(([key]) => key.endsWith('-auth-token'))!);
+      // Without waiting for the draft.
+      await expireSession(page, { refreshToken: 'gone' });
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+      await expect(button(page, 'Sign in with Google')).toBeVisible({ timeout: 15_000 });
+      // Google always returns to the start page.
+      await page.evaluate(([key, value]) => localStorage.setItem(key, value), session);
+      await page.goto('/');
+      await expect(nameField(page)).toHaveValue('Before signing in');
+      await expect(rows(page).last()).toContainText('250 g');
+      await save(page).tap();
+      await expect(h1(page, 'Before signing in')).toBeVisible();
+    });
+  }
+
+  test('only addresses of this app are followed after signing in', async ({ page }) => {
+    const session = await sessionFor(true);
+    for (const address of ['//example.com', 'https://example.com/cakes/new', '/cakes/new/../../x', '/nowhere']) {
+      await page.goto('/');
+      await page.evaluate(([[key, value], path]) => {
+        localStorage.setItem(key, value);
+        sessionStorage.setItem('fofa-return', JSON.stringify({ path }));
+      }, [session, address] as const);
+      await page.goto('/');
+      await expect(h1(page, 'Cakes')).toBeVisible();
+      await expect(page).toHaveURL('/');
+      await page.evaluate(() => localStorage.clear());
+    }
+  });
+
+  test('a draft older than the stored cake says so', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    await nameField(page).fill('Older');
+    await keptOnPhone(page, 'Older');
+    await elsewhere(client, { name: 'Newer' });
+    await page.reload();
+    await expect(offer(page, 'Older')).toBeVisible();
+    await expect(page.getByText('The cake was changed after that')).toBeVisible();
+    await button(page, 'Continue').tap();
+    await expect(nameField(page)).toHaveValue('Older');
+    await save(page).tap();
+    await expect(page.getByRole('dialog', { name: 'Which version is right?' })).toBeVisible();
+  });
+
+  test('a price from the cake page is not an unfinished edit', async ({ her: { page, client, account } }) => {
+    await openEdit(page, client);
+    const cake = await stored(client);
+    // As an earlier version of the cake page kept it.
+    await page.evaluate(({ id, cake }) => new Promise<void>((resolve) => {
+      const open = indexedDB.open('fofa-drafts');
+      open.onupgradeneeded = () => open.result.createObjectStore('drafts');
+      open.onsuccess = () => {
+        const write = open.result.transaction('drafts', 'readwrite');
+        write.objectStore('drafts').put({ cake: { ...cake, myPrice: 70 }, changedAt: new Date().toISOString(), source: 'price' }, `${id}/${cake.id}/price`);
+        write.oncomplete = () => { open.result.close(); resolve(); };
+      };
+    }), { id: account.id, cake });
+    await cancel(page).tap();
+    await page.getByRole('link', { name: 'Edit recipe' }).tap();
+    await expect(nameField(page)).toHaveValue(CAKE);
+    await expect(button(page, 'Continue')).toHaveCount(0);
+  });
+
+  test('“Look at it” opens her unsaved version at once', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    await nameField(page).fill('Hers');
+    let open = () => {};
+    const opened = new Promise<void>((done) => { open = done; });
+    await page.route(SAVE, async (route) => {
+      await opened;
+      await route.fulfill({ status: 400, json: { code: '22023', message: 'invalid_cake' } });
+    });
+    await save(page).tap();
+    // She has left before the answer comes.
+    await page.goBack();
+    await expect(h1(page, 'Hers')).toBeVisible();
+    open();
+    await page.getByRole('button', { name: 'Look at it' }).tap();
+    await expect(nameField(page)).toHaveValue('Hers');
+    await page.unroute(SAVE);
+    await save(page).tap();
+    await expect(h1(page, 'Hers')).toBeVisible();
+    await expect.poll(async () => (await stored(client, 'Hers'))?.version).toBe(2);
+    await expect.poll(() => draftsOnPhone(page)).toEqual([]);
+  });
+
+  test('a cost she empties is never saved as nothing', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    await page.getByRole('button', { name: /^Costs for this cake/ }).tap();
+    await page.getByLabel('Your hours').fill('');
+    await expect(totals(page)).not.toContainText('Suggested price');
+    await page.getByRole('button', { name: /^Costs for this cake/ }).tap();
+    await save(page).tap();
+    await expect(page.getByText('Enter 0 or more for the hours.')).toBeVisible();
+    await expect(page.getByLabel('Your hours')).toBeFocused();
+    await page.getByLabel('Your hours').fill('3');
+    await page.getByLabel('Tin size').fill('about 20');
+    await save(page).tap();
+    await expect(page.getByText('Enter a tin size above 0.')).toBeVisible();
+    await expect(page.getByLabel('Tin size')).toHaveValue('about 20');
+    expect((await stored(client)).version).toBe(1);
+    // No tin at all is fine.
+    await page.getByLabel('Tin size').fill('');
+    await save(page).tap();
+    await expect(h1(page, CAKE)).toBeVisible();
+    await expect.poll(() => stored(client)).toMatchObject({ labourHours: 3, tinCm: null });
+  });
+
+  test('the drawing follows the name, and nothing moves', async ({ her: { page } }) => {
+    await openNew(page);
+    const picture = page.locator('[data-picture]');
+    const places = () => page.evaluate(() => ['[data-picture]', 'h1', 'input', '[role=combobox]']
+      .map((what) => { const { x, y, width, height } = document.querySelector(what)!.getBoundingClientRect(); return [x, y, width, height]; }));
+    const [before, plain] = [await places(), await picture.innerHTML()];
+    await nameField(page).fill('Pistachio cheesecake');
+    await expect.poll(() => picture.innerHTML()).not.toBe(plain);
+    expect(await places()).toEqual(before);
+  });
+
+  test('with the keyboard open: the search, its best matches and what it costs so far', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    for (const [width, height] of [[390, 510], [360, 440]] as const) {
+      await page.setViewportSize({ width, height: 800 });
+      await search(page).tap();
+      await page.setViewportSize({ width, height });
+      await search(page).fill('');
+      await page.keyboard.type('a');
+      await expect(options(page).first()).toBeVisible();
+      await expect.poll(async () => {
+        const bar = (await totals(page).boundingBox())!;
+        const field = (await search(page).boundingBox())!;
+        const third = (await options(page).nth(2).boundingBox())!;
+        const top = (await page.locator('[data-bar]').boundingBox())!;
+        return field.y >= top.y + top.height && third.y + third.height <= bar.y && bar.y + bar.height <= height;
+      }).toBe(true);
+      // The same while she types the amount.
+      await page.keyboard.press('Enter');
+      const amount = page.getByRole('textbox', { name: /^Amount of/ });
+      await expect(amount).toBeFocused();
+      await expect.poll(async () => {
+        const bar = (await totals(page).boundingBox())!;
+        const field = (await amount.boundingBox())!;
+        return field.y > 60 && field.y + field.height <= bar.y;
+      }).toBe(true);
+      await page.keyboard.type('5');
+      await page.keyboard.press('Enter');
+    }
+  });
+
+  test('before she types, the search offers what she uses most', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    const { ingredients } = await loadWorkspace(client);
+    const butter = ingredients.find(({ name }) => name.startsWith('Unsalted'))!;
+    for (const name of ['One', 'Two']) {
+      await saveCake(client, { ...newCake(crypto.randomUUID(), DEFAULT_SETTINGS), name, lines: [{ ingredientId: butter.id, amount: 100, unit: 'g' }] });
+    }
+    await page.goto('/cakes/new');
+    await search(page).tap();
+    await expect(options(page).first()).toContainText('Unsalted butter 250 g');
+    // Enter with nothing typed picks nothing.
+    await page.keyboard.press('Enter');
+    await expect(rows(page)).toHaveCount(0);
+    await search(page).tap();
+    await options(page).first().tap();
+    await expect(amountOf(page, 'Unsalted butter 250 g')).toBeFocused();
+    await page.keyboard.type('125');
+    await page.keyboard.press('Enter');
+    await expect(options(page).filter({ hasText: 'Unsalted' })).toHaveCount(0);
+    // The arrow keys choose, and Escape closes.
+    await page.keyboard.type('cr');
+    await page.keyboard.press('ArrowDown');
+    await expect(options(page).nth(1)).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Escape');
+    await expect(options(page)).toHaveCount(0);
+  });
+
+  test('saved without a connection to the database, it saves itself once that is back', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    await nameField(page).fill('By itself');
+    await cutOff(page);
+    await save(page).tap();
+    await expect(button(page, 'Try again')).toBeVisible();
+    await reconnect(page);
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(h1(page, 'By itself')).toBeVisible({ timeout: 20_000 });
+    expect(await stored(client, 'By itself')).toMatchObject({ version: 2 });
+  });
+});
