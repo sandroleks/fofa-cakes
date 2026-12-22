@@ -1,7 +1,7 @@
 // A browser of its own, with its data in a folder, that can be killed like an app on
 // a phone: no page hears about it, and nothing more is written.
 import { spawn } from 'node:child_process';
-import { chromium, type BrowserContext } from '@playwright/test';
+import { chromium, type BrowserContext, type Page } from '@playwright/test';
 
 export async function ownBrowser(folder: string): Promise<{ context: BrowserContext; kill(): Promise<void> }> {
   // Playwright knows which browser it has installed; this only asks for its path.
@@ -34,3 +34,24 @@ export async function ownBrowser(folder: string): Promise<{ context: BrowserCont
     },
   };
 }
+
+/** Starts a browser of its own, signed in as she is on `page`. Again on the same folder: she opens Fofa once more. */
+export async function killable(page: Page, folder: string): Promise<() => Promise<{ page: Page; kill(): Promise<void> }>> {
+  const session = await page.evaluate(() => Object.entries(localStorage).find(([key]) => key.endsWith('-auth-token'))!);
+  return async () => {
+    const browser = await ownBrowser(folder);
+    const own = await browser.context.newPage();
+    await own.addInitScript(([key, value]) => localStorage.setItem(key, value), session);
+    return { page: own, kill: browser.kill };
+  };
+}
+
+/** What IndexedDB holds by now, as one text. localStorage may not be on the disk yet. */
+export const inDatabase = (page: Page, name: string, table: string) => page.evaluate(({ name, table }) =>
+  new Promise<string>((resolve) => {
+    const open = indexedDB.open(name);
+    open.onsuccess = () => {
+      const rows = open.result.transaction(table).objectStore(table).getAll();
+      rows.onsuccess = () => { open.result.close(); resolve(JSON.stringify(rows.result)); };
+    };
+  }), { name, table });

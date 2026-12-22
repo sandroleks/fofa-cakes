@@ -1,64 +1,54 @@
-// Unsaved versions of cakes, kept on this phone. One cake can have several: the
-// one from the editor, and one for each change that failed.
-import { del, delMany, entries, keys, set } from 'idb-keyval';
-import { sameCake } from '../domain/recipe';
-import type { ShownCake } from '../domain/types';
-import { onPhone } from './limit';
+// Unsaved versions of cakes, kept on this phone (see twice.ts). One cake can have
+// several: the one from the editor, and one for each change that failed.
+import { newCake, sameCake } from '../domain/recipe';
+import type { Cake, Settings, ShownCake } from '../domain/types';
 import { isCake, isObject } from './shape';
+import { keptTwice, now, type Damaged } from './twice';
 
 export interface Draft {
   /** `version` is the one she started from; 0 is a new cake. */
   cake: ShownCake;
+  /** The stored cake her edit started from, when the editor kept it. */
+  base?: Cake;
   /** When she made the change. */
   changedAt: string;
   /** `edit` for the editor, or the id of the change that failed (also `cake.after`). */
   source: string;
 }
 
-// Nothing here throws, and nothing waits for ever for a storage that hangs.
-const drafts = onPhone('fofa-drafts', 'drafts');
-const key = (accountId: string, cakeId: string, source: string) => `${accountId}/${cakeId}/${source}`;
+const place = keptTwice('fofa-drafts', 'drafts', isDraft, ({ changedAt }) => changedAt);
+const idOf = (cakeId: string, source: string) => `${cakeId}/${source}`;
 
-/** False when this phone can't keep it: the caller must say so. */
-export function keepDraft(
-  accountId: string, cake: ShownCake, source = 'edit', changedAt = new Date().toISOString(),
+/**
+ * Call it with every change she makes: it is safe from the moment of the call. False
+ * when this phone can't keep it: the caller must say so.
+ */
+export async function keepDraft(
+  accountId: string, cake: ShownCake, source = 'edit', changedAt = now(), base?: Cake,
 ): Promise<boolean> {
-  return drafts(async (store) => {
-    await set(key(accountId, cake.id, source), { cake, changedAt, source } satisfies Draft, store);
-    return true;
-  }, false);
+  // In one piece, so that neither is ever there without the other.
+  const kept = place.put(accountId, idOf(cake.id, source), { cake, changedAt, source, ...(base && { base }) });
+  return (await kept.later) || kept.now;
 }
 
+/** Gone from the moment of the call. */
 export function dropDraft(accountId: string, cakeId: string, source = 'edit'): Promise<void> {
-  // When storage fails nothing was kept, so there is nothing to drop.
-  return drafts((store) => del(key(accountId, cakeId, source), store), undefined);
+  return place.drop(accountId, idOf(cakeId, source));
 }
 
 /**
  * After a save: drops the drafts of a cake that hold just what was saved, and says
  * which. Looking and dropping are one step, so what she typed meanwhile stays.
  */
-export function dropIfSame(accountId: string, cakeId: string, saved: ShownCake): Promise<string[]> {
-  const start = key(accountId, cakeId, '');
-  return drafts((store) => store('readwrite', (rows) => new Promise<string[]>((resolve, reject) => {
-    const dropped: string[] = [];
-    rows.openCursor(IDBKeyRange.bound(start, `${start}\uffff`)).onsuccess = (event) => {
-      const cursor = (event.target as IDBRequest<IDBCursorWithValue | null>).result;
-      if (!cursor) return;
-      if (isDraft(cursor.value) && sameCake(cursor.value.cake, saved)) {
-        dropped.push(cursor.value.source);
-        cursor.delete();
-      }
-      cursor.continue();
-    };
-    rows.transaction.oncomplete = () => resolve(dropped);
-    rows.transaction.onabort = () => reject(rows.transaction.error);
-  })), []);
+export async function dropIfSame(accountId: string, cakeId: string, saved: ShownCake): Promise<string[]> {
+  const start = idOf(cakeId, '');
+  const dropped = await place.dropWhere(accountId, start, ({ cake }) => sameCake(cake, saved));
+  return dropped.map((id) => id.slice(start.length));
 }
 
-/** Newest first. Damaged ones are skipped, never deleted. Empty when storage fails. */
+/** Newest first. Damaged ones are skipped, never deleted. */
 export async function allDrafts(accountId: string): Promise<Draft[]> {
-  return (await readDrafts(accountId))?.drafts ?? [];
+  return (await readDrafts(accountId)).drafts;
 }
 
 /** The drafts of one cake, newest first. */
@@ -66,23 +56,20 @@ export async function draftsFor(accountId: string, cakeId: string): Promise<Draf
   return (await allDrafts(accountId)).filter((draft) => draft.cake.id === cakeId);
 }
 
-/** Also says how many can't be read. Null when storage fails. */
-export function readDrafts(accountId: string): Promise<{ drafts: Draft[]; damaged: number } | null> {
-  return drafts(async (store) => {
-    const found = (await entries<string, unknown>(store)).filter(([id]) => id.startsWith(`${accountId}/`));
-    const sound = found.map(([, value]) => value).filter(isDraft);
-    return {
-      drafts: sound.sort((a, b) => b.changedAt.localeCompare(a.changedAt)),
-      damaged: found.length - sound.length,
-    };
-  }, null);
+/** `unreadable`: the phone didn't answer, so there may be more. */
+export async function readDrafts(accountId: string): Promise<{ drafts: Draft[]; damaged: Damaged[]; unreadable: boolean }> {
+  const { found, damaged, unreadable } = await place.read(accountId);
+  // What she typed counts, also when the cake it started from is damaged.
+  const drafts = found.map(({ base, ...draft }) => (isCake(base) ? { ...draft, base } : draft));
+  return { drafts, damaged, unreadable };
 }
 
 /** For signing out: every draft of this account goes, the damaged ones too. */
-export function dropAllDrafts(accountId: string): Promise<void> {
-  return drafts(async (store) => {
-    await delMany((await keys<string>(store)).filter((id) => id.startsWith(`${accountId}/`)), store);
-  }, undefined);
+export const dropAllDrafts = place.clear;
+
+/** Whether she would lose something with it: it isn't the stored cake, or an empty new one. */
+export function isUnsaved(cake: Cake, cakes: readonly Cake[], settings: Settings): boolean {
+  return !sameCake(cake, cakes.find(({ id }) => id === cake.id) ?? newCake(cake.id, settings));
 }
 
 function isDraft(value: unknown): value is Draft {

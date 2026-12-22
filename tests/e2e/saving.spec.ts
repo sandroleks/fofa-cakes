@@ -6,7 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadWorkspace } from '../../src/data/workspace';
 import { newCake } from '../../src/domain/recipe';
 import { DEFAULT_SETTINGS, type Ingredient, type ShownCake } from '../../src/domain/types';
-import { ownBrowser } from './browser';
+import { inDatabase, killable } from './browser';
 import { api, cutOff, onDevice, reconnect, sessionFor } from './device';
 import type {} from './harness/main';
 import { expect, seed, test } from './session';
@@ -552,6 +552,166 @@ test('what another tab stores while she signs out goes too', async ({ her: { pag
   await expect.poll(async () => (await onDevice(page)).includes('Late')).toBe(false);
 });
 
+test.describe('a recipe she is entering', () => {
+  const RECIPE = ['Honey cake', '"tinCm":23', '"amount":350', '"amount":75'];
+
+  /** A new cake with a name, a tin and two ingredients, the last amount still open. */
+  async function enter(page: Page, home = '') {
+    await page.goto(`${home}/cakes/new`);
+    const name = page.getByLabel('Cake name');
+    await name.fill('');
+    await name.pressSequentially('Honey cake');
+    const tin = page.getByLabel(/tin/i).first();
+    await tin.fill('');
+    await tin.pressSequentially('23');
+    const search = page.getByRole('combobox', { name: 'Add an ingredient' });
+    for (const [text, amount] of [['flour', '350'], ['sugar', '7']] as const) {
+      await search.fill(text);
+      await search.press('Enter');
+      const field = page.getByRole('textbox', { name: /^Amount of/ });
+      await expect(field).toBeFocused();
+      await field.pressSequentially(amount);
+      if (text === 'flour') await field.press('Enter');
+    }
+  }
+  async function hasAll(page: Page, last = '7 g') {
+    await expect(page.getByLabel('Cake name')).toHaveValue('Honey cake');
+    await expect(page.getByLabel(/tin/i).first()).toHaveValue('23');
+    const rows = page.getByRole('list', { name: 'Recipe' }).getByRole('listitem');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText('350 g');
+    await expect(rows.last()).toContainText(last);
+  }
+
+  test('is whole when the browser is killed at the last letter', async ({ her: { page, client } }, info) => {
+    await seed(client, 'sample');
+    await page.goto('/');
+    const start = await killable(page, info.outputPath('browser'));
+    const home = new URL(page.url()).origin;
+    const first = await start();
+    try {
+      await first.page.goto(home);
+      await expect(first.page.getByText(CAKE).first()).toBeVisible();
+      await enter(first.page, home);
+      // Nothing may depend on a pause after the last letter: from here on, none ends.
+      await first.page.evaluate(() => { Object.assign(window, { setTimeout: () => 0 }); });
+      await first.page.getByRole('textbox', { name: /^Amount of/ }).pressSequentially('5');
+      await expect.poll(async () => {
+        const kept = await inDatabase(first.page, 'fofa-drafts', 'drafts');
+        return RECIPE.filter((part) => !kept.includes(part));
+      }).toEqual([]);
+    } finally {
+      await first.kill();
+    }
+    const second = await start();
+    try {
+      await second.page.goto(`${home}/cakes/new`);
+      await second.page.getByRole('button', { name: 'Continue' }).click();
+      await hasAll(second.page, '75 g');
+    } finally {
+      await second.kill();
+    }
+  });
+
+  test('is kept while she types without a pause, when the browser is killed in the middle', async ({ her: { page, client } }, info) => {
+    await seed(client, 'sample');
+    await page.goto('/');
+    const home = new URL(page.url()).origin;
+    const start = await killable(page, info.outputPath('browser'));
+    const first = await start();
+    let typing: Promise<unknown> = Promise.resolve();
+    try {
+      await first.page.goto(`${home}/cakes/new`);
+      const name = first.page.getByLabel('Cake name');
+      await name.fill('');
+      // Far longer than this test: she doesn't pause once.
+      typing = name.pressSequentially('honey cake with walnuts '.repeat(100), { delay: 50 }).catch(() => {});
+      await expect.poll(() => inDatabase(first.page, 'fofa-drafts', 'drafts')).toContain('honey cake with walnuts honey');
+    } finally {
+      await first.kill();
+      await typing;
+    }
+    const second = await start();
+    try {
+      await second.page.goto(`${home}/cakes/new`);
+      await second.page.getByRole('button', { name: 'Continue' }).click();
+      await expect(second.page.getByLabel('Cake name')).toHaveValue(/^honey cake with walnuts honey/);
+    } finally {
+      await second.kill();
+    }
+  });
+
+  test('stays in the list with an emptied field, new or stored, and opens as she left it', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await enter(page);
+    const hours = page.getByLabel('Your hours');
+    await page.getByRole('button', { name: /^Costs for this cake/ }).press('Enter');
+    await hours.fill('');
+    await page.goto('/');
+    const cards = page.getByRole('main').getByRole('listitem');
+    await expect(cards.filter({ hasText: 'Honey cake' })).toContainText('Unsaved changes');
+
+    const { id } = await stored(client);
+    await page.goto(`/cakes/${id}/edit`);
+    await expect(page.getByLabel('Cake name')).toHaveValue(CAKE);
+    await page.getByLabel('Cake name').fill('Basque, but better');
+    await page.getByRole('button', { name: /^Costs for this cake/ }).press('Enter');
+    await hours.fill('');
+    await page.goto('/');
+    await expect(cards.filter({ hasText: CAKE })).toContainText('Unsaved changes');
+    await page.goto(`/cakes/${id}/edit`);
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByLabel('Cake name')).toHaveValue('Basque, but better');
+
+    await page.goto('/cakes/new');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await hasAll(page);
+  });
+
+  test('is whole after a reload at the last letter, and signing out right then names it', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await enter(page);
+    await page.goto('/settings');
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet).toContainText('You have unsaved changes to Honey cake. Sign out and lose them?');
+    await sheet.getByRole('button', { name: 'Stay' }).click();
+    await page.goto('/cakes/new');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await hasAll(page);
+
+    await page.goto('/settings');
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await sheet.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
+    await expect.poll(async () => (await onDevice(page)).includes('Honey cake')).toBe(false);
+  });
+});
+
+test('the price of an ingredient is never written over one this phone hasn’t heard of, also not by Undo', async ({ her: { page, client } }) => {
+  await open(page, client);
+  const flour = (await loadWorkspace(client)).ingredients[0]!;
+  const price = async () => (await loadWorkspace(client)).ingredients.find((item) => item.id === flour.id)!.price;
+  const mine = { ...flour, price: 0.99 };
+  const saveOver = (item: Ingredient, from: Ingredient) => page.evaluate(({ item, from }) =>
+    window.fofa.save.ingredient(item, from).then((result) => result.kind), { item, from });
+  // Shown at once, while the database is still being asked.
+  const gate = await hold(page, INGREDIENTS);
+  const saving = saveOver(mine, flour);
+  await expect.poll(() => page.evaluate((id) => window.fofa.workspace.ingredient(id)!.price, flour.id)).toBe(0.99);
+  gate.open();
+  expect(await saving).toBe('saved');
+
+  expect((await client.from('ingredients').update({ price: 1.29, note: 'Mill' }).eq('id', flour.id)).error).toBeNull();
+  expect(await saveOver(flour, mine)).toBe('refused');
+  expect(await price()).toBe(1.29);
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText(/is now 1,29\s€, changed on another device/);
+  await alert.getByRole('button', { name: 'Use mine' }).tap();
+  await expect.poll(price).toBe(flour.price);
+  expect((await loadWorkspace(client)).ingredients.find((item) => item.id === flour.id)!.note).toBe('Mill');
+});
+
 test.describe('a price', () => {
   const FIELD = `?price&cake=${encodeURIComponent(CAKE)}&every=1000`;
   const field = (page: Page) => page.getByLabel('Her price');
@@ -603,33 +763,19 @@ test.describe('a price', () => {
 
   test('half typed survives when the whole browser is killed', async ({ her: { page, client } }, info) => {
     await openPrice(page, client);
-    const session = await page.evaluate(() => Object.entries(localStorage).find(([key]) => key.endsWith('-auth-token'))!);
-    const folder = info.outputPath('browser');
-    /** A browser with a folder of its own, that can be killed as a phone does it. */
-    const start = async () => {
-      const browser = await ownBrowser(folder);
-      const own = await browser.context.newPage();
-      await own.addInitScript(([key, value]) => localStorage.setItem(key, value), session);
-      await ready(own, FIELD);
-      return { ...browser, page: own };
-    };
+    const start = await killable(page, info.outputPath('browser'));
     const first = await start();
     try {
+      await ready(first.page, FIELD);
       await first.page.getByLabel('Her price').fill('');
       await first.page.getByLabel('Her price').pressSequentially('75');
-      // As soon as IndexedDB has the last key. localStorage is then not on the disk yet.
-      await expect.poll(() => first.page.evaluate(() => new Promise<unknown>((resolve) => {
-        const open = indexedDB.open('fofa-typed');
-        open.onsuccess = () => {
-          const rows = open.result.transaction('typed').objectStore('typed').getAll();
-          rows.onsuccess = () => { open.result.close(); resolve(rows.result.map((row: { price?: number }) => row.price)); };
-        };
-      }))).toEqual([75]);
+      await expect.poll(() => inDatabase(first.page, 'fofa-typed', 'typed')).toContain('"price":75');
     } finally {
       await first.kill();
     }
     const second = await start();
     try {
+      await ready(second.page, FIELD);
       await expect(unfinished(second.page)).toContainText(`You were typing 75,00 € for ${CAKE}.`);
       expect((await stored(client)).myPrice).toBe(65);
     } finally {

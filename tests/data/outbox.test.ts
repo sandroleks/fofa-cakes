@@ -64,6 +64,17 @@ describe('the outbox on this phone', () => {
     expect(await outbox.find('1')).toEqual({ entry: undefined, finished: undefined });
   });
 
+  it('removes a saved change also when there is no room for its result', async () => {
+    const outbox = deviceOutbox('q');
+    await outbox.put(entry('1', 1));
+    const full = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
+      throw new DOMException('Full.', 'QuotaExceededError');
+    });
+    await outbox.finish('1', { version: 2, at: Date.now() });
+    full.mockRestore();
+    expect((await load(outbox)).entries).toEqual([]);
+  });
+
   it('keeps a change that failed as failed', async () => {
     const outbox = deviceOutbox('e');
     const failed = { ...entry('1', 1), failed: { kind: 'refused' as const, message: 'No.', draft: false } };

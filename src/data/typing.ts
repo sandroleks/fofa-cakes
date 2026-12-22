@@ -46,10 +46,13 @@ export function createTyping(accountId: string) {
     async start(): Promise<void> {
       const { typed, damaged } = await readTyped(accountId);
       for (const one of typed) {
-        if (!touched.has(one.cake.id) && !known.has(one.cake.id)) known.set(one.cake.id, { typed: one });
+        // She is typing there, or it is offered already.
+        if (known.has(one.cake.id)) continue;
+        if (touched.has(one.cake.id)) dropTyped(accountId, one);
+        else known.set(one.cake.id, { typed: one });
       }
-      reports = damaged.map(({ cakeId, name }) => ({
-        id: DAMAGED + cakeId, keepOpen: false,
+      reports = damaged.map(({ id, name }) => ({
+        id: DAMAGED + id, keepOpen: false,
         text: name ? `Couldn’t read the price you were typing for ${name}.` : 'Couldn’t read a price you were typing.',
       }));
       emit();

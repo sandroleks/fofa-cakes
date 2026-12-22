@@ -229,7 +229,6 @@ export function Editor({ start }: { start: Start }) {
       goOnFrom(problem.mine);
       // With the mark of what failed, so that a later save clears both, also after a restart.
       draft.keep(latest.current.cake, source);
-      draft.flush();
     }
     if (problem.kind === 'refused') setRefused(problem.message);
     else setQuestion(problem);
@@ -274,7 +273,6 @@ export function Editor({ start }: { start: Start }) {
     const { cake: sent } = latest.current;
     // First of all on this phone. The saver clears it once this very version is stored.
     draft.keep(sent, source);
-    draft.flush();
     await settle(sent, save.cake(sent, { onProblem }));
   };
 
@@ -307,7 +305,6 @@ export function Editor({ start }: { start: Start }) {
     const { after: _after, ...rest } = now;
     const copy: Cake = { ...rest, id: crypto.randomUUID(), legacyId: null, version: 0 };
     change((all) => ({ ...all, cake: copy }));
-    draft.flush();
     void settle(copy, save.cake(copy, { onProblem }));
     giveUp(now, mine);
   };

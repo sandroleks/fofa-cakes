@@ -795,6 +795,97 @@ describe('ingredients and settings', () => {
   });
 });
 
+describe('an ingredient, with the value she started from', () => {
+  const elsewhere = (fields: Partial<Ingredient>): Result => ({ kind: 'changed-elsewhere', theirs: { ...flour, ...fields } });
+  const item = (saver: ReturnType<typeof setup>['saver']) => saver.view()!.ingredients[0]!;
+
+  it('is shown at once, and compared also the first time', async () => {
+    const { saver, last } = setup();
+    void saver.ingredient({ ...flour, price: 0.99 }, flour);
+    expect(item(saver).price).toBe(0.99);
+    await settle();
+    expect(last()).toMatchObject({ late: true, change: { item: { price: 0.99 }, from: { price: 0.89 } } });
+  });
+
+  it('changes only her fields, on what is here and on what this phone hadn’t heard of', async () => {
+    const { saver, queryClient, last, answer, texts, device } = setup();
+    queryClient.setQueryData<Workspace>(KEY, { ...stored(), ingredients: [{ ...flour, name: 'Flour T55' }] });
+    const result = saver.ingredient({ ...flour, price: 0.99 }, flour);
+    expect(item(saver)).toMatchObject({ name: 'Flour T55', price: 0.99 });
+    await settle();
+    await answer(elsewhere({ name: 'Flour T55', note: 'Mill' }));
+    expect(last()).toMatchObject({ late: true, change: { item: { name: 'Flour T55', price: 0.99, note: 'Mill' } } });
+    expect([...device.entries.values()]).toMatchObject([{ change: { item: { note: 'Mill' }, from: { note: 'Mill', price: 0.89 } } }]);
+    await answer();
+    await expect(result).resolves.toMatchObject({ kind: 'saved' });
+    expect(item(saver)).toMatchObject({ name: 'Flour T55', price: 0.99, note: 'Mill' });
+    expect(texts()).toEqual([]);
+  });
+
+  it.each([
+    ['the price', { price: 0.99 }, { price: 1.29, note: 'Mill' }, /^The price of Flour is now 1,29\s€, changed on another device\. Yours was 0,99\s€\.$/],
+    // A price belongs to its package: hers on theirs would make every cake wrong without a word.
+    ['the price and its package', { price: 0.99 }, { amount: 500, unit: 'g' as const }, /Now: price 0,89\s€, package 500 g\. Yours: price 0,99\s€, package 1 kg\.$/],
+  ])('asks when both changed %s, and hers then changes nothing else', async (_what, mine, theirs, text) => {
+    const { saver, answer, texts, last } = setup();
+    void saver.ingredient({ ...flour, ...mine }, flour);
+    await settle();
+    await answer(elsewhere(theirs));
+    expect(item(saver)).toMatchObject(theirs);
+    expect(texts()).toEqual([expect.stringMatching(text)]);
+    await saver.insist(saver.reports()[0]!.id);
+    await settle();
+    expect(last()).toMatchObject({ late: true, change: { item: { ...theirs, ...flour, ...mine, note: 'note' in theirs ? 'Mill' : '' }, from: theirs } });
+    // Changed once more in between: asked again.
+    await answer(elsewhere({ ...theirs, price: 2 }));
+    expect(texts()).toHaveLength(1);
+  });
+
+  it('asks about a newer price that is already here, without sending hers', async () => {
+    const { saver, queryClient, answer, texts, last } = setup();
+    queryClient.setQueryData<Workspace>(KEY, { ...stored(), ingredients: [{ ...flour, price: 1.29 }] });
+    // Undo: back from the 0,99 that she saved.
+    void saver.ingredient(flour, { ...flour, price: 0.99 });
+    await settle();
+    expect(last().change).toMatchObject({ from: { price: 0.99 } });
+    await answer(elsewhere({ price: 1.29 }));
+    expect(texts()).toEqual([expect.stringMatching(/is now 1,29\s€, changed on another device\. Yours was 0,89\s€\.$/)]);
+    expect(item(saver).price).toBe(1.29);
+  });
+
+  it('is saved already when they chose the same', async () => {
+    const { saver, answer, calls, texts } = setup();
+    const result = saver.ingredient({ ...flour, price: 0.99, checkedOn: '2026-12-22' }, flour);
+    await settle();
+    await answer(elsewhere({ price: 0.99, checkedOn: '2026-12-22', note: 'Mill' }));
+    await expect(result).resolves.toMatchObject({ kind: 'saved' });
+    expect(calls).toHaveLength(1);
+    expect(item(saver).note).toBe('Mill');
+    expect(texts()).toEqual([]);
+  });
+
+  it('keeps its start through two quick changes, and compares both', async () => {
+    const { saver, last, answer, texts } = setup();
+    void saver.settings({ ...DEFAULT_SETTINGS, hourlyRate: 20 });
+    void saver.ingredient({ ...flour, price: 0.99 }, flour);
+    void saver.ingredient({ ...item(saver), note: 'Mill' }, item(saver));
+    await settle();
+    await answer();
+    expect(last()).toMatchObject({ late: true, change: { item: { price: 0.99, note: 'Mill' }, from: { price: 0.89, note: '' } } });
+    await answer(elsewhere({ name: 'Flour T55' }));
+    expect(last().change).toMatchObject({ item: { name: 'Flour T55', price: 0.99, note: 'Mill' } });
+    expect(texts()).toEqual([]);
+  });
+
+  it('asks before bringing back one that was deleted there', async () => {
+    const { saver, answer, texts } = setup();
+    void saver.ingredient({ ...flour, price: 0.99 }, flour);
+    await settle();
+    await answer(elsewhere({ deletedAt: '2026-12-22T10:00:00Z' }));
+    expect(texts()).toEqual([expect.stringMatching(/^Flour was deleted on another device\. Yours was 0,99\s€\.$/)]);
+  });
+});
+
 describe('delete and Undo', () => {
   it('hides at once, and shows again when refused', async () => {
     const { saver, cakes, fail, texts } = setup();
