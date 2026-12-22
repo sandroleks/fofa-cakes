@@ -14,6 +14,7 @@ import { useToast } from '../../ui/Toast';
 import { useTyping } from '../../ui/typing';
 import { useKeptText } from '../../ui/useKeptText';
 import { IngredientForm } from '../Pantry/IngredientForm';
+import { useReopened } from '../Pantry/unfinished';
 import { CakeCosts, COSTS, useCostFields } from './CakeCosts';
 import {
   addLine, capital, NOT_A_NUMBER, orEmpty, putBack, removeLine, setLine, startUnit, typeFromName,
@@ -96,6 +97,11 @@ export function Editor({ start: opened, unsaved, onOpen }: {
   /** What the database refused is only here. Noted with this visit, so that a reload has it too. */
   const homeless = added.filter(({ id }) => !ingredient(id) && cake.lines.some((line) => line.ingredientId === id));
   useEffect(() => { homeless.forEach(noteAdded); }, [homeless.map(({ id }) => id).join()]);
+  // An ingredient she was adding when the app went away comes after its recipe.
+  useReopened(cake.id, (start) => {
+    if (form) return false;
+    setForm(start);
+  });
 
   const show = (part: Part) => setShown((now) => (now.has(part) ? now : new Set([...now, part])));
   const set = (fields: Partial<Cake>) => change((now) => ({ ...now, cake: { ...now.cake, ...fields } }));
@@ -334,9 +340,11 @@ export function Editor({ start: opened, unsaved, onOpen }: {
       {form && (
         <IngredientForm
           start={form}
+          recipe={cake.id}
           onSaved={(item) => {
             setAdded([...added.filter(({ id }) => id !== item.id), item]);
-            if (form.id === undefined) pick(item);
+            // One that was refused before, and is tried again, has its row already.
+            if (!cake.lines.some((line) => line.ingredientId === item.id)) pick(item);
           }}
           onClose={(rest) => {
             const asked = form;

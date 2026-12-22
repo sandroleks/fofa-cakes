@@ -6,6 +6,7 @@ import { saveCake } from '../../src/data/saveCake';
 import { loadWorkspace } from '../../src/data/workspace';
 import { newCake } from '../../src/domain/recipe';
 import { DEFAULT_SETTINGS, type Cake } from '../../src/domain/types';
+import { inDatabase, killable } from './browser';
 import { cutOff, expireSession, onDevice, reconnect, sessionFor } from './device';
 import { expect, seed, test } from './session';
 
@@ -265,7 +266,8 @@ test.describe('on a phone', () => {
     const form = page.getByRole('dialog');
     await expect(form.getByLabel('Name')).toHaveValue('Lemons');
     await form.getByLabel('What did you pay?').fill('1,99');
-    await form.getByLabel(/amount/i).first().fill('500');
+    await form.getByLabel('Package').fill('500');
+    await form.getByRole('combobox', { name: 'Unit' }).selectOption('g');
     await form.getByRole('button', { name: 'Save', exact: true }).tap();
     await expect(form).toHaveCount(0);
     await expect(page).toHaveURL('/cakes/new');
@@ -331,6 +333,76 @@ test.describe('on a phone', () => {
     await expect(form.getByLabel('What did you pay?')).toHaveValue('1,99');
   });
 
+  test('an ingredient she was adding to a recipe is still there after a reload', async ({ her: { page, client } }) => {
+    await openNew(page, client);
+    await nameField(page).fill('Lemon cake');
+    await search(page).fill('flour');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('200');
+    await page.keyboard.press('Enter');
+    await search(page).fill('Lemons');
+    await page.getByRole('option', { name: /^Add/ }).tap();
+    const form = page.getByRole('dialog');
+    await form.getByLabel('What did you pay?').fill('1,99');
+    await page.reload();
+    // The recipe first, then the ingredient.
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await button(page, 'Continue').tap();
+    await expect(nameField(page)).toHaveValue('Lemon cake');
+    await expect(page.getByText('You were adding Lemons.')).toBeVisible();
+    await expect(form.getByLabel('What did you pay?')).toHaveValue('1,99');
+    await form.getByLabel('Package').fill('1');
+    await form.getByRole('combobox', { name: 'Unit' }).selectOption('kg');
+    await form.getByRole('button', { name: 'Save', exact: true }).tap();
+    await expect(amountOf(page, 'Lemons')).toBeFocused();
+    await expect(rows(page)).toHaveCount(2);
+    // The closed form takes its step out of the history first.
+    await expect.poll(() => page.evaluate(() => (history.state as { depth?: number } | null)?.depth ?? 0)).toBe(0);
+    // In the pantry it isn't offered again, nor while the recipe waits.
+    await page.goto('/pantry');
+    await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: 'Lemons' })).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('an ingredient she was adding to a recipe is still there when the browser was killed', async ({ her: { page, client } }, info) => {
+    await openNew(page, client);
+    const home = new URL(page.url()).origin;
+    const start = await killable(page, info.outputPath('browser'));
+    const first = await start();
+    try {
+      await first.page.goto(`${home}/cakes/new`);
+      await nameField(first.page).fill('Lemon cake');
+      await search(first.page).fill('Lemons');
+      await first.page.getByRole('option', { name: /^Add/ }).click();
+      await first.page.evaluate(() => { Object.assign(window, { setTimeout: () => 0 }); });
+      await first.page.getByLabel('What did you pay?').pressSequentially('1,99');
+      await expect.poll(() => inDatabase(first.page, 'fofa-forms', 'forms')).toContain('"price":1.99');
+      await expect.poll(() => inDatabase(first.page, 'fofa-drafts', 'drafts')).toContain('Lemon cake');
+    } finally {
+      await first.kill();
+    }
+    const second = await start();
+    try {
+      // The pantry leaves it to the recipe.
+      await second.page.goto(`${home}/pantry`);
+      await expect(second.page.getByRole('main').getByRole('listitem')).toHaveCount(8);
+      await second.page.waitForTimeout(500);
+      await expect(second.page.getByRole('dialog')).toHaveCount(0);
+      await second.page.goto(`${home}/cakes/new`);
+      await button(second.page, 'Continue').click();
+      await expect(second.page.getByText('You were adding Lemons.')).toBeVisible();
+      await expect(second.page.getByLabel('What did you pay?')).toHaveValue('1,99');
+      await second.page.getByLabel('Package').fill('1');
+      await second.page.getByRole('combobox', { name: 'Unit' }).selectOption('kg');
+      await second.page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(amountOf(second.page, 'Lemons')).toBeFocused();
+      await expect(nameField(second.page)).toHaveValue('Lemon cake');
+    } finally {
+      await second.kill();
+    }
+  });
+
   test('a package amount that is missing can be entered from the recipe', async ({ her: { page, client } }) => {
     await seed(client, 'sample');
     const { error } = await client.from('ingredients').update({ amount: null }).eq('name', SUGAR);
@@ -340,7 +412,7 @@ test.describe('on a phone', () => {
     await expect(totals(page)).not.toContainText('Suggested price');
     await button(page, 'Enter it now').tap();
     const form = page.getByRole('dialog');
-    await form.getByLabel('Package amount').fill('1');
+    await form.getByLabel('Package').fill('1');
     await form.getByRole('button', { name: 'Save', exact: true }).tap();
     await expect(row(page, SUGAR)).toContainText('0,16 €');
     await expect(rows(page)).toHaveCount(5);

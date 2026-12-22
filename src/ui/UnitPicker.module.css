@@ -1,0 +1,36 @@
+.picker { position: relative; display: inline-grid; }
+/* The real list lies over what she sees, and is as high as a finger needs. */
+.picker select {
+  position: absolute;
+  z-index: 1;
+  inset: calc((100% - var(--tap)) / 2) -4px;
+  width: calc(100% + 8px);
+  height: var(--tap);
+  margin: 0;
+  opacity: 0;
+  font-size: 17px;
+  cursor: pointer;
+}
+.shown {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 52px;
+  height: 40px;
+  padding: 0 8px 0 12px;
+  border-radius: 11px;
+  background: var(--page);
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background-color 120ms, color 120ms;
+}
+.none .shown { color: var(--muted); font-weight: 600; }
+.ask .shown { background: var(--text); color: var(--page); font-weight: 700; }
+.picker select:active:not(:disabled) + .shown { filter: brightness(0.92); }
+.picker select:focus-visible + .shown { outline: 3px solid var(--accent); outline-offset: 1px; }
+.picker select:disabled { cursor: default; }
+.picker select:disabled + .shown { background: transparent; }
+.picker select:disabled + .shown svg { display: none; }

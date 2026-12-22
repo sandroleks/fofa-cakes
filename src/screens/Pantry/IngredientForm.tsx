@@ -8,20 +8,26 @@
 // `useWorkspace()` by the next drawing, saved or still on its way; if it is refused, the
 // shell tells her. When the panel closes the focus goes back to what opened it: to put it
 // elsewhere, do so in an effect of what `onSaved` adds.
-import { Trash2 } from 'lucide-react';
-import { useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
-import { useSave, useWorkspace } from '../../data/store';
-import { amountText, eur, unitPriceText, unitText } from '../../domain/format';
-import { packageIn, usualUnit } from '../../domain/package';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useLocation } from 'wouter';
+import { dropForm, keepForm, knownForm } from '../../data/forms';
+import { useAccount, useSave, useWorkspace, type SaveOutcome } from '../../data/store';
+import { unitPriceText, unitText } from '../../domain/format';
+import { together } from '../../domain/package';
+import { inPantry, plain } from '../../domain/search';
 import type { Ingredient, Unit } from '../../domain/types';
 import { compatible } from '../../domain/units';
-import { ingredientDrawing, ingredientTint } from '../../drawings/choose';
 import { Button } from '../../ui/Button';
 import { Field } from '../../ui/Field';
 import { NumberField } from '../../ui/NumberField';
 import { Sheet } from '../../ui/Sheet';
+import { UnitPicker } from '../../ui/UnitPicker';
 import styles from './IngredientForm.module.css';
-import { IngredientPicture } from './IngredientPicture';
+import {
+  begin, begunFrom, change, chooseUnit, errorsOf, isOddPrice, isUnsaved, KEYS, NOTHING, todayHere, typeAmount, valuesOf,
+  withPackage, type Content, type Errors, type Typed,
+} from './rules';
+import { holdForm } from './unfinished';
 
 export interface IngredientFormProps {
   /**
@@ -29,9 +35,12 @@ export interface IngredientFormProps {
    * rest of `start` counts as typed by her.
    */
   start: Partial<Ingredient>;
-  onSaved: (item: Ingredient) => void;
+  /** `outcome`: what becomes of it. For `refused` the app has told her, or asked, already. */
+  onSaved: (item: Ingredient, outcome: Promise<SaveOutcome>) => void;
   /** `unsaved`: what she had typed and not saved. Given back as `start`, it is all there again. */
   onClose: (unsaved?: Partial<Ingredient>) => void;
+  /** The cake whose recipe she is in. After a reload the form then waits for that recipe. */
+  recipe?: string;
   /** For adding many: a second button saves, empties the form and keeps it open. */
   another?: boolean;
   /** Shows "Delete" at the end. */
@@ -40,134 +49,142 @@ export interface IngredientFormProps {
   locked?: string | false;
 }
 
-/** What she can change. */
-type Content = Pick<Ingredient, 'name' | 'amount' | 'unit' | 'note' | 'checkedOn'> & { price: number | null };
 type Fields = 'name' | 'price' | 'amount' | 'note';
 
-const KEYS = ['name', 'price', 'amount', 'unit', 'note', 'checkedOn'] as const satisfies (keyof Content)[];
-
-/** What isn't sold by weight. */
-const KIND: Partial<Record<ReturnType<typeof ingredientDrawing>, 'volume' | 'count'>> = {
-  milk: 'volume', cream: 'volume', oil: 'volume', eggs: 'count', box: 'count',
-};
-
-const UNITS: readonly (readonly [Unit, string])[] = [['g', 'g'], ['kg', 'kg'], ['ml', 'ml'], ['L', 'L'], ['piece', 'pieces']];
+const UNITS: readonly { value: Unit; text: string; short?: string }[] = [
+  { value: 'g', text: 'g' }, { value: 'kg', text: 'kg' }, { value: 'ml', text: 'ml' }, { value: 'L', text: 'L' },
+  { value: 'piece', text: 'pieces', short: 'pc' },
+];
 const PER: Record<Unit, string> = { g: 'kg', kg: 'kg', ml: 'litre', L: 'litre', piece: 'piece' };
 
-/** Today on her phone, as YYYY-MM-DD. */
-function today(): string {
-  const now = new Date();
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
-}
-
-/** What she typed, on top of what is stored. */
-interface Typed {
-  /** Only the fields she has changed: the others follow what is stored, also when another device changes it. */
-  mine: Partial<Content>;
-  /** What was stored in those fields when she began to change them. */
-  before: Partial<Content>;
-  /** Text that isn't a number. */
-  wrong: { price?: boolean; amount?: boolean };
-  /** The package comes from the name, so a better name may change it. */
-  fromName: boolean;
-}
-
-const NOTHING: Typed = { mine: {}, before: {}, wrong: {}, fromName: false };
-
-function begin(start: Partial<Ingredient>, stored: Ingredient | undefined): Typed {
-  const typed = KEYS.filter((key) => start[key] !== undefined && start[key] !== stored?.[key]);
-  const mine = Object.fromEntries(typed.map((key) => [key, start[key]])) as Partial<Content>;
-  return withPackage({ ...NOTHING, mine, before: pick(stored, typed) }, stored);
-}
-
-/** Takes the package from the name, unless she has filled it in. */
-function withPackage(typed: Typed, stored: Ingredient | undefined): Typed {
-  const { mine, before, wrong, fromName } = typed;
-  const amount = mine.amount === undefined ? stored?.amount ?? null : mine.amount;
-  const free = fromName || (amount === null && mine.unit === undefined && !wrong.amount);
-  const found = free && mine.name !== undefined ? packageIn(mine.name) : null;
-  if (!found) return typed;
-  return { mine: { ...mine, ...found }, before: { amount: stored?.amount, unit: stored?.unit, ...before }, wrong, fromName: true };
-}
-
-export function IngredientForm({ start, onSaved, onClose, another, onDelete, locked }: IngredientFormProps) {
+export function IngredientForm({ start, onSaved, onClose, another, recipe, onDelete, locked }: IngredientFormProps) {
   const workspace = useWorkspace();
+  const { account } = useAccount();
   const save = useSave();
   const [id, setId] = useState(() => start.id ?? crypto.randomUUID());
   const stored = workspace.ingredient(id);
-  const [typed, setTyped] = useState(() => begin(start, stored));
+  // What was left open the last time goes on, with what it knows about the other device. Text that
+  // wasn't a number isn't kept, so its field is empty now.
+  const [reopened, setReopened] = useState(() => {
+    const kept = knownForm(account.id, id);
+    return kept ? { typed: withPackage({ ...kept.typed, wrong: {} }, stored), name: kept.name } : null;
+  });
+  const [typed, setTyped] = useState<Typed>(() => reopened?.typed ?? begin(start, stored));
+  /** False when this phone can't keep what she types. */
+  const [kept, setKept] = useState(true);
+  const [location] = useLocation();
   /** Goes up each time the form is emptied for the next one. */
   const [round, setRound] = useState(0);
   /** The fields that may show what is wrong: she has left them, or tried to save. */
-  const [left, setLeft] = useState<Partial<Record<Fields, boolean>>>({});
-  const [question, setQuestion] = useState<{ about: 'unit' | 'both'; more: boolean; answered: Answered } | null>(null);
-  const shops = useId();
+  const [left, setLeft] = useState<Partial<Record<Fields | 'unit', boolean>>>({ name: start.name !== undefined });
+  const [question, setQuestion] = useState<{ more: boolean } | null>(null);
+  const [wasDeleted] = useState(stored !== undefined && stored.deletedAt !== null);
+  const labels = useId();
   const refs = {
-    name: useRef<HTMLInputElement>(null), price: useRef<HTMLInputElement>(null),
+    name: useRef<HTMLTextAreaElement>(null), price: useRef<HTMLInputElement>(null),
     amount: useRef<HTMLInputElement>(null), note: useRef<HTMLInputElement>(null),
-  } satisfies Record<Fields, RefObject<HTMLInputElement | null>>;
+  } satisfies Record<Fields, RefObject<HTMLElement | null>>;
+  const picker = useRef<HTMLSelectElement>(null);
+  /** The list was opened for her, because the unit was missing. Once she has chosen she goes on. */
+  const asking = useRef(false);
+  /** The amount as she typed it: "1.000" can be a thousand. */
+  const amountTyped = useRef('');
 
   const content = valuesOf(typed, stored);
   const { name, price, amount, unit, note } = content;
   const errors = errorsOf(content);
-  const shown = (field: keyof typeof errors) => (left[field] ? errors[field] : undefined);
-  const changed = KEYS.some((key) => typed.mine[key] !== undefined && typed.mine[key] !== stored?.[key]) || typed.wrong.price || typed.wrong.amount;
-  /** The shop alone, kept from the one before, is nothing to lose. */
-  const unsaved = stored ? changed : name.trim() !== '' || price !== null || amount !== null || typed.wrong.price || typed.wrong.amount;
+  const shown = (field: keyof Errors) => (left[field] ? errors[field] : undefined);
+  const unsaved = isUnsaved(typed, stored);
+  /** Emptied for the next one, and she has typed nothing yet. */
+  const untouched = round > 0 && !unsaved;
+  const deleted = stored !== undefined && stored.deletedAt !== null;
+
+  // With every letter, before the page can go away.
+  useEffect(() => {
+    // As it was reopened it is there already.
+    if (locked || typed === reopened?.typed) return;
+    if (unsaved) {
+      const { wrong: _wrong, ...content } = typed;
+      const name = stored?.name ?? (typed.mine.name?.trim() || 'an ingredient');
+      void keepForm(account.id, { id, name, typed: content, another: Boolean(another), recipe }).then(setKept);
+    } else void dropForm(account.id, id);
+  }, [typed, id, stored?.name, unsaved, locked, account.id, another, recipe]);
+
+  // The browser puts the field in use in the middle when the keyboard opens. Name, price, package
+  // and the price per kilo belong together, so they come back into sight if they all fit.
+  const form = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const together = () => {
+      const [top, line] = [form.current, form.current?.querySelector('[data-result]')];
+      const body = top?.parentElement;
+      if (!top || !body || !line || document.activeElement === refs.note.current || !top.contains(document.activeElement)) return;
+      if (line.getBoundingClientRect().bottom - top.getBoundingClientRect().top <= body.clientHeight) body.scrollTo({ top: 0 });
+    };
+    let timer = 0;
+    const onResize = () => {
+      requestAnimationFrame(() => requestAnimationFrame(together));
+      window.clearTimeout(timer);
+      timer = window.setTimeout(together, 150);
+    };
+    window.visualViewport?.addEventListener('resize', onResize);
+    return () => {
+      window.clearTimeout(timer);
+      window.visualViewport?.removeEventListener('resize', onResize);
+    };
+  }, []);
+  useEffect(() => holdForm(account.id, id), [account.id, id]);
 
   const [first] = useState<Fields>(() => (name === '' ? 'name' : price !== null && amount === null ? 'amount' : 'price'));
-  const focusFirst = (field: Fields) => field === first || undefined;
 
-  const change = (fields: Partial<Content>, wrong: Typed['wrong'] = {}) => setTyped((now) => ({
-    mine: { ...now.mine, ...fields },
-    before: { ...pick(stored, Object.keys(fields) as (keyof Content)[]), ...now.before },
-    wrong: { ...now.wrong, ...wrong },
-    fromName: now.fromName && !('amount' in fields || 'unit' in fields),
-  }));
+  const set = (fields: Partial<Content>, wrong?: Typed['wrong']) => setTyped((now) => change(now, stored, fields, wrong));
   const leave = (field: Fields) => {
     if (field === 'name') setTyped((now) => withPackage(now, stored));
     // Passing through an empty field is no mistake yet.
-    if (field !== 'note' && (typed.mine[field] !== undefined || typed.wrong[field as 'price'])) {
-      setLeft((now) => ({ ...now, [field]: true }));
-    }
+    if (typed.mine[field] !== undefined || typed.wrong[field as 'price']) setLeft((now) => ({ ...now, [field]: true }));
   };
 
   const close = () => {
-    if (!unsaved || locked) return onClose();
+    if (locked) return onClose();
+    void dropForm(account.id, id);
+    if (!unsaved) return onClose();
     const kept = Object.fromEntries(Object.entries(typed.mine).filter(([, value]) => value !== null));
     onClose({ ...kept, ...(stored && { id }) } as Partial<Ingredient>);
   };
 
-  /** Checks, asks what has to be asked, and saves. `more`: on to the next one. */
-  const submit = (more: boolean, answered: Answered = {}, from = typed) => {
+  /** Checks, and saves. `more`: on to the next one. `sure`: she knows what a new unit does. */
+  const submit = (more: boolean, sure = false) => {
+    if (untouched) {
+      // The second tap of a double tap, or she is done.
+      if (more) refs.name.current?.focus();
+      else close();
+      return;
+    }
     // She may not have left the name yet.
-    const now = withPackage(from, stored);
+    const now = withPackage(typed, stored);
     const values = valuesOf(now, stored);
     const wrong = errorsOf(values);
     setTyped(now);
     setQuestion(null);
     const [bad] = (['name', 'price', 'amount'] as const).filter((field) => wrong[field]);
-    if (bad) {
-      setLeft({ name: true, price: true, amount: true });
-      refs[bad].current?.focus();
+    if (bad || wrong.unit || values.unit === null) {
+      setLeft({ name: true, price: true, amount: true, unit: true });
+      if (bad) refs[bad].current?.focus();
+      else askForUnit();
       return;
     }
-    if (stored && !answered.both && bothChanged(now, stored).length > 0) {
-      setQuestion({ about: 'both', more, answered });
-      return;
-    }
-    if (stored && !answered.unit && usesInOtherUnits(id, values.unit).cakes > 0 && !compatible(stored.unit, values.unit)) {
-      setQuestion({ about: 'unit', more, answered });
+    if (stored && !sure && usesInOtherUnits(id, values.unit).cakes > 0 && !compatible(stored.unit, values.unit)) {
+      setQuestion({ more });
       return;
     }
     const item: Ingredient = {
-      ...values, id, price: values.price!, name: values.name.trim(), note: values.note.trim(),
+      ...values, id, price: values.price!, unit: values.unit, name: values.name.trim(), note: values.note.trim(),
       legacyId: stored?.legacyId ?? null, deletedAt: null,
     };
-    if (!stored || stored.deletedAt !== null || KEYS.some((key) => item[key] !== stored[key])) {
-      void save.ingredient(item);
-      onSaved(item);
-    }
+    const from = begunFrom(now, stored);
+    // If another device changed the same thing meanwhile, the app asks.
+    if (!from || KEYS.some((key) => item[key] !== from[key])) onSaved(item, save.ingredient(item, from));
+    // Only now: the change itself is safe on the phone.
+    void dropForm(account.id, id);
     if (!more) {
       onClose();
       return;
@@ -177,7 +194,25 @@ export function IngredientForm({ start, onSaved, onClose, another, onDelete, loc
     setId(crypto.randomUUID());
     setTyped({ ...NOTHING, mine: { note: item.note } });
     setLeft({});
+    setReopened(null);
     setRound(round + 1);
+  };
+
+  /** Opens the list for her. She was on her way on, and after choosing she goes there. */
+  const askForUnit = () => {
+    setLeft((now) => ({ ...now, unit: true }));
+    asking.current = true;
+    picker.current?.focus();
+    try {
+      picker.current?.showPicker();
+    } catch {
+      // An older browser: it has the focus, and is one tap away.
+    }
+  };
+  const pickUnit = (next: Unit) => {
+    setTyped((now) => chooseUnit(now, stored, next));
+    if (asking.current && !stored && note.trim() === '') refs.note.current?.focus();
+    asking.current = false;
   };
 
   /** The cakes that have it in a unit that can't become `next`, and those units. */
@@ -189,186 +224,146 @@ export function IngredientForm({ start, onSaved, onClose, another, onDelete, loc
   // The phone's "next" key goes to the next empty field. When all are filled it saves.
   const following = (field: Fields): Fields | undefined => {
     const order: Fields[] = ['name', 'price', 'amount', 'note'];
-    const empty = { name: name.trim() === '', price: price === null, amount: amount === null, note: !stored && note.trim() === '' };
+    const empty = {
+      name: name.trim() === '', price: price === null, amount: amount === null || unit === null, note: !stored && note.trim() === '',
+    };
     return order.slice(order.indexOf(field) + 1).find((other) => empty[other]);
   };
   const enter = (field: Fields) => {
     if (locked) return;
+    if (field === 'amount' && errors.unit) return askForUnit();
     // The name may fill in the package, which is then not empty.
     const next = following(field);
     if (next) refs[next].current?.focus();
     else submit(Boolean(another));
   };
   const keys = (field: Fields) => ({
-    ref: refs[field],
     readOnly: Boolean(locked),
     enterKeyHint: following(field) ? 'next' as const : 'done' as const,
     onBlur: () => leave(field),
-    onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
+    onKeyDown: (event: KeyboardEvent) => {
       if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
       // Or the same key would also press the button that gets the focus back.
       event.preventDefault();
       enter(field);
     },
-    'data-autofocus': locked ? undefined : focusFirst(field),
+    'data-autofocus': !locked && field === first ? true : undefined,
   });
-  const perUnit = unitPriceText({ price: price ?? NaN, amount, unit });
-  const uses = usesInOtherUnits(id, unit);
-  const both = question?.about === 'both' && stored ? bothChanged(typed, stored) : [];
+
+  /** In the pantry, the recipe she was in: the ingredient still goes there. */
+  const goesTo = recipe !== undefined && location === '/pantry'
+    ? ` to ${workspace.cakes.find((cake) => cake.id === recipe)?.name ?? 'a new cake'}` : '';
+  const perUnit = unit && unitPriceText({ price: price ?? NaN, amount, unit })?.split('/')[0];
+  const twin = left.name && name.trim() !== '' && inPantry(workspace.ingredients).find((item) => item.id !== id && plain(item.name) === plain(name));
+  const uses = unit ? usesInOtherUnits(id, unit) : { cakes: 0, units: [] };
 
   return (
-    <Sheet title={stored ? 'Edit ingredient' : 'Add ingredient'} open onClose={close}>
-      <div className={styles.form}>
-        <div className={styles.named}>
-          <span className={styles.tile} style={{ background: name.trim() === '' ? undefined : ingredientTint({ name }) }} aria-hidden="true">
-            {name.trim() !== '' && <IngredientPicture key={ingredientDrawing({ name })} name={name} />}
-          </span>
-          <Field label="Name" error={shown('name')}>
-            {(fieldId, describedBy) => (
-              <input
-                {...keys('name')} id={fieldId} aria-describedby={describedBy} aria-invalid={shown('name') ? true : undefined}
-                type="text" autoComplete="off" autoCapitalize="sentences" spellCheck={false}
-                value={name} onChange={(event) => change({ name: event.target.value })}
-              />
-            )}
-          </Field>
+    <Sheet
+      title={stored ? 'Edit ingredient' : 'Add ingredient'} open onClose={close}
+      footer={locked ? <p className={styles.locked}>{locked}</p> : (
+        <>
+          <Button kind={another ? 'quiet' : 'primary'} onMouseDown={(event) => event.preventDefault()} onClick={() => submit(false)}>
+            Save
+          </Button>
+          {another && (
+            <Button onMouseDown={(event) => event.preventDefault()} onClick={() => submit(true)}>Save and add another</Button>
+          )}
+        </>
+      )}
+    >
+      <div ref={form} className={styles.form}>
+        {reopened && <p className={styles.reopened}>You were {stored ? 'changing' : 'adding'} {together(reopened.name)}{goesTo}.</p>}
+        <div role="status" className={styles.notice}>
+          {!kept && <p>This phone can’t keep what you type. Save before you close Fofa.</p>}
+          {deleted && <p>{wasDeleted ? 'Not in your pantry.' : 'Deleted on another device.'} Save brings it back.</p>}
         </div>
+        <Field label="Name" error={shown('name')} hint={twin && `You already have ${twin.name}${twin.amount === null ? '' : `, ${unitPriceText(twin)}`}.`}>
+          {(fieldId, describedBy) => (
+            // Grows with a long name. A line break is the "next" key of a keyboard that doesn't say so.
+            <textarea
+              {...keys('name')} ref={refs.name} id={fieldId} rows={1} className={styles.name}
+              aria-describedby={describedBy} aria-invalid={shown('name') ? true : undefined}
+              autoComplete="off" autoCapitalize="sentences" spellCheck={false}
+              value={name}
+              onChange={(event) => {
+                const text = event.target.value;
+                set({ name: text.replace(/\s*\n\s*/g, ' ') });
+                if (text === `${name}\n`) {
+                  set({ name });
+                  enter('name');
+                }
+              }}
+            />
+          )}
+        </Field>
         <div className={styles.pair}>
           <NumberField
-            {...keys('price')} label="What did you pay?" format="price" unit="€" resetKey={round}
+            {...keys('price')} ref={refs.price} label="What did you pay?" format="price" unit="€" resetKey={round}
             value={price} error={shown('price')}
-            onChange={(value, valid) => change({ price: value }, { price: !valid })}
+            onChange={(value, valid) => set({ price: value }, { price: !valid })}
           />
-          <NumberField
-            {...keys('amount')} label="Package amount" unit={unitText(unit)} resetKey={round}
-            value={amount} error={shown('amount')}
-            onChange={(value, valid) => change({ amount: value }, { amount: !valid })}
-          />
-        </div>
-        <fieldset className={styles.units} disabled={Boolean(locked)}>
-          <legend>Unit</legend>
-          {UNITS.map(([value, text]) => (
-            <label key={value}>
-              <input
-                type="radio" name={`${shops}-unit`} checked={unit === value} onChange={() => change({ unit: value })}
-                // The keyboard stays where it is.
-                onMouseDown={(event) => event.preventDefault()}
+          <div className={styles.package}>
+            <NumberField
+              {...keys('amount')} ref={refs.amount} label="Package" resetKey={round}
+              value={amount} error={shown('amount')}
+              // Comes just before `onChange`, which only tells the number.
+              onInput={(event) => { amountTyped.current = event.currentTarget.value; }}
+              onChange={(value, valid) => setTyped((now) => typeAmount(now, stored, value, valid, amountTyped.current))}
+            />
+            <div className={styles.picker}>
+              <UnitPicker
+                ref={picker} label="Unit" options={UNITS} value={unit} ask={errors.unit !== undefined} disabled={Boolean(locked)}
+                describedBy={`${labels}-line`} onChange={pickUnit}
               />
-              <span>{text}</span>
-            </label>
-          ))}
-        </fieldset>
-        <p className={styles.result} style={{ background: perUnit === null ? undefined : ingredientTint({ name }) }}>
-          <span>Price per {PER[unit]}</span>
-          <strong>{perUnit === null ? '–' : perUnit.split('/')[0]}</strong>
+            </div>
+          </div>
+        </div>
+        <p id={`${labels}-line`} data-result role={shown('unit') ? 'alert' : undefined}
+          className={shown('unit') ? `${styles.line} ${styles.wrong}` : styles.line}>
+          {errors.unit}
+          {perUnit && <><strong>{perUnit}</strong> per {PER[unit!]}{isOddPrice(content) && '. Is that right?'}</>}
         </p>
         <Field label="Shop or brand">
           {(fieldId) => (
             <input
-              {...keys('note')} id={fieldId} type="text" list={shops} autoComplete="off" autoCapitalize="words" spellCheck={false}
-              value={note} onChange={(event) => change({ note: event.target.value })}
+              {...keys('note')} ref={refs.note} id={fieldId} type="text" list={`${labels}-shops`} autoComplete="off" autoCapitalize="words"
+              spellCheck={false} value={note} onChange={(event) => set({ note: event.target.value })}
               onFocus={(event) => event.target.select()}
             />
           )}
         </Field>
-        <datalist id={shops}>
+        <datalist id={`${labels}-shops`}>
           {shopsOf(workspace.ingredients).map((shop) => <option key={shop} value={shop} />)}
         </datalist>
         {stored && (
           <Field label="Last checked">
             {(fieldId) => (
-              <input id={fieldId} type="date" max={today()} readOnly={Boolean(locked)} value={content.checkedOn ?? ''}
-                onChange={(event) => change({ checkedOn: event.target.value || null })} />
+              <input id={fieldId} type="date" max={todayHere()} readOnly={Boolean(locked)} value={content.checkedOn ?? ''}
+                onChange={(event) => set({ checkedOn: event.target.value || null })} />
             )}
           </Field>
         )}
-        {onDelete && !locked && (
-          <Button kind="quiet" icon={Trash2} className={styles.remove} onClick={onDelete}>Delete</Button>
-        )}
-      </div>
-      <div className={styles.actions}>
-        {locked ? <p>{locked}</p> : (
-          <>
-            <Button kind={another ? 'outline' : 'primary'} full={!another} onMouseDown={(event) => event.preventDefault()}
-              onClick={() => submit(false)}>
-              Save
-            </Button>
-            {another && (
-              <Button onMouseDown={(event) => event.preventDefault()} onClick={() => submit(true)}>Save and add another</Button>
-            )}
-          </>
+        {onDelete && !locked && !deleted && (
+          <Button kind="quiet" className={styles.quiet} onClick={onDelete}>Delete</Button>
         )}
       </div>
 
-      <Sheet title="Change the unit?" open={question?.about === 'unit'} onClose={() => setQuestion(null)}>
-        <p>
+      <Sheet
+        title="Change the unit?" open={question !== null} onClose={() => setQuestion(null)}
+        footer={(
+          <>
+            <Button kind="quiet" onClick={() => setQuestion(null)}>Go back</Button>
+            <Button onClick={() => submit(question!.more, true)}>Change it</Button>
+          </>
+        )}
+      >
+        <p className={styles.question}>
           {uses.cakes === 1 ? '1 cake uses' : `${uses.cakes} cakes use`} this in {uses.units.join(' and ')}.{' '}
           {uses.cakes === 1 ? 'Its amount' : 'Their amounts'} will need checking.
         </p>
-        <div className={styles.answers}>
-          <Button full onClick={() => submit(question!.more, { ...question!.answered, unit: true })}>Change it</Button>
-          <Button kind="outline" full onClick={() => setQuestion(null)}>Go back</Button>
-        </div>
-      </Sheet>
-      <Sheet title="Which one is right?" open={both.length > 0} onClose={() => setQuestion(null)}>
-        <p>{stored?.name} was also changed on another device.</p>
-        <div className={styles.answers}>
-          <Button full onClick={() => submit(question!.more, { ...question!.answered, both: true })}>
-            {`Mine: ${told(both, content)}`}
-          </Button>
-          <Button kind="outline" full onClick={() => submit(question!.more, { ...question!.answered, both: true }, without(typed, both))}>
-            {`Other device: ${told(both, stored!)}`}
-          </Button>
-        </div>
       </Sheet>
     </Sheet>
   );
-}
-
-interface Answered { unit?: boolean; both?: boolean }
-
-function valuesOf({ mine }: Typed, stored: Ingredient | undefined): Content {
-  const merged = { name: '', price: null, amount: null, note: '', ...pick(stored, KEYS), ...mine };
-  const unit = mine.unit ?? stored?.unit ?? usualUnit(KIND[ingredientDrawing({ name: merged.name })] ?? 'weight', merged.amount);
-  // A new price has been checked today, unless she says otherwise.
-  const priced = !stored || (['price', 'amount', 'unit'] as const).some((key) => mine[key] !== undefined && mine[key] !== stored[key]);
-  return { ...merged, unit, checkedOn: mine.checkedOn !== undefined ? mine.checkedOn : priced ? today() : stored.checkedOn };
-}
-
-/** Text that isn't a number has given null. */
-function errorsOf({ name, price, amount }: Content): Partial<Record<'name' | 'price' | 'amount', string>> {
-  return {
-    name: name.trim() === '' ? 'Enter a name.' : undefined,
-    price: price === null || price < 0 ? 'Enter what you paid.' : undefined,
-    amount: amount === null || amount <= 0 ? 'Enter the package amount.' : undefined,
-  };
-}
-
-function pick(item: Ingredient | undefined, keys: readonly (keyof Content)[]): Partial<Content> {
-  return item ? Object.fromEntries(keys.map((key) => [key, item[key]])) : {};
-}
-
-/** What she changed and another device changed too, to something else, while the form was open. */
-function bothChanged({ mine, before }: Typed, stored: Ingredient): (keyof Content)[] {
-  return KEYS.filter((key) => key !== 'checkedOn' && mine[key] !== undefined && mine[key] !== stored[key]
-    && before[key] !== undefined && before[key] !== stored[key]);
-}
-
-function without(typed: Typed, keys: (keyof Content)[]): Typed {
-  const mine = { ...typed.mine };
-  keys.forEach((key) => delete mine[key]);
-  return { ...typed, mine };
-}
-
-/** "0,99 €", or "0,99 €, 1 kg" when more than one thing differs. */
-function told(keys: (keyof Content)[], item: Content): string {
-  const parts = [
-    keys.includes('name') && item.name,
-    keys.includes('price') && eur(item.price ?? 0),
-    (keys.includes('amount') || keys.includes('unit')) && amountText(item.amount, item.unit),
-    keys.includes('note') && (item.note || 'no shop'),
-  ];
-  return parts.filter(Boolean).join(', ');
 }
 
 /** The shops she has typed, the most used first. */

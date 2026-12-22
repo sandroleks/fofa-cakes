@@ -3,6 +3,7 @@
   --ground: #fff7f9;      /* behind the cards */
   --pink: #ffe6ec;        /* headers and the selected tab */
   --pale: #fff2f5;        /* fills */
+  --field: #fbe9ee;       /* a field she can fill in: a little stronger, to be seen in bright light */
   --line: #f3dfe4;
   --cost: #ffb3c4;        /* the cost part of the price bar */
   --text: #3a0f22;
@@ -29,11 +30,13 @@
 
   --radius: 18px;
   --radius-small: 12px;
+  --radius-field: 16px;
   --radius-card: 22px;    /* a card in a list */
   --radius-large: 28px;   /* a card that fills the width of a page */
   --gutter: 20px;
   --tap: 44px;
   --button: 52px;
+  --field-height: 56px;
 
   --nav-height: 87px;     /* the bottom navigation, without the safe area */
   --side: 200px;          /* the navigation column from 1024 px */

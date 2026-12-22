@@ -85,3 +85,20 @@ describe('an amount she types', () => {
 it('a cost too small for a cent says so, and nothing is still nothing', () => {
   expect([0, 0.0022, 0.005, 1.5].map(smallEur)).toEqual(['0,00 €', 'less than 0,01 €', '0,01 €', '1,50 €'].map((text) => text.replace(/ €/, '\u00a0€')));
 });
+
+describe('parseAmount', () => {
+  it('reads a dot before three digits as thousands in g and ml only', () => {
+    expect(parseAmount('1.000', 'g')).toBe(1000);
+    expect(parseAmount(' 2.500 ', 'ml')).toBe(2500);
+    expect(parseAmount('1.234,5', 'g')).toBe(1234.5);
+    expect(parseAmount('1.250', 'kg')).toBe(1.25);
+    expect(parseAmount('1.000', 'L')).toBe(1);
+  });
+  it('is parseNumber otherwise', () => {
+    expect(parseAmount('0.250', 'g')).toBe(0.25);
+    expect(parseAmount('1,5', 'g')).toBe(1.5);
+    expect(parseAmount('12.5', 'g')).toBe(12.5);
+    expect(parseAmount('', 'g')).toBeNull();
+    expect(parseAmount('some', 'ml')).toBeNull();
+  });
+});

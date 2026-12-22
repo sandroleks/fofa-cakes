@@ -1,15 +1,29 @@
+/*
+ * One look for all fields: a quiet label and a soft fill without a border. Only the one in use
+ * is white with a border, so she sees at once where she is.
+ */
 .field { position: relative; display: flex; flex-direction: column; gap: 6px; }
-.label { font-weight: 600; }
+.label { color: var(--muted); font-size: 15px; font-weight: 600; line-height: 1.4; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .field :where(input:not([type='file'], [type='checkbox'], [type='radio']), select, textarea) {
   width: 100%;
-  min-height: var(--button);
-  padding: 10px 14px;
-  border: 1.5px solid var(--muted);
-  border-radius: var(--radius-small);
-  background: var(--page);
-  font-size: 17px;
+  min-height: var(--field-height);
+  padding: 10px 16px;
+  border: 2px solid transparent;
+  border-radius: var(--radius-field);
+  background: var(--field);
+  font-size: 18px;
+  font-weight: 500;
 }
-.invalid :where(input, select, textarea) { border-color: var(--lose); }
+.field :where(input:not([type='file'], [type='checkbox'], [type='radio']), select, textarea):focus { border-color: var(--accent); outline: 0; background: var(--page); }
+/* Something to read, not to fill in: no fill, and a thin line. */
+.field :where(input:not([type='file'], [type='checkbox'], [type='radio']), textarea):where(:read-only) { border: 1.5px solid var(--line); background: transparent; }
+.field :where(input:not([type='file'], [type='checkbox'], [type='radio']), textarea):where(:read-only):focus { border-color: var(--muted); }
+.invalid :where(input, select, textarea) { border-color: var(--lose); background: var(--page); }
 .hint { color: var(--muted); font-size: 15px; }
 .error { color: var(--lose); font-size: 15px; font-weight: 600; }
+
+/* For whoever asks their phone or computer for more contrast. */
+@media (prefers-contrast: more) {
+  .field :where(input:not([type='file'], [type='checkbox'], [type='radio']), select, textarea):not(:focus) { border-color: var(--muted); }
+}

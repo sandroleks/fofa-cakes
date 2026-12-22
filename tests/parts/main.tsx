@@ -14,6 +14,7 @@ import { Button, ButtonLink, IconButton } from '../../src/ui/Button';
 import { ActionBar } from '../../src/ui/ActionBar';
 import { CakePicture } from '../../src/ui/CakePicture';
 import { Card, CardButton, CardLink } from '../../src/ui/Card';
+import { Field } from '../../src/ui/Field';
 import { CardList, CardRow } from '../../src/ui/CardRow';
 import { FilterRow } from '../../src/ui/Chip';
 import { CoverPage } from '../../src/ui/CoverPage';
@@ -25,6 +26,7 @@ import { useOpened } from '../../src/ui/opened';
 import { Page } from '../../src/ui/Page';
 import { SearchField } from '../../src/ui/SearchField';
 import { Sheet } from '../../src/ui/Sheet';
+import { UnitPicker } from '../../src/ui/UnitPicker';
 import { ToastProvider, useNewsRead, useToast } from '../../src/ui/Toast';
 import { TopLine, useTopLinePlace } from '../../src/ui/TopLine';
 
@@ -186,6 +188,42 @@ function News() {
   );
 }
 
+const UNITS = [{ value: 'g', text: 'g' }, { value: 'kg', text: 'kg' }, { value: 'piece', text: 'pieces', short: 'pc' }] as const;
+
+/** Every state of the fields, on a card as they stand everywhere. */
+function Fields() {
+  const [text, setText] = useState('');
+  const [amount, setAmount] = useState<number | null>(null);
+  const [unit, setUnit] = useState<(typeof UNITS)[number]['value'] | null>(null);
+  const [wrong, setWrong] = useState<number | null>(null);
+  const plain = (label: string, more: object = {}, error?: string) => (
+    <Field label={label} error={error}>{(id, describedBy) => <input id={id} type="text" aria-describedby={describedBy} {...more} />}</Field>
+  );
+  return (
+    <Page title="Fields" pink edge>
+      <Card large>
+        <div style={{ display: 'grid', gap: 18 }}>
+          {plain('Empty', { value: text, onChange: (event: { target: { value: string } }) => setText(event.target.value) })}
+          {plain('Filled', { defaultValue: 'Cream cheese' })}
+          {plain('Read only', { value: 'Pingo Doce', readOnly: true })}
+          {plain('Read only and empty', { value: '', readOnly: true })}
+          {plain('Wrong text', { defaultValue: '', 'aria-invalid': true }, 'Enter a name.')}
+          <Field label="Several lines">{(id) => <textarea id={id} rows={2} defaultValue="Burnt top, creamy centre." />}</Field>
+          <NumberField label="Price paid" format="price" unit="€" value={3.19} onChange={() => {}} />
+          <NumberField label="Read only number" unit="€" value={12} readOnly onChange={() => {}} />
+          <NumberField label="Wrong number" value={wrong} onChange={setWrong} error="Enter a number." />
+          <div style={{ position: 'relative' }}>
+            <NumberField label="Package" value={amount} onChange={setAmount} />
+            <div style={{ position: 'absolute', top: 35, right: 8 }}>
+              <UnitPicker label="Unit" options={UNITS} value={unit} onChange={setUnit} ask={amount !== null && unit === null} />
+            </div>
+          </div>
+        </div>
+      </Card>
+    </Page>
+  );
+}
+
 /** A field whose value is empty already, put back from outside. */
 function Resettable() {
   const [reset, setReset] = useState(0);
@@ -295,6 +333,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/pantry"><Long main title="Pantry list" /></Route>
           <Route path="/menu"><Long main title="Menu list" /></Route>
           <Route path="/extras" component={Extras} />
+          <Route path="/fields" component={Fields} />
           <Route path="/cards"><div className="inset"><Cards /></div></Route>
           <Route path="/over" component={Over} />
           <Route path="/edit"><div className="inset"><Edit /></div></Route>

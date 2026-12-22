@@ -5,9 +5,7 @@ import { eur } from '../../domain/format';
 import { together } from '../../domain/package';
 import { isLoss } from '../../domain/price';
 import type { ShownCake } from '../../domain/types';
-import { cakeTint } from '../../drawings/choose';
 import { Button } from '../../ui/Button';
-import { CakePicture } from '../../ui/CakePicture';
 import { Sheet } from '../../ui/Sheet';
 import styles from './PriceChanges.module.css';
 
@@ -20,7 +18,15 @@ export function PriceChanges({ name, effects, onClose, onUndo }: {
 }) {
   const { prices, keeps, incomplete } = effects;
   return (
-    <Sheet title={`${together(name)} saved`} open onClose={onClose}>
+    <Sheet
+      title={`${together(name)} saved`} open onClose={onClose}
+      footer={(
+        <>
+          <Button kind="quiet" onClick={onUndo}>Undo</Button>
+          <Button onClick={onClose} data-autofocus>Done</Button>
+        </>
+      )}
+    >
       {prices.length > 0 && (
         <Group title={prices.length === 1 ? 'New price' : 'New prices'}>
           {prices.map((effect) => <Row key={effect.cake.id} cake={effect.cake}><Amounts {...effect} text={eur} /></Row>)}
@@ -36,10 +42,6 @@ export function PriceChanges({ name, effects, onClose, onUndo }: {
           {incomplete.map((cake) => <Row key={cake.id} cake={cake} />)}
         </Group>
       )}
-      <div className={styles.actions}>
-        <Button kind="outline" onClick={onUndo}>Undo</Button>
-        <Button onClick={onClose} data-autofocus>Done</Button>
-      </div>
     </Sheet>
   );
 }
@@ -58,11 +60,8 @@ function Row({ cake, children }: { cake: ShownCake; children?: ReactNode }) {
   return (
     <li>
       <Link href={`/cakes/${cake.id}`} className={styles.row}>
-        <span className={styles.tile} style={{ background: cakeTint(cake) }}><CakePicture cake={cake} size={52} /></span>
-        <span className={styles.text}>
-          <span className={styles.name}>{cake.name}</span>{' '}
-          {children}
-        </span>
+        <span className={styles.name}>{cake.name}</span>{' '}
+        {children}
       </Link>
     </li>
   );

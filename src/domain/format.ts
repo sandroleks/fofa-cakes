@@ -59,7 +59,8 @@ export function parseNumber(value: unknown): number | null {
 
 /**
  * Like parseNumber, for prices only: a dot before exactly three digits separates
- * thousands, so "1.200" is 1200 and "1.234,50" is 1234,5. She may type the € too.
+ * thousands, so "1.200" is 1200 and "1.234,50" is 1234,5. In a recipe "1.250" kg
+ * must stay one and a quarter: for amounts there is parseAmount. She may type the € too.
  */
 export function parsePrice(text: string): number | null {
   return parseNumber(withoutThousands(text.replace(/\s/g, '').replace(/^€|€$/, '')));
