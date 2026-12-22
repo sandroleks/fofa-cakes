@@ -1,0 +1,181 @@
+import { parseNumber } from '../domain/format';
+import { DEFAULT_SETTINGS, type CakeType, type Settings, type Unit } from '../domain/types';
+import { compatible, isUnit } from '../domain/units';
+import { SAMPLE } from './sample';
+
+export const LEGACY_STORAGE_KEY = 'fofa-cost-v1';
+
+export interface ImportIngredient {
+  legacyId: string;
+  name: string;
+  price: number;
+  amount: number | null;
+  unit: Unit;
+  note: string;
+  checkedOn: string | null;
+}
+
+export interface ImportLine {
+  ingredientLegacyId: string | null;
+  amount: number | null;
+  unit: Unit;
+}
+
+export interface ImportCake {
+  legacyId: string;
+  name: string;
+  type: CakeType;
+  tinCm: number | null;
+  description: string;
+  weightLabel: string;
+  onMenu: boolean;
+  box: number;
+  energy: number;
+  delivery: number;
+  labourHours: number;
+  markup: number;
+  myPrice: number | null;
+  lines: ImportLine[];
+}
+
+/** Something she needs to complete by hand after the move. */
+export interface ImportIssue {
+  where: string;
+  message: string;
+}
+
+export interface ImportData {
+  settings: Settings;
+  ingredients: ImportIngredient[];
+  cakes: ImportCake[];
+  issues: ImportIssue[];
+}
+
+type Raw = Record<string, unknown>;
+
+const isRaw = (value: unknown): value is Raw =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const rows = (value: unknown): Raw[] => (Array.isArray(value) ? value.filter(isRaw) : []);
+const text = (value: unknown): string =>
+  value === null || value === undefined || value === false ? '' : String(value);
+const atLeastZero = (value: unknown, fallback: number): number =>
+  Math.max(0, parseNumber(value) ?? fallback);
+const aboveZero = (value: unknown): number | null => {
+  const number = parseNumber(value);
+  return number !== null && number > 0 ? number : null;
+};
+
+function isDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
+}
+
+/** Old ids were unique in practice. If a file breaks that, keep both rows. */
+function idMaker(prefix: string) {
+  const seen = new Set<string>();
+  return (value: unknown, index: number): string => {
+    const base = text(value) || `${prefix}-${index + 1}`;
+    let id = base;
+    for (let n = 2; seen.has(id); n += 1) id = `${base}#${n}`;
+    seen.add(id);
+    return id;
+  };
+}
+
+/**
+ * Reads what the old app stored or exported. Mirrors `normalise` in
+ * legacy/js/store.js, except that unusable amounts become null and are reported.
+ */
+export function parseLegacy(json: string): ImportData {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    throw new Error('This is not a Fofa backup file.');
+  }
+  if (!isRaw(raw) || (!Array.isArray(raw.ingredients) && !Array.isArray(raw.recipes))) {
+    throw new Error('This file has no cakes or ingredients.');
+  }
+
+  const issues: ImportIssue[] = [];
+  const rawSettings = isRaw(raw.settings) ? raw.settings : {};
+  const settings: Settings = {
+    hourlyRate: atLeastZero(rawSettings.hourlyRate, DEFAULT_SETTINGS.hourlyRate),
+    box: atLeastZero(rawSettings.box, DEFAULT_SETTINGS.box),
+    energy: atLeastZero(rawSettings.energy, DEFAULT_SETTINGS.energy),
+    delivery: atLeastZero(rawSettings.delivery, DEFAULT_SETTINGS.delivery),
+    markup: atLeastZero(rawSettings.markup, DEFAULT_SETTINGS.markup),
+    menuTitle: text(rawSettings.menuTitle).trim().slice(0, 40) || DEFAULT_SETTINGS.menuTitle,
+  };
+
+  const ingredientId = idMaker('ingredient');
+  const ingredients = rows(raw.ingredients).map((row, index): ImportIngredient => {
+    const name = text(row.name).trim() || 'Unnamed ingredient';
+    const amount = aboveZero(row.amount);
+    if (amount === null) issues.push({ where: name, message: 'Enter the package amount.' });
+    const checked = text(row.checked).slice(0, 10);
+    return {
+      legacyId: ingredientId(row.id, index),
+      name,
+      price: atLeastZero(row.price, 0),
+      amount,
+      unit: isUnit(row.unit) ? row.unit : 'g',
+      note: text(row.note),
+      checkedOn: isDate(checked) ? checked : null,
+    };
+  });
+  const byId = new Map(ingredients.map((item) => [item.legacyId, item]));
+
+  const cakeId = idMaker('cake');
+  const cakes = rows(raw.recipes).map((row, index): ImportCake => {
+    const name = text(row.name).trim() || 'Untitled cake';
+
+    const lines = rows(row.lines).map((line): ImportLine => {
+      const ingredient = byId.get(text(line.ingredientId));
+      const amount = aboveZero(line.amount);
+      let unit: Unit = isUnit(line.unit) ? line.unit : 'g';
+      // Early versions stored every line in grams. Same repair as the old app.
+      if (ingredient && (!isUnit(line.unit) || !compatible(unit, ingredient.unit))) {
+        unit = ingredient.unit;
+      }
+      if (!ingredient) {
+        issues.push({ where: name, message: 'An ingredient was removed from the pantry. Choose a new one.' });
+      } else if (amount === null) {
+        issues.push({ where: name, message: `Enter the amount of ${ingredient.name}.` });
+      }
+      return { ingredientLegacyId: ingredient?.legacyId ?? null, amount, unit };
+    });
+
+    const oldPrice = parseNumber(row.myPrice);
+    const myPrice = aboveZero(row.myPrice);
+    if (oldPrice !== null && myPrice === null) {
+      issues.push({ where: name, message: 'The price was 0 €, so it now uses the suggested price.' });
+    }
+
+    return {
+      legacyId: cakeId(row.id, index),
+      name,
+      type: row.type === 'cheesecake' || row.type === 'dessert' ? row.type : 'cake',
+      tinCm: aboveZero(parseNumber(row.tinCm) ?? 18),
+      description: text(row.description).slice(0, 160),
+      weightLabel: text(row.weightLabel).slice(0, 40),
+      onMenu: row.menuVisible !== false,
+      box: atLeastZero(row.box, settings.box),
+      energy: atLeastZero(row.energy, settings.energy),
+      delivery: atLeastZero(row.delivery, settings.delivery),
+      labourHours: atLeastZero(row.labourHours, 0),
+      markup: atLeastZero(row.markup, settings.markup),
+      myPrice,
+      lines,
+    };
+  });
+
+  return { settings, ingredients, cakes, issues };
+}
+
+/** True when the phone only holds the examples the old app started with. */
+export function isUntouchedSample(data: ImportData): boolean {
+  const sample = parseLegacy(JSON.stringify(SAMPLE));
+  return JSON.stringify(data) === JSON.stringify(sample);
+}
