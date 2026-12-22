@@ -118,7 +118,7 @@ test.describe('on every size', () => {
 
     await page.getByRole('link', { name: 'Edit recipe' }).click();
     await expect(page).toHaveURL(/\/cakes\/[\w-]+\/edit$/);
-    await expect(page.getByText('This comes next.')).toBeVisible();
+    await expect(page.getByLabel('Cake name')).toHaveValue(CAKE);
     await page.goBack();
     await expect(field(page)).toBeVisible();
   });
@@ -179,11 +179,12 @@ test.describe('on every size', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'No cakes yet' })).toBeVisible();
     await expect(page.getByText('Add your first cake to see what it costs and what to charge.')).toBeVisible();
-    await expect(page.getByLabel('Choose a backup file')).toBeVisible();
+    // There is nothing to move on a new phone.
+    await expect(page.getByText('Move old data')).toHaveCount(0);
     await checkPage(page);
     await page.getByRole('link', { name: 'Add cake' }).click();
     await expect(page).toHaveURL('/cakes/new');
-    await expect(page.getByText('This comes next.')).toBeVisible();
+    await expect(page.getByLabel('Cake name')).toBeFocused();
     await checkPage(page);
   });
 

@@ -1,0 +1,88 @@
+/* The list lies over what comes below, so nothing on the page moves when it opens. */
+.box { position: relative; }
+.field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 58px;
+  padding: 0 7px 0 18px;
+  border: 1.5px solid var(--accent);
+  border-radius: 20px;
+  background: var(--page);
+  box-shadow: var(--shadow-card);
+}
+.field > svg { flex: none; color: var(--accent); }
+.field:focus-within { box-shadow: inset 0 0 0 1px var(--accent), var(--shadow-card); }
+.open .field { border-bottom-color: var(--line); border-radius: 20px 20px 0 0; box-shadow: none; }
+.field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 18px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+.field input::placeholder { color: var(--accent); font-weight: 600; opacity: 1; }
+.invalid .field { border-color: var(--lose); }
+
+.panel {
+  position: absolute;
+  z-index: 1;
+  top: 100%;
+  right: 0;
+  left: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1.5px solid var(--accent);
+  border-top: 0;
+  border-radius: 0 0 20px 20px;
+  background: var(--page);
+  box-shadow: 0 16px 32px -12px rgb(58 15 34 / 0.32);
+  list-style: none;
+  /* Clear of the bar at the bottom. */
+  scroll-margin-bottom: 100px;
+}
+.option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 16px 6px 12px;
+  cursor: pointer;
+}
+.option[aria-selected='true'] { background: var(--pale); }
+.option:active { background: var(--pink); }
+.name {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.matched { font-weight: 500; }
+.matched mark { background: none; color: inherit; font-weight: 800; }
+.shop { display: block; color: var(--muted); font-size: 15px; font-weight: 500; }
+.price { flex: none; color: var(--muted); font-size: 15px; white-space: nowrap; }
+.add { color: var(--accent); }
+.add:not(:first-child) { border-top: 1px solid var(--line); }
+.plus { display: grid; flex: none; place-items: center; width: 36px; }
+
+.error { margin-top: 8px; padding: 0 4px; color: var(--lose); font-size: 15px; font-weight: 600; }
+.hint { margin-top: 10px; padding: 0 4px; color: var(--muted); font-size: 16px; text-wrap: pretty; }
+
+/* Very large text: the price goes under the name. */
+@media (max-width: 260px) {
+  .field { padding-left: 12px; }
+  .option { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 0 10px; padding-inline: 10px; }
+  .price { grid-column: 2; white-space: normal; }
+}
