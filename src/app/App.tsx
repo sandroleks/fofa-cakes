@@ -10,6 +10,7 @@ import { Cake } from '../screens/Cake/Cake';
 import { PriceQuestions } from '../screens/Cake/PriceQuestions';
 import { PricesProvider } from '../screens/Cake/prices';
 import { Cakes } from '../screens/Cakes/Cakes';
+import { Pantry } from '../screens/Pantry/Pantry';
 import { eur } from '../domain/format';
 import { Button, IconButton } from '../ui/Button';
 import { Nav } from '../ui/Nav';
@@ -129,7 +130,7 @@ function Shell() {
           {({ id }) => <Page title="Edit recipe" back={`/cakes/${id}`} pink><p>This comes next.</p></Page>}
         </Route>
         <Route path="/cakes/:id">{({ id }) => <Cake id={id!} />}</Route>
-        <Route path="/pantry"><Page title="Pantry" pink main /></Route>
+        <Route path="/pantry"><Pantry /></Route>
         <Route path="/menu"><Page title="Menu" pink main /></Route>
         <Route path="/settings">
           <Page title="Settings" back="/" pink>

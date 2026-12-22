@@ -1,0 +1,275 @@
+// The form for one ingredient, on the test page in `harness/`.
+import AxeBuilder from '@axe-core/playwright';
+import type { Page } from '@playwright/test';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { saveIngredient } from '../../src/data/changes';
+import { loadWorkspace } from '../../src/data/workspace';
+import type { Ingredient } from '../../src/domain/types';
+import { expect, seed, test } from './session';
+
+const HARNESS = `http://localhost:${Number(process.env.E2E_PORT ?? 5174) + 10}`;
+const FLOUR = 'Flour T55 1 kg';
+
+const sheet = (page: Page, name = 'Add ingredient') => page.getByRole('dialog', { name });
+const field = (page: Page, name: string) => page.getByRole('dialog').getByLabel(name, { exact: true });
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const unit = (page: Page, name: string) => page.getByRole('radio', { name, exact: true });
+const result = (page: Page) => page.getByRole('dialog').getByText(/^Price per/).locator('..');
+
+const stored = async (client: SupabaseClient, name: string) =>
+  (await loadWorkspace(client)).ingredients.find((item) => item.name === name);
+
+async function open(page: Page, client: SupabaseClient, which: string) {
+  await seed(client, 'sample');
+  await page.goto(`${HARNESS}/?ingredient`);
+  await expect(page.getByText('Can save')).toBeVisible({ timeout: 15_000 });
+  await button(page, which).press('Enter');
+}
+
+/** Another device changes flour, and this one hears of it. */
+async function elsewhere(page: Page, client: SupabaseClient, change: Partial<Ingredient>) {
+  await saveIngredient(client, { ...(await stored(client, FLOUR))!, ...change });
+  const read = page.waitForResponse('**/rest/v1/ingredients*');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+  await read;
+  await page.waitForTimeout(200);
+}
+
+/** Nothing sticks out of the panel, and axe finds nothing. */
+async function checkPanel(page: Page) {
+  await page.evaluate(() => Promise.allSettled(document.getAnimations().map((animation) => animation.finished)));
+  const widths = await page.locator('dialog [data-panel] > :last-child').first().evaluate((body) => [body.scrollWidth, body.clientWidth]);
+  expect(widths[0]).toBeLessThanOrEqual(widths[1]!);
+  // The panel itself never moves: only what is inside it scrolls.
+  expect(await page.locator('dialog').first().evaluate((dialog) => dialog.scrollHeight - dialog.clientHeight)).toBe(0);
+  const { violations } = await new AxeBuilder({ page }).include('dialog').withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(violations).toEqual([]);
+}
+
+test.describe('on every size', () => {
+  test('the form fits, empty, with errors and filled', async ({ her: { page, client } }) => {
+    await open(page, client, 'Several');
+    await checkPanel(page);
+    await button(page, 'Save').click();
+    await expect(page.getByText('Enter a name.')).toBeVisible();
+    await expect(page.getByText('Enter what you paid.')).toBeVisible();
+    await expect(page.getByText('Enter the package amount.')).toBeVisible();
+    await expect(field(page, 'Name')).toBeFocused();
+    await checkPanel(page);
+    await field(page, 'Name').fill('Extra long imported Madagascan vanilla bean paste with seeds 0,5 L');
+    await field(page, 'What did you pay?').fill('1234,50');
+    await expect(result(page)).toContainText('2469,00 €');
+    await checkPanel(page);
+    // The keyboard is open, on a small phone at twice the text size.
+    await page.setViewportSize({ width: 195, height: 360 });
+    await checkPanel(page);
+    await field(page, 'What did you pay?').focus();
+    await expect(field(page, 'What did you pay?')).toBeInViewport({ ratio: 1 });
+  });
+});
+
+test.describe('the form', () => {
+  test.beforeEach(({}, info) => test.skip(info.project.name !== 'phone', 'the same on every size'));
+
+  test('takes the package from the name, and saves', async ({ her: { page, client } }) => {
+    await open(page, client, 'New');
+    await expect(field(page, 'Name')).toBeFocused();
+    await field(page, 'Name').fill('Brown sugar 500 g');
+    await expect(field(page, 'Package amount')).toHaveValue('');
+    await page.keyboard.press('Enter');
+    await expect(field(page, 'What did you pay?')).toBeFocused();
+    await expect(field(page, 'Package amount')).toHaveValue('500');
+    await expect(unit(page, 'g')).toBeChecked();
+    await page.keyboard.type('1,49');
+    await expect(result(page)).toHaveText('Price per kg2,98 €');
+    await field(page, 'Shop or brand').fill('Pingo Doce');
+    await button(page, 'Save').click();
+    await expect(sheet(page)).toHaveCount(0);
+    // The other screen may put the focus where she goes on.
+    await expect(page.getByLabel('Amount of Brown sugar 500 g')).toBeFocused();
+    await expect.poll(async () => stored(client, 'Brown sugar 500 g')).toMatchObject({
+      price: 1.49, amount: 500, unit: 'g', note: 'Pingo Doce', deletedAt: null,
+      checkedOn: await page.evaluate(() => new Date().toLocaleDateString('sv')),
+    });
+  });
+
+  test('never overwrites a package she typed', async ({ her: { page, client } }) => {
+    await open(page, client, 'New');
+    await field(page, 'Package amount').fill('2');
+    await unit(page, 'kg').check();
+    await field(page, 'Name').fill('Sugar 500 g');
+    await field(page, 'What did you pay?').focus();
+    await expect(field(page, 'Package amount')).toHaveValue('2');
+    await expect(unit(page, 'kg')).toBeChecked();
+  });
+
+  test('a corrected name corrects the package it filled in', async ({ her: { page, client } }) => {
+    await open(page, client, 'New');
+    await field(page, 'Name').fill('Sugar 500 g');
+    await field(page, 'What did you pay?').focus();
+    await field(page, 'Name').fill('Sugar 1 kg');
+    await field(page, 'What did you pay?').focus();
+    await expect(field(page, 'Package amount')).toHaveValue('1');
+    await expect(unit(page, 'kg')).toBeChecked();
+  });
+
+  test('chooses the likely unit until she chooses one', async ({ her: { page, client } }) => {
+    await open(page, client, 'New');
+    await field(page, 'Name').fill('Leite');
+    await field(page, 'Package amount').fill('1');
+    await expect(unit(page, 'L')).toBeChecked();
+    await field(page, 'Package amount').fill('200');
+    await expect(unit(page, 'ml')).toBeChecked();
+    await unit(page, 'g').check();
+    await field(page, 'Package amount').fill('1');
+    await expect(unit(page, 'g')).toBeChecked();
+    await field(page, 'Name').fill('Ovos');
+    await expect(unit(page, 'g')).toBeChecked();
+  });
+
+  test('opens at the price when the name is known', async ({ her: { page, client } }) => {
+    await open(page, client, 'New farinha');
+    await expect(field(page, 'Name')).toHaveValue('farinha 1 kg');
+    await expect(field(page, 'Package amount')).toHaveValue('1');
+    await expect(field(page, 'What did you pay?')).toBeFocused();
+  });
+
+  test('a price of 0 is allowed, a wrong one is not', async ({ her: { page, client } }) => {
+    await open(page, client, 'New');
+    await field(page, 'Name').fill('Garden lemons');
+    await field(page, 'Package amount').fill('1');
+    await field(page, 'What did you pay?').fill('free');
+    // Not while she types.
+    await expect(page.getByText('Enter what you paid.')).toHaveCount(0);
+    await field(page, 'Shop or brand').focus();
+    await expect(page.getByText('Enter what you paid.')).toBeVisible();
+    await button(page, 'Save').click();
+    await expect(field(page, 'What did you pay?')).toBeFocused();
+    await page.keyboard.type('0');
+    await expect(page.getByText('Enter what you paid.')).toHaveCount(0);
+    await button(page, 'Save').click();
+    await expect.poll(async () => (await stored(client, 'Garden lemons'))?.price).toBe(0);
+  });
+
+  test('takes several in a row, and keeps the shop', async ({ her: { page, client } }) => {
+    await open(page, client, 'Several');
+    await page.keyboard.type('Butter 250 g');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('2,49');
+    await page.keyboard.press('Enter');
+    // The package is filled in already, so the next empty field is the shop.
+    await expect(field(page, 'Shop or brand')).toBeFocused();
+    await page.keyboard.type('Continente');
+    await page.keyboard.press('Enter');
+
+    await expect(field(page, 'Name')).toBeFocused();
+    await expect(field(page, 'Name')).toHaveValue('');
+    await expect(field(page, 'What did you pay?')).toHaveValue('');
+    await expect(field(page, 'Package amount')).toHaveValue('');
+    await expect(field(page, 'Shop or brand')).toHaveValue('Continente');
+    await expect(page.getByText(/^Enter /)).toHaveCount(0);
+
+    await page.keyboard.type('Milk');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('0,95');
+    await page.keyboard.press('Enter');
+    await expect(field(page, 'Package amount')).toBeFocused();
+    await expect(field(page, 'Package amount')).toHaveAttribute('enterkeyhint', 'done');
+    await page.keyboard.type('1');
+    await button(page, 'Save and add another').click();
+    await expect(field(page, 'Name')).toBeFocused();
+    await expect.poll(async () => stored(client, 'Milk')).toMatchObject({ price: 0.95, amount: 1, unit: 'L', note: 'Continente' });
+    expect(await stored(client, 'Butter 250 g')).toMatchObject({ price: 2.49, amount: 250, unit: 'g', note: 'Continente' });
+
+    // Nothing typed: nothing to lose.
+    await page.keyboard.press('Escape');
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(button(page, 'Go on')).toHaveCount(0);
+  });
+
+  test('gives back what she had typed when it closes', async ({ her: { page, client } }) => {
+    await open(page, client, 'New');
+    await field(page, 'Name').fill('Cocoa');
+    await field(page, 'What did you pay?').fill('3,99');
+    await page.goBack();
+    await expect(sheet(page)).toHaveCount(0);
+    expect(await stored(client, 'Cocoa')).toBeUndefined();
+    await button(page, 'Go on').click();
+    await expect(field(page, 'Name')).toHaveValue('Cocoa');
+    await expect(field(page, 'What did you pay?')).toHaveValue('3,99');
+  });
+
+  test('changes a price in the digits and Enter', async ({ her: { page, client } }) => {
+    await open(page, client, 'Change flour');
+    await expect(sheet(page, 'Edit ingredient')).toBeVisible();
+    await expect(field(page, 'What did you pay?')).toBeFocused();
+    await expect(field(page, 'Last checked')).toHaveValue('2026-07-18');
+    await page.keyboard.type('0,99');
+    await expect(field(page, 'Last checked')).not.toHaveValue('2026-07-18');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect.poll(async () => stored(client, FLOUR)).toMatchObject({ price: 0.99, amount: 1, unit: 'kg', note: 'Continente' });
+  });
+
+  test('an unchanged form saves nothing', async ({ her: { page, client } }) => {
+    await open(page, client, 'Change flour');
+    await button(page, 'Save').click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByLabel(`Amount of ${FLOUR}`)).toHaveCount(0);
+
+    // The focus goes back to the button, and the same Enter must not press it.
+    await button(page, 'Change flour').click();
+    await page.keyboard.press('Enter');
+    await expect(button(page, 'Change flour')).toBeFocused();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('warns before a unit that her cakes can’t use', async ({ her: { page, client } }) => {
+    await open(page, client, 'Change flour');
+    await unit(page, 'g').check();
+    await field(page, 'Package amount').fill('1000');
+    await unit(page, 'pieces').check();
+    await button(page, 'Save').click();
+    const warning = sheet(page, 'Change the unit?');
+    await expect(warning).toContainText('1 cake uses this in g. Its amount will need checking.');
+    await button(page, 'Go back').click();
+    await expect(warning).toHaveCount(0);
+    await button(page, 'Save').click();
+    await button(page, 'Change it').click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect.poll(async () => (await stored(client, FLOUR))?.unit).toBe('piece');
+  });
+
+  test('shows what another device changed, as long as she hasn’t typed there', async ({ her: { page, client } }) => {
+    await open(page, client, 'Change flour');
+    await elsewhere(page, client, { price: 1.29 });
+    await expect(field(page, 'What did you pay?')).toHaveValue('1,29');
+    await field(page, 'Shop or brand').fill('Lidl');
+    await elsewhere(page, client, { price: 1.35 });
+    await expect(field(page, 'What did you pay?')).toHaveValue('1,35');
+    await button(page, 'Save').click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect.poll(async () => stored(client, FLOUR)).toMatchObject({ price: 1.35, note: 'Lidl' });
+  });
+
+  test('asks when both changed the same thing', async ({ her: { page, client } }) => {
+    await open(page, client, 'Change flour');
+    await field(page, 'What did you pay?').fill('0,99');
+    await elsewhere(page, client, { price: 1.29 });
+    await expect(field(page, 'What did you pay?')).toHaveValue('0,99');
+    await button(page, 'Save').click();
+    const question = sheet(page, 'Which one is right?');
+    await expect(question).toContainText(`${FLOUR} was also changed on another device.`);
+    await expect(button(page, 'Mine: 0,99 €')).toBeVisible();
+    await button(page, 'Other device: 1,29 €').click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect((await stored(client, FLOUR))!.price).toBe(1.29);
+
+    await button(page, 'Change flour').click();
+    await field(page, 'What did you pay?').fill('0,99');
+    await elsewhere(page, client, { price: 1.39 });
+    await button(page, 'Save').click();
+    await button(page, 'Mine: 0,99 €').click();
+    await expect.poll(async () => (await stored(client, FLOUR))?.price).toBe(0.99);
+  });
+});
