@@ -1,4 +1,4 @@
-import { useState, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
+import { useRef, useState, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
 import { inputText, parseNumber } from '../domain/format';
 import { Field } from './Field';
 import styles from './NumberField.module.css';
@@ -7,6 +7,15 @@ interface Typing {
   seen: number | null;
   typed: string | null;
   sent: { value: number | null; valid: boolean }[];
+}
+
+/** Scrolls the field back into view when the keyboard shrinks the screen. */
+function keepInSight(field: HTMLInputElement) {
+  const screen = window.visualViewport;
+  if (!screen) return;
+  const reveal = () => field.scrollIntoView({ block: 'nearest' });
+  screen.addEventListener('resize', reveal);
+  field.addEventListener('blur', () => screen.removeEventListener('resize', reveal), { once: true });
 }
 
 const isNumberOrEmpty = (text: string) => parseNumber(text) !== null || text.trim() === '';
@@ -20,12 +29,17 @@ export interface NumberFieldProps
   unit?: string;
   hint?: ReactNode;
   error?: ReactNode;
+  /** Enter, or the keyboard's "next" or "done" key: name it with `enterKeyHint`. */
+  onEnter?: () => void;
   /** The large price field. */
   big?: boolean;
   ref?: Ref<HTMLInputElement>;
 }
 
-export function NumberField({ label, value, onChange, unit, hint, error, big, className, ...input }: NumberFieldProps) {
+export function NumberField({
+  label, value, onChange, onEnter, unit, hint, error, big, className, ...input
+}: NumberFieldProps) {
+  const focusing = useRef(false);
   // What she typed stays on screen until the value is changed from outside.
   // `sent` holds what was reported and may still come back as `value`.
   const [state, setState] = useState<Typing>({ seen: value, typed: null, sent: [] });
@@ -59,6 +73,22 @@ export function NumberField({ label, value, onChange, unit, hint, error, big, cl
             aria-invalid={error ? true : undefined}
             aria-describedby={[unit && `${id}-unit`, describedBy].filter(Boolean).join(' ') || undefined}
             onChange={(event) => change(event.target.value)}
+            onFocus={(event) => {
+              focusing.current = true;
+              event.target.select();
+              keepInSight(event.target);
+              input.onFocus?.(event);
+            }}
+            // Lifting the finger would otherwise undo the selection.
+            onMouseUp={(event) => {
+              if (focusing.current) event.preventDefault();
+              focusing.current = false;
+              input.onMouseUp?.(event);
+            }}
+            onKeyDown={(event) => {
+              input.onKeyDown?.(event);
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) onEnter?.();
+            }}
             onBlur={(event) => {
               // Once she has left, an empty value from outside is meant, not an echo of wrong text.
               setState((now) => ({ ...now, sent: now.sent.filter((sent) => sent.valid) }));

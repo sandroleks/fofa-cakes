@@ -6,9 +6,12 @@
   bottom: calc(var(--nav-height) + env(safe-area-inset-bottom) + 12px);
   left: 12px;
   display: flex;
-  justify-content: center;
+  /* One above the other: the two live regions, of which only one has anything. */
+  flex-direction: column;
+  align-items: center;
   pointer-events: none;
 }
+.place:not(.inSheet) { view-transition-name: toast; }
 .place > * { width: 100%; max-width: 480px; }
 .toast {
   display: flex;
@@ -36,6 +39,7 @@
   font-weight: 700;
   text-decoration: underline;
 }
+.undo:active { background: var(--muted); }
 .toast :focus-visible { outline-color: var(--page); outline-offset: 0; }
 
 @media (min-width: 1024px) {

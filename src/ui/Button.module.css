@@ -2,21 +2,28 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  height: var(--button);
-  padding: 0 20px;
+  min-height: var(--button);
+  padding: 4px 20px;
   border: 1.5px solid transparent;
   border-radius: 999px;
   font-size: 17px;
   font-weight: 600;
-  white-space: nowrap;
 }
+.stack { display: grid; }
+.stack > span { display: flex; grid-area: 1 / 1; align-items: center; justify-content: center; gap: 8px; }
+.stack > .hidden { visibility: hidden; }
+
 .button:disabled { opacity: 0.6; }
+/* A quick save shouldn't make the button flicker. */
+.button.waiting:disabled { opacity: 1; }
+
 .primary { background: var(--accent); color: var(--on-accent); }
 .outline { border-color: var(--accent); background: var(--page); color: var(--accent); }
 .danger { border-color: var(--lose); background: var(--page); color: var(--lose); }
-.quiet { height: var(--tap); padding: 0 12px; background: transparent; color: var(--accent); }
+.quiet { min-height: var(--tap); padding: 4px 12px; background: transparent; color: var(--accent); }
 .full { width: 100%; }
+.outline:active:not(:disabled), .danger:active:not(:disabled) { background: var(--pink); }
+.quiet:active:not(:disabled) { background: var(--line); }
 
 .icon {
   display: inline-flex;
@@ -31,4 +38,5 @@
   background: transparent;
   color: var(--text);
 }
+.icon:active:not(:disabled) { background: var(--line); }
 .icon:disabled { opacity: 0.6; }

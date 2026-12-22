@@ -24,6 +24,20 @@
   max-height: calc(100% - 88px - env(safe-area-inset-top));
   border-radius: var(--radius) var(--radius) 0 0;
   background: var(--page);
+  animation: rise 200ms ease-out;
+}
+@keyframes rise { from { transform: translateY(100%); } }
+
+/* Drag this part down to close. */
+.grip { flex: none; touch-action: none; user-select: none; cursor: grab; }
+.handle {
+  display: block;
+  width: 40px;
+  height: 5px;
+  margin: 8px auto 0;
+  border-radius: 3px;
+  background: var(--muted);
+  opacity: 0.45;
 }
 .head {
   display: flex;
@@ -31,7 +45,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px calc(var(--gutter) - 8px) 8px var(--gutter);
+  padding: 4px calc(var(--gutter) - 8px) 8px var(--gutter);
 }
 .title { font-size: 20px; font-weight: 600; line-height: 1.25; }
 .body {
@@ -42,6 +56,7 @@
   padding: 6px var(--gutter) calc(var(--gutter) + env(safe-area-inset-bottom));
   overflow: auto;
   overscroll-behavior: contain;
+  scroll-padding: 8px 0;
 }
 .body > * { flex: none; }
 
@@ -49,4 +64,8 @@
   .sheet[open] { justify-content: center; }
   .panel { width: 480px; max-height: calc(100% - 176px); border-radius: var(--radius); }
   .body { padding-bottom: var(--gutter); }
+  /* A centred panel isn't dragged. */
+  .handle { visibility: hidden; }
+  .panel { animation-name: appear; }
 }
+@keyframes appear { from { opacity: 0; transform: translateY(16px); } }

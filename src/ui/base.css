@@ -2,6 +2,10 @@
 html {
   color-scheme: light;
   touch-action: manipulation;
+  /* The pressed state answers a tap; the browser's grey flash isn't needed. */
+  -webkit-tap-highlight-color: transparent;
+  /* What gets the focus stays clear of the top bar and the navigation. */
+  scroll-padding: 68px 0 calc(var(--nav-height) + env(safe-area-inset-bottom) + 12px);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
@@ -18,8 +22,30 @@ h1, h2, h3, p { margin: 0; }
 button, input, select, textarea { font: inherit; color: inherit; font-variant-numeric: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; }
+
+/* Everything tappable answers at once. */
+:where(button:not(:disabled), a[href], summary):active { filter: brightness(0.88); transform: scale(0.97); }
+input[type='file']:not(:disabled)::file-selector-button:active { background: var(--pink); }
+a:not([class]):active { background: var(--line); }
 a { color: var(--accent); }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* Between screens: opening goes forward, back goes back. */
+::view-transition { pointer-events: none; }
+::view-transition-group(*) { animation-duration: 200ms; }
+::view-transition-old(*), ::view-transition-new(*) { animation-duration: 200ms; animation-timing-function: ease-out; }
+html[data-direction='forward']::view-transition-old(root) { animation-name: leave-left; }
+html[data-direction='forward']::view-transition-new(root) { animation-name: enter-right; }
+html[data-direction='back']::view-transition-old(root) { animation-name: leave-right; }
+html[data-direction='back']::view-transition-new(root) { animation-name: enter-left; }
+@keyframes enter-right { from { opacity: 0; transform: translateX(32px); } }
+@keyframes enter-left { from { opacity: 0; transform: translateX(-32px); } }
+@keyframes leave-left { to { opacity: 0; transform: translateX(-32px); } }
+@keyframes leave-right { to { opacity: 0; transform: translateX(32px); } }
+
+@media (min-width: 1024px) {
+  html { scroll-padding-bottom: 16px; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

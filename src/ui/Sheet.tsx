@@ -2,6 +2,7 @@ import { X } from 'lucide-react';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { IconButton } from './Button';
 import { holdStep } from './history';
+import { useDragToClose } from './useDragToClose';
 import styles from './Sheet.module.css';
 import { ToastSlot } from './Toast';
 
@@ -24,6 +25,8 @@ function OpenSheet({ title, onClose, children }: Omit<SheetProps, 'open'>) {
   const titleId = useId();
   const close = useRef(onClose);
   const pressedOutside = useRef(false);
+  const panel = useRef<HTMLDivElement>(null);
+  const drag = useDragToClose(panel, () => close.current());
 
   useEffect(() => { close.current = onClose; });
 
@@ -36,7 +39,7 @@ function OpenSheet({ title, onClose, children }: Omit<SheetProps, 'open'>) {
     return () => {
       release();
       element.close();
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     };
   }, []);
 
@@ -61,10 +64,13 @@ function OpenSheet({ title, onClose, children }: Omit<SheetProps, 'open'>) {
         if (pressedOutside.current && event.target === event.currentTarget) close.current();
       }}
     >
-      <div className={styles.panel}>
-        <div className={styles.head}>
-          <h2 id={titleId} className={styles.title}>{title}</h2>
-          <IconButton label="Close" icon={X} onClick={() => close.current()} />
+      <div ref={panel} className={styles.panel} data-panel>
+        <div className={styles.grip} {...drag}>
+          <span className={styles.handle} data-handle aria-hidden="true" />
+          <div className={styles.head}>
+            <h2 id={titleId} className={styles.title}>{title}</h2>
+            <IconButton label="Close" icon={X} onClick={() => close.current()} />
+          </div>
         </div>
         <div className={styles.body}>{children}</div>
       </div>
