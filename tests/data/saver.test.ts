@@ -916,6 +916,24 @@ describe('an ingredient, with the value she started from', () => {
       expect(item(saver)).toMatchObject({ price: 9, note: 'Mill' });
     });
 
+  it('saves the shop at once, and asks about price and package together', async () => {
+    const { saver, answer, texts, last } = setup();
+    void saver.ingredient({ ...flour, price: 2, note: 'Mill' }, flour);
+    await settle();
+    await answer(elsewhere({ amount: 500, unit: 'g' }));
+    // Her price never goes on their package, not even for a moment.
+    const theirs = { price: 0.89, amount: 500, unit: 'g' };
+    expect(last().change).toMatchObject({ item: { ...theirs, note: 'Mill' }, from: { ...theirs, note: '' } });
+    await answer();
+    expect(item(saver)).toMatchObject({ ...theirs, note: 'Mill' });
+    expect(texts()).toEqual([expect.stringMatching(
+      /^Flour was changed on another device\. Now: price 0,89\s€, package 500 g\. Yours: price 2,00\s€, package 1 kg\.$/)]);
+    // And her answer brings both, with the shop still there.
+    await saver.insist(saver.reports()[0]!.id);
+    await settle();
+    expect(last().change).toMatchObject({ item: { price: 2, amount: 1, unit: 'kg', note: 'Mill' } });
+  });
+
   it('that replaces a waiting one keeps what that one changed, also from an old form', async () => {
     const { saver, device } = setup();
     saver.setSending(false, true);

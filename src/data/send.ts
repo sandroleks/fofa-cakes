@@ -8,8 +8,8 @@ import {
   bringBack, cakeRow, ingredientFields, ingredientRow, noRow, remove, saveIngredient, saveSettings, settingsFields,
   trySave, type Result,
 } from './changes';
-import { sameIngredient, sameSettings } from './conflicts';
 import type { Change } from './layers';
+import { sameIngredient, sameSettings } from './rows';
 import { toCake, toIngredient, toSettings, type SettingsRow } from './workspace';
 
 type Of<Type extends Change['type']> = Extract<Change, { type: Type }>;

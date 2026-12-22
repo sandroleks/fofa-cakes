@@ -13,16 +13,16 @@ import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { sameCake } from '../domain/recipe';
 import { bareCake, type Cake, type Ingredient, type Settings, type ShownCake } from '../domain/types';
 import type { Result } from './changes';
-import {
-  contained, hersIn, inPlaceOf, isPrice, isRow, isStored, onView, partsIn, putOn, rebased, split, startOver, supersedes, unanswered,
-  withoutTakenBack, type CakeChange, type RowChange,
-} from './conflicts';
+import { contained, isPrice, putOn, rebased, supersedes, type CakeChange } from './conflicts';
 import { confirm, lay, rowOf, type Change, type Kind } from './layers';
 import type { Entry, Failure, Finished, Outbox } from './outbox';
 import { createProblems, type Taker } from './problems';
 import {
   brokenReport, explain, refusedByServer, reportOf, type Report, type SaveOutcome, type SaveProblem,
 } from './reports';
+import {
+  hersIn, inPlaceOf, isRow, isStored, onView, partsIn, split, startOver, unanswered, withoutTakenBack, type RowChange,
+} from './rows';
 import type { Workspace } from './workspace';
 
 export interface SaveState {
