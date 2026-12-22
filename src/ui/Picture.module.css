@@ -1,0 +1,5 @@
+.cake { display: block; height: auto; aspect-ratio: 5 / 4; }
+
+/* Nothing in a tile reaches outside it, so the browser can skip it while it is off screen. */
+.tile { display: grid; flex: none; place-items: center; overflow: hidden; contain: strict; }
+.tile > svg { display: block; }

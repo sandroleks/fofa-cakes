@@ -14,13 +14,13 @@
   border-image: linear-gradient(var(--pink), var(--pink)) fill 0 / / 0 100vmax;
 }
 .under p { font-size: 16px; }
-.picture { position: absolute; right: -4px; bottom: 18px; width: var(--picture); }
+.picture { position: absolute; right: -4px; bottom: 8px; width: var(--picture); }
 
 /* A long name takes the whole width, and the picture sits under it. */
 .long { --picture: 120px; }
 .long h1 { width: 100%; }
-.long .under { min-height: 88px; }
-.long .picture { bottom: 12px; }
+.long .under { min-height: 100px; }
+.long .picture { bottom: 4px; }
 
 .content { display: flex; flex-direction: column; gap: 14px; padding-top: 22px; }
 .price { display: flex; flex-direction: column; gap: 14px; }

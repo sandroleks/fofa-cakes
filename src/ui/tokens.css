@@ -13,10 +13,14 @@
   --backdrop: rgb(58 15 34 / 0.45);              /* behind a sheet */
   --shadow: 0 6px 24px rgb(58 15 34 / 0.22);     /* under a toast */
 
-  --cake-top: #74381b;     /* the cake picture */
-  --cake-glaze: #a0562a;
-  --cake-side: #f8e2ac;
-  --cake-inside: #fff3d2;
+  /* Behind the drawings. The drawings' own colours are in src/drawings/palette.ts. */
+  --tint-apricot: #ffe3d3;
+  --tint-pistachio: #e9f1d3;
+  --tint-butter: #fff2c2;
+  --tint-raspberry: #ffdce5;
+  --tint-coffee: #f3e6da;
+  --tint-pink: #ffe6ec;
+  --tint-lilac: #ece6f8;
 
   --title: 'DM Serif Display', Georgia, serif;
   --body: 'Figtree Variable', system-ui, sans-serif;
