@@ -172,12 +172,12 @@ export function IngredientForm({ start, onSaved, onClose, another, onDelete, loc
       onClose();
       return;
     }
-    // The next one is often from the same shop.
+    // First, because leaving a field marks it as left. The next one is often from the same shop.
+    refs.name.current?.focus();
     setId(crypto.randomUUID());
     setTyped({ ...NOTHING, mine: { note: item.note } });
     setLeft({});
     setRound(round + 1);
-    refs.name.current?.focus();
   };
 
   /** The cakes that have it in a unit that can't become `next`, and those units. */

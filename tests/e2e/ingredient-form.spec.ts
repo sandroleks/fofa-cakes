@@ -40,6 +40,8 @@ async function checkPanel(page: Page) {
   await page.evaluate(() => Promise.allSettled(document.getAnimations().map((animation) => animation.finished)));
   const widths = await page.locator('dialog [data-panel] > :last-child').first().evaluate((body) => [body.scrollWidth, body.clientWidth]);
   expect(widths[0]).toBeLessThanOrEqual(widths[1]!);
+  // The panel itself never moves: only what is inside it scrolls.
+  expect(await page.locator('dialog').first().evaluate((dialog) => dialog.scrollHeight - dialog.clientHeight)).toBe(0);
   const { violations } = await new AxeBuilder({ page }).include('dialog').withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(violations).toEqual([]);
 }
@@ -58,6 +60,11 @@ test.describe('on every size', () => {
     await field(page, 'What did you pay?').fill('1234,50');
     await expect(result(page)).toContainText('2469,00 €');
     await checkPanel(page);
+    // The keyboard is open, on a small phone at twice the text size.
+    await page.setViewportSize({ width: 195, height: 360 });
+    await checkPanel(page);
+    await field(page, 'What did you pay?').focus();
+    await expect(field(page, 'What did you pay?')).toBeInViewport({ ratio: 1 });
   });
 });
 
