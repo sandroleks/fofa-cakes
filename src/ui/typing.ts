@@ -45,23 +45,29 @@ function takesText(element: Element | null): boolean {
 
 /** The keyboard has to stay away this long to count as put away, in ms. */
 const PUT_AWAY = 400;
+/** A keyboard that goes this soon after a turn is taken away by the phone, not by her, in ms. */
+const TURN = 1000;
 
 /**
  * Calls `leave` when she puts the keyboard away while `field` has the focus: Android hides it
- * and leaves the cursor where it was. The address bar is too small to count, turning the phone
- * changes the width, and when she goes to another app the window loses the focus first or soon
- * after. Returns the function that stops watching.
+ * and leaves the cursor where it was. The address bar is too small to count. Turning the phone
+ * changes the width, and the phone may show the keyboard once more before it takes it away.
+ * When she goes to another app the window loses the focus first or soon after. Returns the
+ * function that stops watching.
  */
 export function whenKeyboardGoes(field: HTMLElement, leave: () => void): () => void {
   const view = window.visualViewport;
   if (!view) return () => {};
   /** The width at which the keyboard was seen open. */
   let openAt = keyboardOpen() ? window.innerWidth : null;
+  let width = window.innerWidth;
+  let turned = -Infinity;
   let timer: number | undefined;
   const look = () => {
     window.clearTimeout(timer);
-    if (keyboardOpen()) openAt = window.innerWidth;
-    else if (openAt !== window.innerWidth) openAt = null;
+    if (window.innerWidth !== width) [width, turned] = [window.innerWidth, performance.now()];
+    if (keyboardOpen()) openAt = width;
+    else if (openAt !== width || performance.now() - turned < TURN) openAt = null;
     else {
       timer = window.setTimeout(() => {
         if (document.activeElement === field && document.hasFocus() && document.visibilityState === 'visible') leave();
