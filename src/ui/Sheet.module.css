@@ -13,15 +13,16 @@
   color: var(--text);
   overflow: hidden;
 }
-.sheet[open] { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
+.sheet[open] { display: flex; flex-direction: column; align-items: center; }
 .sheet::backdrop { background: var(--backdrop); }
 
-/* Leaves room at the top for a toast, so it never covers a button. */
+/* Below the room for a toast, at the bottom of what is left. */
 .panel {
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-height: calc(100% - 88px - env(safe-area-inset-top));
+  min-height: 0;
+  margin-top: auto;
   border-radius: var(--radius) var(--radius) 0 0;
   background: var(--page);
   animation: rise 200ms ease-out;
@@ -29,7 +30,15 @@
 @keyframes rise { from { transform: translateY(100%); } }
 
 /* Drag this part down to close. */
-.grip { flex: none; touch-action: none; user-select: none; cursor: grab; }
+.grip {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.panel[data-scrolled] .grip { box-shadow: 0 1px 0 var(--line); }
 .handle {
   display: block;
   width: 40px;
@@ -61,8 +70,9 @@
 .body > * { flex: none; }
 
 @media (min-width: 700px) {
-  .sheet[open] { justify-content: center; }
-  .panel { width: 480px; max-height: calc(100% - 176px); border-radius: var(--radius); }
+  /* As much room below as the toast's above, so the panel sits in the middle. */
+  .sheet[open]::after { content: ''; flex: none; height: 88px; }
+  .panel { width: 480px; margin-bottom: auto; border-radius: var(--radius); }
   .body { padding-bottom: var(--gutter); }
   /* A centred panel isn't dragged. */
   .handle { visibility: hidden; }

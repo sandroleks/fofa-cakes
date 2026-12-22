@@ -8,6 +8,11 @@ const h1 = (page: Page, name: string) => page.getByRole('heading', { level: 1, n
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const depth = (page: Page) => page.evaluate(() => (history.state as { depth?: number } | null)?.depth ?? 0);
 const scrollY = (page: Page) => page.evaluate(() => window.scrollY);
+/** Scrolls, waiting for the page to be drawn and long enough. */
+const scrollTo = (page: Page, top: number) => expect.poll(() => page.evaluate((at) => {
+  window.scrollTo(0, at);
+  return window.scrollY;
+}, top)).toBe(top);
 const log = (page: Page) => page.evaluate(() => (window as unknown as { log: string[] }).log);
 
 const box = async (target: Locator) => (await target.boundingBox())!;
@@ -62,6 +67,37 @@ test.describe('a sheet and the thumb', () => {
       await button(page, 'Open sheet').click();
       await page.waitForTimeout(300);
     }
+  });
+
+  test('a second finger changes nothing', async ({ page }) => {
+    const before = await box(panel(page));
+    const grip = await box(handle(page));
+    const x = grip.x + grip.width / 2;
+    const y = grip.y + grip.height / 2;
+    const first = (dy: number) => ({ x, y: y + dy, id: 1 });
+    const second = (dy: number) => ({ x: x + 30, y: y + dy, id: 2 });
+    const touch = await page.context().newCDPSession(page);
+    const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: { x: number; y: number; id: number }[]) =>
+      touch.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const moved = async () => Math.round((await box(panel(page))).y - before.y);
+
+    await send('touchStart', [first(0)]);
+    await send('touchMove', [first(40)]);
+    await expect.poll(moved).toBe(40);
+    // It lands on the title bar, where that is now.
+    await send('touchStart', [first(40), second(40)]);
+    await send('touchMove', [first(40), second(300)]);
+    await page.waitForTimeout(100);
+    expect(await moved()).toBe(40);
+    // Lifting the second neither lets go nor closes.
+    await send('touchEnd', [second(300)]);
+    await page.waitForTimeout(400);
+    await expect(page.getByRole('dialog')).toBeVisible();
+    expect(await moved()).toBe(40);
+    await send('touchMove', [first(60)]);
+    await expect.poll(moved).toBe(60);
+    await send('touchEnd', []);
+    await expect.poll(moved).toBe(0);
   });
 
   test('a quick flick closes it', async ({ page }) => {
@@ -126,21 +162,21 @@ test.describe('long pages', () => {
     const bar = page.locator('[data-bar]');
     await expect(bar).not.toHaveAttribute('data-collapsed');
     const before = await box(page.getByRole('button', { name: 'Item 10' }));
-    await page.evaluate(() => window.scrollTo(0, 600));
+    await scrollTo(page, 600);
     await expect(bar).toHaveAttribute('data-collapsed');
     await expect(bar.getByText('Long list')).toBeVisible();
     await inTopBar(page, button(page, 'Back'));
     await inTopBar(page, button(page, 'Add item'));
     // Nothing under her finger moved when the bar changed.
     expect((await box(page.getByRole('button', { name: 'Item 10' }))).y).toBeCloseTo(before.y - 600, 0);
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await scrollTo(page, 0);
     await expect(bar).not.toHaveAttribute('data-collapsed');
     await expect(button(page, 'Add item')).toHaveCount(1);
   });
 
   test('on a main page it keeps the action and Settings', async ({ page }) => {
     await page.goto(`${PARTS}/main`);
-    await page.evaluate(() => window.scrollTo(0, 600));
+    await scrollTo(page, 600);
     await inTopBar(page, button(page, 'Add item'));
     await inTopBar(page, button(page, 'Settings'));
     await expect(page.locator('[data-bar]').getByText('Main list')).toBeVisible();
@@ -153,8 +189,9 @@ test.describe('long pages', () => {
     test(`going back with ${how} finds the list where she left it`, async ({ page }) => {
       await page.goto(PARTS);
       await page.goto(`${PARTS}/main`);
-      await page.evaluate(() => window.scrollTo(0, 700));
-      await page.getByRole('button', { name: 'Item 15', exact: true }).click();
+      await scrollTo(page, 700);
+      // One well clear of the bar, so the tap itself doesn't scroll.
+      await page.getByRole('button', { name: 'Item 20', exact: true }).click();
       await expect(h1(page, 'Done')).toBeVisible();
       await expect.poll(() => scrollY(page)).toBe(0);
       await back(page);
@@ -163,9 +200,82 @@ test.describe('long pages', () => {
     });
   }
 
+  const tab = (page: Page, name: string) => page.getByRole('navigation').getByRole('link', { name });
+  const entries = (page: Page) => page.evaluate(() => history.length);
+
+  test('each tab is found where she left it', async ({ page }) => {
+    await page.goto(`${PARTS}/pantry`);
+    await scrollTo(page, 500);
+    await tab(page, 'Menu').click();
+    await expect(h1(page, 'Menu list')).toBeVisible();
+    await expect.poll(() => scrollY(page)).toBe(0);
+    await scrollTo(page, 300);
+    await tab(page, 'Pantry').click();
+    await expect(h1(page, 'Pantry list')).toBeVisible();
+    await expect.poll(() => scrollY(page)).toBe(500);
+    await tab(page, 'Menu').click();
+    await expect.poll(() => scrollY(page)).toBe(300);
+  });
+
+  test('a tab left for another screen is also found again', async ({ page }) => {
+    await page.goto(`${PARTS}/pantry`);
+    await scrollTo(page, 500);
+    await page.getByRole('button', { name: 'Item 12', exact: true }).click();
+    await expect(h1(page, 'Done')).toBeVisible();
+    await page.goBack();
+    await expect.poll(() => scrollY(page)).toBe(500);
+    await tab(page, 'Menu').click();
+    await tab(page, 'Pantry').click();
+    await expect.poll(() => scrollY(page)).toBe(500);
+  });
+
+  test('the current tab goes smoothly to the top, and adds nothing', async ({ page }) => {
+    await page.goto(PARTS);
+    await page.goto(`${PARTS}/pantry`);
+    await scrollTo(page, 700);
+    const before = await entries(page);
+    await page.evaluate(() => {
+      const seen: number[] = [];
+      Object.assign(window, { seen });
+      window.addEventListener('scroll', () => seen.push(window.scrollY));
+    });
+    await tab(page, 'Pantry').click();
+    await expect.poll(() => scrollY(page)).toBe(0);
+    // It passed through places on the way.
+    const seen = await page.evaluate(() => (window as unknown as { seen: number[] }).seen);
+    expect(seen.filter((at) => at > 0 && at < 700).length).toBeGreaterThan(1);
+    expect(await entries(page)).toBe(before);
+    await page.goBack();
+    await expect(h1(page, 'Start')).toBeVisible();
+  });
+
+  test('opening the page she is on goes to the top, without a step or a transition', async ({ page }) => {
+    await page.addInitScript(() => {
+      const native = document.startViewTransition.bind(document);
+      document.startViewTransition = ((update: () => void) => {
+        Object.assign(window, { moved: true });
+        return native(update);
+      }) as typeof document.startViewTransition;
+    });
+    await page.goto(`${PARTS}/long`);
+    const before = await entries(page);
+    await page.getByRole('button', { name: 'Open this page', exact: true }).click();
+    await expect.poll(() => scrollY(page)).toBe(0);
+    expect(await entries(page)).toBe(before);
+    expect(await page.evaluate(() => 'moved' in window)).toBe(false);
+
+    // From inside a sheet: it closes, and leaves no step.
+    await scrollTo(page, 600);
+    await button(page, 'Add item').click();
+    await button(page, 'Open this page from here').click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect.poll(() => scrollY(page)).toBe(0);
+    await expect.poll(() => depth(page)).toBe(0);
+  });
+
   test('a sheet opening and closing doesn’t move the page', async ({ page }) => {
     await page.goto(`${PARTS}/main`);
-    await page.evaluate(() => window.scrollTo(0, 700));
+    await scrollTo(page, 700);
     await button(page, 'Add item').click();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -207,6 +317,15 @@ test.describe('moving between screens', () => {
     expect(await moves(page)).toEqual([]);
   });
 
+  test('when the back gesture has already animated, the screen just changes', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(PopStateEvent.prototype, 'hasUAVisualTransition', { get: () => true });
+    });
+    await watch(page);
+    await thereAndBack(page);
+    expect(await moves(page)).toEqual(['forward']);
+  });
+
   test('a browser without view transitions just changes the screen', async ({ page }) => {
     await page.addInitScript(() => { Object.assign(document, { startViewTransition: undefined }); });
     await thereAndBack(page);
@@ -237,8 +356,8 @@ test.describe('typing numbers', () => {
     await page.setViewportSize({ width: 390, height: 440 });
     await expect.poll(async () => {
       const field = await box(last);
-      const nav = await box(page.getByRole('navigation'));
-      return field.y >= 56 && field.y + field.height <= nav.y;
+      // The navigation is out of the way by now.
+      return field.y >= 56 && field.y + field.height <= 440;
     }).toBe(true);
   });
 
@@ -258,6 +377,215 @@ test.describe('typing numbers', () => {
     await page.goto('/');
     await expect(page.locator('meta[name=viewport]')).toHaveAttribute('content', /interactive-widget=resizes-content/);
   });
+});
+
+test.describe('the navigation while she types', () => {
+  const nav = (page: Page) => page.locator('nav');
+  const keyboard = (page: Page, open: boolean) => page.setViewportSize({ width: 390, height: open ? 500 : 844 });
+
+  test.beforeEach(async ({ page }) => { await page.goto(`${PARTS}/main`); });
+
+  for (const label of ['Last', 'Notes']) {
+    test(`it is away while the keyboard is open for “${label}”, and nothing jumps`, async ({ page }) => {
+      const field = page.getByLabel(label);
+      await field.evaluate((input) => input.scrollIntoView({ block: 'center' }));
+      await field.tap();
+      // A field alone, without a keyboard, changes nothing.
+      await expect(nav(page)).toBeVisible();
+      const at = await scrollY(page);
+      const height = await page.evaluate(() => document.documentElement.scrollHeight);
+      await keyboard(page, true);
+      await expect(nav(page)).toBeHidden();
+      expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(height);
+      // Android can close the keyboard and leave the field focused.
+      await keyboard(page, false);
+      await expect(field).toBeFocused();
+      await expect(nav(page)).toBeVisible();
+      expect(await scrollY(page)).toBe(at);
+    });
+  }
+
+  test('it comes back when she leaves the field', async ({ page }) => {
+    const field = page.getByLabel('Last');
+    await field.tap();
+    await keyboard(page, true);
+    await expect(nav(page)).toBeHidden();
+    await field.blur();
+    await expect(nav(page)).toBeVisible();
+  });
+
+  for (const label of ['Gluten free', 'Photo']) {
+    test(`“${label}” doesn’t count as typing`, async ({ page }) => {
+      await page.getByLabel(label).focus();
+      await keyboard(page, true);
+      await page.waitForTimeout(150);
+      await expect(nav(page)).toBeVisible();
+    });
+  }
+
+  /** A finger, down and up as two events, so that something can happen between them. */
+  async function finger(page: Page, x: number, y: number) {
+    const touch = await page.context().newCDPSession(page);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    return async (type: 'touchEnd' | 'touchCancel' = 'touchEnd') => {
+      await touch.send('Input.dispatchTouchEvent', { type, touchPoints: [] });
+    };
+  }
+
+  /** Typing, with a button where the navigation would be. */
+  async function typingOverTheStrip(page: Page) {
+    await page.getByLabel('Notes').tap();
+    await keyboard(page, true);
+    await expect(nav(page)).toBeHidden();
+    const target = page.getByRole('button', { name: 'Item 20', exact: true });
+    await scrollTo(page, Math.round((await box(target)).y + await scrollY(page)) - 440);
+    const found = await box(target);
+    return { x: found.x + found.width / 2, y: found.y + found.height / 2 };
+  }
+
+  test('a tap at the bottom while typing reaches what she tapped', async ({ page }) => {
+    const { x, y } = await typingOverTheStrip(page);
+    const lift = await finger(page, x, y);
+    await page.waitForTimeout(80);
+    await lift();
+    await expect(h1(page, 'Done')).toBeVisible();
+    await expect(page).toHaveURL(`${PARTS}/done`);
+  });
+
+  test('it doesn’t appear while a finger is down, even when the keyboard goes', async ({ page }) => {
+    const { y } = await typingOverTheStrip(page);
+    // Beside the items, so that lifting opens nothing.
+    const lift = await finger(page, 300, y);
+    await page.getByLabel('Notes').blur();
+    await keyboard(page, false);
+    // Longer than it waits for the keyboard.
+    await page.waitForTimeout(1300);
+    await expect(nav(page)).toBeHidden();
+    await lift();
+    await expect(nav(page)).toBeVisible();
+  });
+
+  test('after she leaves the field it waits for the keyboard to go', async ({ page }) => {
+    const field = page.getByLabel('Last');
+    await field.tap();
+    await keyboard(page, true);
+    await expect(nav(page)).toBeHidden();
+    await field.blur();
+    await page.waitForTimeout(150);
+    await expect(nav(page)).toBeHidden();
+    await keyboard(page, false);
+    await expect(nav(page)).toBeVisible({ timeout: 500 });
+  });
+
+  for (const end of ['touchEnd', 'touchCancel'] as const) {
+    test(`it never stays away for good: no keyboard signal, and ${end}`, async ({ page }) => {
+      const field = page.getByLabel('Last');
+      await field.tap();
+      await keyboard(page, true);
+      await expect(nav(page)).toBeHidden();
+      const lift = await finger(page, 200, 20);
+      await field.blur();
+      await lift(end);
+      // The window stays short, as if the keyboard had never been the reason.
+      await expect(nav(page)).toBeVisible({ timeout: 3000 });
+    });
+  }
+
+  test('from 1024 px it always stays', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByLabel('Last').focus();
+    await page.setViewportSize({ width: 1280, height: 440 });
+    await page.waitForTimeout(150);
+    await expect(nav(page)).toBeVisible();
+  });
+});
+
+test.describe('a short window on a computer', () => {
+  test.use({ hasTouch: false, isMobile: false });
+
+  test('keeps the navigation: there is no on-screen keyboard', async ({ page }) => {
+    await page.goto(`${PARTS}/main`);
+    await page.getByLabel('Last').focus();
+    await page.setViewportSize({ width: 390, height: 500 });
+    await page.waitForTimeout(150);
+    await expect(page.locator('nav')).toBeVisible();
+  });
+});
+
+test.describe('the slim bar’s actions', () => {
+  const bar = (page: Page) => page.locator('[data-bar]');
+
+  for (const path of ['long', 'main']) {
+    test(`on /${path} they have as much room above as below`, async ({ page }) => {
+      await page.goto(`${PARTS}/${path}`);
+      await scrollTo(page, 600);
+      await expect(bar(page)).toHaveAttribute('data-collapsed');
+      const action = await box(button(page, 'Add item'));
+      expect(action.height).toBe(44);
+      const bottom = await bar(page).evaluate((element) =>
+        element.getBoundingClientRect().bottom + (parseFloat(getComputedStyle(element, '::after').height) || 0));
+      expect(bottom - (action.y + action.height)).toBeCloseTo(action.y, 0);
+    });
+  }
+
+  test('keyboard focus stays on Settings, and never jumps to an action', async ({ page }) => {
+    await page.goto(`${PARTS}/main`);
+    const settings = button(page, 'Settings');
+    await settings.focus();
+    for (const top of [600, 0, 600]) {
+      await scrollTo(page, top);
+      if (top) await expect(bar(page)).toHaveAttribute('data-collapsed');
+      else await expect(bar(page)).not.toHaveAttribute('data-collapsed');
+      await expect(settings).toBeFocused();
+    }
+  });
+
+  test('keyboard focus stays on an action while the bar comes and goes', async ({ page }) => {
+    await page.goto(`${PARTS}/main`);
+    const add = button(page, 'Add item');
+    await add.focus();
+    for (const top of [600, 0, 600, 0]) {
+      await scrollTo(page, top);
+      if (top) await expect(bar(page)).toHaveAttribute('data-collapsed');
+      else await expect(bar(page)).not.toHaveAttribute('data-collapsed');
+      await expect(add).toBeFocused();
+      expect(await scrollY(page)).toBe(top);
+    }
+  });
+});
+
+test('a line under a sheet’s title shows that there is more above', async ({ page }) => {
+  for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 500 }]) {
+    await page.setViewportSize(size);
+    await page.goto(`${PARTS}/long`);
+    await button(page, 'Add item').click();
+    const grip = page.getByRole('dialog').locator('[data-handle]').locator('..');
+    const body = grip.locator('+ div');
+    await expect(grip).toHaveCSS('box-shadow', 'none');
+    await body.evaluate((element) => element.scrollTo(0, 100));
+    await expect(grip).not.toHaveCSS('box-shadow', 'none');
+    await body.evaluate((element) => element.scrollTo(0, 0));
+    await expect(grip).toHaveCSS('box-shadow', 'none');
+  }
+});
+
+test('a long message at twice the text size covers no title and no button of a sheet', async ({ page }) => {
+  await page.goto(`${PARTS}/long`);
+  // As Android's text size setting does.
+  await page.addStyleTag({
+    content: 'body { font-size: 34px } h2 { font-size: 40px !important } button { font-size: 34px !important }',
+  });
+  await button(page, 'Add item').click();
+  const dialog = page.getByRole('dialog');
+  await page.waitForTimeout(300);
+  await button(page, 'Long message').click();
+  const toast = await box(dialog.getByText('Your change to the price').locator('..'));
+  expect(toast.y).toBeGreaterThanOrEqual(0);
+  for (const part of [dialog.getByRole('heading'), button(page, 'Close'), dialog.locator('[data-panel]')]) {
+    await expect.poll(async () => (await box(part)).y).toBeGreaterThanOrEqual(toast.y + toast.height);
+  }
+  const panel = await box(dialog.locator('[data-panel]'));
+  expect(panel.y + panel.height).toBeLessThanOrEqual(844);
 });
 
 test.describe('amounts', () => {

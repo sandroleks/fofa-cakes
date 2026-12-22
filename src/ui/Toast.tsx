@@ -17,6 +17,10 @@ interface Item extends ToastOptions {
   left: number;
 }
 
+/** How long a problem stays readable before a newer Undo takes its place, in ms. */
+const PROBLEM = 4_000;
+const DURATION = { problem: 6_000, plain: 6_000, undo: 10_000 };
+
 /** The toast on screen, and those waiting for it to end. */
 interface Queue {
   shown: Item | null;
@@ -41,9 +45,11 @@ function change(queue: Queue, action: Change): Queue {
     // At once; a running Undo comes back afterwards.
     case 'problem':
       return { ...queue, shown: item, undo: shown && kind(shown) === 'undo' ? shown : queue.undo };
-    // The newest thing she did is the one to undo.
+    // The newest thing she did is the one to undo. A problem is read first.
     case 'undo':
-      return { ...queue, shown: item, undo: null };
+      return shown && kind(shown) === 'problem'
+        ? { ...queue, undo: item }
+        : { ...queue, shown: item, undo: null };
     // Waits rather than take the place of an Undo or a problem.
     case 'plain':
       return shown && kind(shown) !== 'plain' ? { ...queue, plain: item } : { ...queue, shown: item };
@@ -83,7 +89,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const show = useCallback<Show>((options) => {
     count += 1;
-    dispatch({ add: { ...options, id: count, left: options.undo ? 10_000 : 6_000 } });
+    dispatch({ add: { ...options, id: count, left: DURATION[kind({ ...options, id: count, left: 0 })] } });
   }, []);
   const add = useCallback((place: string) => {
     setSheets((now) => [...now, place]);
@@ -96,16 +102,21 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setTouched(false);
   }, [item?.id, top]);
 
+  // An Undo raised after this problem is waiting for it: the problem ends sooner.
+  // (One that the problem interrupted is older, and waits for all of it.)
+  const hurried = item?.tone === 'problem' && queue.undo !== null && queue.undo.id > item.id;
+
   // The clock is kept here, so the time left survives a move into a sheet.
   useEffect(() => {
     if (!item || paused) return;
     const started = Date.now();
-    const timer = window.setTimeout(() => dispatch({ done: item.id }), item.left);
+    const wait = hurried ? Math.max(0, item.left - (DURATION.problem - PROBLEM)) : item.left;
+    const timer = window.setTimeout(() => dispatch({ done: item.id }), wait);
     return () => {
       window.clearTimeout(timer);
       item.left = Math.max(0, item.left - (Date.now() - started));
     };
-  }, [item, paused]);
+  }, [item, paused, hurried]);
 
   const release = () => setTouched(false);
   const view = item && (

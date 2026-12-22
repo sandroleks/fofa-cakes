@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { IconButton } from './Button';
 import { holdStep } from './history';
 import { useDragToClose } from './useDragToClose';
@@ -27,6 +27,8 @@ function OpenSheet({ title, onClose, children }: Omit<SheetProps, 'open'>) {
   const pressedOutside = useRef(false);
   const panel = useRef<HTMLDivElement>(null);
   const drag = useDragToClose(panel, () => close.current());
+  // There is more above: a line under the title says so.
+  const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => { close.current = onClose; });
 
@@ -64,7 +66,8 @@ function OpenSheet({ title, onClose, children }: Omit<SheetProps, 'open'>) {
         if (pressedOutside.current && event.target === event.currentTarget) close.current();
       }}
     >
-      <div ref={panel} className={styles.panel} data-panel>
+      <ToastSlot />
+      <div ref={panel} className={styles.panel} data-panel data-scrolled={scrolled || undefined}>
         <div className={styles.grip} {...drag}>
           <span className={styles.handle} data-handle aria-hidden="true" />
           <div className={styles.head}>
@@ -72,9 +75,15 @@ function OpenSheet({ title, onClose, children }: Omit<SheetProps, 'open'>) {
             <IconButton label="Close" icon={X} onClick={() => close.current()} />
           </div>
         </div>
-        <div className={styles.body}>{children}</div>
+        <div
+          className={styles.body}
+          onScroll={(event) => {
+            if (event.target === event.currentTarget) setScrolled(event.currentTarget.scrollTop > 0);
+          }}
+        >
+          {children}
+        </div>
       </div>
-      <ToastSlot />
     </dialog>
   );
 }

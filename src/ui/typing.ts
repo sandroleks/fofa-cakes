@@ -1,0 +1,111 @@
+// Should the navigation be out of her way? Yes while she types: a text field has
+// the focus and the keyboard is open. The focus alone doesn't say: Android can
+// close the keyboard and leave the field focused.
+//
+// It doesn't come back the moment the field loses the focus. That happens in the
+// middle of a tap, with the keyboard still up, and the navigation would appear
+// under her finger and take the tap. So it waits for the keyboard to go (not for
+// ever), and never appears while a finger is down.
+//
+// The keyboard shows only in the height of the window: the app has Android shrink
+// the page for it, and `navigator.virtualKeyboard` then says nothing. So on a
+// touch screen, a window made much shorter while she is in a field (split screen)
+// counts as a keyboard too. A computer's window never does.
+
+/** Inputs that bring up no keyboard. */
+const NO_KEYBOARD = new Set([
+  'button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit',
+]);
+/** Less than this can be the browser's own bars coming and going, in px. */
+const KEYBOARD = 150;
+/** The longest it stays away once she has left the field, in ms. */
+const WAIT = 1000;
+/** After a finger lifts, the browser still has its click to deliver, in ms. */
+const TAP = 300;
+/** The most that has been visible at each width: the screen without a keyboard. */
+const tallest = new Map<number, number>();
+
+function keyboardOpen(): boolean {
+  const view = window.visualViewport;
+  if (!view) return false;
+  // Times the scale, so that zooming in with two fingers doesn't count.
+  const height = view.height * view.scale;
+  const most = Math.max(height, tallest.get(window.innerWidth) ?? 0);
+  tallest.set(window.innerWidth, most);
+  return most - height > KEYBOARD && window.matchMedia('(pointer: coarse)').matches;
+}
+
+function takesText(element: Element | null): boolean {
+  if (element instanceof HTMLTextAreaElement) return true;
+  if (element instanceof HTMLInputElement) return !NO_KEYBOARD.has(element.type);
+  return element instanceof HTMLElement && element.isContentEditable;
+}
+
+let away = false;
+/** A finger is down, or has only just lifted. */
+let pressed = false;
+let release: number | undefined;
+/** Set while it waits for the keyboard to go. */
+let wait: { until: number; timer: number } | null = null;
+const listeners = new Set<() => void>();
+
+function stopWaiting() {
+  if (wait) window.clearTimeout(wait.timer);
+  wait = null;
+}
+
+function update() {
+  const open = keyboardOpen();
+  const inField = takesText(document.activeElement);
+  const was = away;
+  if (open && inField) {
+    stopWaiting();
+    away = true;
+  } else if (away) {
+    // She has left the field and the keyboard hasn't gone yet.
+    if (open && !wait) wait = { until: Date.now() + WAIT, timer: window.setTimeout(update, WAIT) };
+    const gone = !open || (wait !== null && Date.now() >= wait.until);
+    if (gone && !pressed) {
+      stopWaiting();
+      away = false;
+    }
+  }
+  if (away !== was) listeners.forEach((listener) => listener());
+}
+
+function down() {
+  window.clearTimeout(release);
+  pressed = true;
+}
+
+function up() {
+  window.clearTimeout(release);
+  release = window.setTimeout(() => {
+    pressed = false;
+    update();
+  }, TAP);
+}
+
+const EVENTS = [
+  ['focusin', update], ['focusout', update],
+  ['pointerdown', down], ['pointerup', up], ['pointercancel', up], ['contextmenu', up],
+] as const;
+
+export const isTyping = () => away;
+
+export function watchTyping(listener: () => void): () => void {
+  if (listeners.size === 0) {
+    // Captured, so that nothing on the page can keep them to itself.
+    EVENTS.forEach(([name, handle]) => window.addEventListener(name, handle, true));
+    window.visualViewport?.addEventListener('resize', update);
+  }
+  listeners.add(listener);
+  update();
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size > 0) return;
+    EVENTS.forEach(([name, handle]) => window.removeEventListener(name, handle, true));
+    window.visualViewport?.removeEventListener('resize', update);
+    pressed = false;
+  };
+}

@@ -8,7 +8,9 @@ const FLICK = 0.5;
  * or flick, and it closes; otherwise it springs back.
  */
 export function useDragToClose(panel: RefObject<HTMLElement | null>, close: () => void) {
-  const drag = useRef<{ start: number; y: number; time: number; speed: number } | null>(null);
+  /** The one finger being followed: another one changes nothing. */
+  const drag = useRef<{ id: number; start: number; y: number; time: number; speed: number } | null>(null);
+  const following = (event: PointerEvent) => (drag.current?.id === event.pointerId ? drag.current : null);
 
   const move = (distance: string, ms: number) => {
     const { style } = panel.current!;
@@ -26,10 +28,12 @@ export function useDragToClose(panel: RefObject<HTMLElement | null>, close: () =
       // A centred panel has no handle and stays put.
       if (window.matchMedia('(min-width: 700px)').matches) return;
       event.currentTarget.setPointerCapture(event.pointerId);
-      drag.current = { start: event.clientY, y: event.clientY, time: event.timeStamp, speed: 0 };
+      drag.current = {
+        id: event.pointerId, start: event.clientY, y: event.clientY, time: event.timeStamp, speed: 0,
+      };
     },
     onPointerMove(event: PointerEvent<HTMLElement>) {
-      const now = drag.current;
+      const now = following(event);
       if (!now) return;
       if (event.timeStamp > now.time) now.speed = (event.clientY - now.y) / (event.timeStamp - now.time);
       now.y = event.clientY;
@@ -37,7 +41,7 @@ export function useDragToClose(panel: RefObject<HTMLElement | null>, close: () =
       move(`${Math.max(0, now.y - now.start)}px`, 0);
     },
     onPointerUp(event: PointerEvent<HTMLElement>) {
-      const now = drag.current;
+      const now = following(event);
       if (!now) return;
       const distance = event.clientY - now.start;
       const flicked = now.speed > FLICK && distance > 20 && event.timeStamp - now.time < 100;
@@ -50,6 +54,8 @@ export function useDragToClose(panel: RefObject<HTMLElement | null>, close: () =
         requestAnimationFrame(springBack);
       }, 150);
     },
-    onPointerCancel: springBack,
+    onPointerCancel(event: PointerEvent<HTMLElement>) {
+      if (following(event)) springBack();
+    },
   };
 }
