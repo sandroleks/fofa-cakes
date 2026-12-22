@@ -5,4 +5,5 @@ button { min-height: 48px; padding: 0 20px; border: 0; border-radius: 24px; back
 button:disabled { opacity: .6; }
 input { display: block; margin-top: 8px; font: inherit; max-width: 100%; }
 li { margin-block: 6px; }
+label { display: block; margin-top: 16px; }
 [role='alert'] { color: #963403; }

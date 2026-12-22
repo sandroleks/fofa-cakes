@@ -37,20 +37,31 @@ function SignIn() {
   );
 }
 
-type State = { kind: 'loading' | 'private' | 'unreachable' } | { kind: 'ready'; workspace: Workspace };
+type State =
+  | { kind: 'loading' | 'private' | 'unreachable' }
+  | { kind: 'ready'; workspace: Workspace; refreshFailed: boolean };
 
 function Account({ email }: { email: string }) {
   const [state, setState] = useState<State>({ kind: 'loading' });
+  const [trying, setTrying] = useState(false);
 
   const load = useCallback(async () => {
     try {
       if (!(await isMember(supabase))) setState({ kind: 'private' });
-      else setState({ kind: 'ready', workspace: await loadWorkspace(supabase) });
+      else setState({ kind: 'ready', workspace: await loadWorkspace(supabase), refreshFailed: false });
     } catch {
-      setState({ kind: 'unreachable' });
+      // Keep what is already shown; only a screen with nothing loaded gives up.
+      setState((previous) =>
+        previous.kind === 'ready' ? { ...previous, refreshFailed: true } : { kind: 'unreachable' });
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
+
+  const tryAgain = async () => {
+    setTrying(true);
+    await load();
+    setTrying(false);
+  };
 
   return (
     <main>
@@ -58,17 +69,28 @@ function Account({ email }: { email: string }) {
       {state.kind === 'loading' && <p>Loading…</p>}
       {state.kind === 'private' && <p role="alert">This Fofa is private.</p>}
       {state.kind === 'unreachable' && (
-        <p role="alert">Can’t reach Fofa right now. <button type="button" onClick={load}>Try again</button></p>
+        <p role="alert">Can’t reach Fofa right now. <TryAgain trying={trying} onClick={tryAgain} /></p>
       )}
       {state.kind === 'ready' && (
         <>
+          {state.refreshFailed && (
+            <p role="alert">Couldn’t refresh your cakes. <TryAgain trying={trying} onClick={tryAgain} /></p>
+          )}
           <CakeList workspace={state.workspace} />
-          <MoveData onMoved={load} />
+          <MoveData workspace={state.workspace} onMoved={load} />
         </>
       )}
       <p>Signed in as {email}</p>
       <button type="button" onClick={() => supabase.auth.signOut()}>Sign out</button>
     </main>
+  );
+}
+
+function TryAgain({ trying, onClick }: { trying: boolean; onClick: () => void }) {
+  return (
+    <button type="button" disabled={trying} onClick={onClick}>
+      {trying ? 'Trying…' : 'Try again'}
+    </button>
   );
 }
 
@@ -79,11 +101,14 @@ function CakeList({ workspace }: { workspace: Workspace }) {
     <>
       <h2>Cakes</h2>
       <ul>
-        {workspace.cakes.map((cake) => (
-          <li key={cake.id}>
-            {cake.name}: {eur(costCake(cake, (id) => ingredients.get(id), workspace.settings).price)}
-          </li>
-        ))}
+        {workspace.cakes.map((cake) => {
+          const cost = costCake(cake, (id) => ingredients.get(id), workspace.settings);
+          return (
+            <li key={cake.id}>
+              {cake.name}: {eur(cost.price)}{cost.problems.length > 0 && ' (incomplete)'}
+            </li>
+          );
+        })}
       </ul>
     </>
   );

@@ -1,40 +1,74 @@
 import { useState, type ChangeEvent } from 'react';
 import { supabase } from '../data/client';
+import type { Workspace } from '../data/workspace';
 import { isUntouchedSample, LEGACY_STORAGE_KEY, parseLegacy, type ImportData } from '../import/legacy';
 import { moveToAccount, type MoveReport } from '../import/move';
 
+type Phone = { data: ImportData } | 'unreadable' | null;
+
 /** Reads, and never changes, what the old app left on this phone. */
-function findOldData(): ImportData | null {
+function readPhone(): Phone {
+  let json: string | null;
   try {
-    const json = localStorage.getItem(LEGACY_STORAGE_KEY);
-    if (!json) return null;
-    const data = parseLegacy(json);
-    return isUntouchedSample(data) ? null : data;
+    json = localStorage.getItem(LEGACY_STORAGE_KEY);
   } catch {
     return null;
   }
+  if (!json) return null;
+  try {
+    const data = parseLegacy(json);
+    return isUntouchedSample(data) ? null : { data };
+  } catch {
+    return 'unreadable';
+  }
 }
 
-const count = (data: ImportData) => `${data.cakes.length} cakes and ${data.ingredients.length} ingredients`;
+/** True when every old cake and every old ingredient is already in the account. */
+function alreadyInAccount(data: ImportData, workspace: Workspace): boolean {
+  const cakes = new Set(workspace.cakes.map((cake) => cake.legacyId));
+  const ingredients = new Set(workspace.ingredients.map((item) => item.legacyId));
+  return data.cakes.every((cake) => cakes.has(cake.legacyId))
+    && data.ingredients.every((item) => ingredients.has(item.legacyId));
+}
 
-export function MoveData({ onMoved }: { onMoved: () => Promise<void> }) {
-  const [found, setFound] = useState(() => {
-    const data = findOldData();
-    return data && { data, where: 'on this phone' };
-  });
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const count = (data: ImportData) =>
+  `${plural(data.cakes.length, 'cake')} and ${plural(data.ingredients.length, 'ingredient')}`;
+
+function successText(cakes: number): string {
+  if (cakes === 0) return 'Everything moved and matches.';
+  if (cakes === 1) return 'Your cake moved, and everything matches.';
+  return `All ${cakes} cakes moved, and everything matches.`;
+}
+
+export function MoveData({ workspace, onMoved }: { workspace: Workspace; onMoved: () => Promise<void> }) {
+  const [phone] = useState(readPhone);
+  const [chosen, setChosen] = useState<{ data: ImportData; where: string } | null>(null);
   const [report, setReport] = useState<MoveReport | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const offered = chosen ?? (phone && phone !== 'unreadable' && !alreadyInAccount(phone.data, workspace)
+    ? { data: phone.data, where: 'on this phone' }
+    : null);
+
   const chooseFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
+    const input = event.target;
+    const file = input.files?.[0];
+    input.value = ''; // so the same file can be chosen again
     if (!file) return;
     setReport(null);
     setError('');
     try {
-      setFound({ data: parseLegacy(await file.text()), where: 'in this file' });
+      const data = parseLegacy(await file.text());
+      if (data.cakes.length === 0 && data.ingredients.length === 0) {
+        setChosen(null);
+        setError('This file has no cakes or ingredients.');
+      } else {
+        setChosen({ data, where: 'in this file' });
+      }
     } catch (problem) {
-      setFound(null);
+      setChosen(null);
       setError(problem instanceof Error ? problem.message : 'Couldn’t read that file.');
     }
   };
@@ -45,7 +79,8 @@ export function MoveData({ onMoved }: { onMoved: () => Promise<void> }) {
     try {
       setReport(await moveToAccount(supabase, data));
       await onMoved();
-    } catch {
+    } catch (problem) {
+      console.error(problem);
       setError('Couldn’t finish moving. Check your connection and try again. Nothing will be added twice.');
     } finally {
       setBusy(false);
@@ -55,15 +90,18 @@ export function MoveData({ onMoved }: { onMoved: () => Promise<void> }) {
   return (
     <section>
       <h2>Move old data</h2>
-      {found && !report && (
+      {phone === 'unreadable' && (
+        <p role="alert">Couldn’t read the old data on this phone. Choose a backup file instead.</p>
+      )}
+      {offered && !report && (
         <>
-          <p>Found {count(found.data)} {found.where}.</p>
-          <button type="button" disabled={busy} onClick={() => move(found.data)}>
+          <p>Found {count(offered.data)} {offered.where}.</p>
+          <button type="button" disabled={busy} onClick={() => move(offered.data)}>
             {busy ? 'Moving…' : 'Move to my account'}
           </button>
         </>
       )}
-      {report && report.problems.length === 0 && <p>All {report.cakes} cakes moved, and everything matches.</p>}
+      {report && report.problems.length === 0 && <p role="status">{successText(report.cakes)}</p>}
       {report && report.problems.length > 0 && (
         <div role="alert">
           <p>Some things need checking:</p>
@@ -76,7 +114,7 @@ export function MoveData({ onMoved }: { onMoved: () => Promise<void> }) {
           <ul>{report.issues.map((issue, index) => <li key={index}>{issue.where}: {issue.message}</li>)}</ul>
         </>
       )}
-      <label>Or choose a backup file<input type="file" accept=".json,application/json" onChange={chooseFile} /></label>
+      <label>Or choose a backup file<input type="file" accept=".json,application/json" disabled={busy} onChange={chooseFile} /></label>
       {error && <p role="alert">{error}</p>}
     </section>
   );
