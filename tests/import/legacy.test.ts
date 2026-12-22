@@ -41,11 +41,15 @@ describe('parseLegacy', () => {
   });
 
   it('keeps both rows when ids repeat', () => {
-    expect(data.ingredients.map((item) => item.legacyId)).toEqual(['flour', 'milk', 'eggs', 'salt', 'flour#2']);
+    expect(data.ingredients.map((item) => item.legacyId)).toEqual([
+      'flour', 'milk', 'eggs', 'salt', 'flour#2', 'noprice', 'badprice', 'negprice',
+    ]);
   });
 
   it('drops impossible dates but keeps the ingredient', () => {
-    expect(data.ingredients.map((item) => item.checkedOn)).toEqual(['2026-07-18', null, null, null, null]);
+    expect(data.ingredients.map((item) => item.checkedOn)).toEqual([
+      '2026-07-18', null, null, null, null, null, null, null,
+    ]);
   });
 
   it('repairs units the way the old app did', () => {
@@ -59,11 +63,17 @@ describe('parseLegacy', () => {
 
   it('lists everything she needs to complete', () => {
     expect(data.issues).toEqual([
+      { where: 'Milk', message: 'The last-checked date was not a real date.' },
       { where: 'Salt', message: 'Enter the package amount.' },
-      { where: 'Free', message: 'The price was 0 €, so it now uses the suggested price.' },
-      { where: 'Untitled cake', message: 'An ingredient was removed from the pantry. Choose a new one.' },
+      { where: 'No price', message: 'Enter the package price.' },
+      { where: 'Bad price', message: 'Enter the package price.' },
+      { where: 'Negative price', message: 'Enter the package price.' },
+      { where: 'Free', message: 'There was no usable price, so it now uses the suggested price.' },
+      { where: 'Untitled cake', message: 'An ingredient is missing. Choose one.' },
       { where: 'Untitled cake', message: 'Enter the amount of Flour.' },
       { where: 'Untitled cake', message: 'Enter the amount of Flour.' },
+      { where: 'Typed price', message: 'There was no usable price, so it now uses the suggested price.' },
+      { where: 'Minus price', message: 'There was no usable price, so it now uses the suggested price.' },
     ]);
   });
 

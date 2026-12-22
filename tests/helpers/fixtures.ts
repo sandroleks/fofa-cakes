@@ -11,6 +11,9 @@ export const messyJson = JSON.stringify({
     { id: 'eggs', name: 'Eggs', price: 2.39, amount: 12, unit: 'piece' },
     { id: 'salt', name: 'Salt', price: 0.5, amount: 0, unit: 'g' },
     { id: 'flour', name: 'Second flour', price: 2, amount: 1, unit: 'kg' },
+    { id: 'noprice', name: 'No price', amount: 1, unit: 'kg' },
+    { id: 'badprice', name: 'Bad price', price: '2,49 €', amount: 1, unit: 'kg' },
+    { id: 'negprice', name: 'Negative price', price: -1, amount: 1, unit: 'kg' },
   ],
   recipes: [
     {
@@ -33,5 +36,7 @@ export const messyJson = JSON.stringify({
         null,
       ],
     },
+    { id: 'typed', name: 'Typed price', myPrice: '42,50 €', lines: [{ ingredientId: 'negprice', amount: 100, unit: 'g' }] },
+    { id: 'minus', name: 'Minus price', myPrice: -5, lines: [{ ingredientId: 'badprice', amount: 50, unit: 'g' }] },
   ],
 });

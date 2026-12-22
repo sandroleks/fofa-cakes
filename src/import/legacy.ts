@@ -112,9 +112,17 @@ export function parseLegacy(json: string): ImportData {
   const ingredientId = idMaker('ingredient');
   const ingredients = rows(raw.ingredients).map((row, index): ImportIngredient => {
     const name = text(row.name).trim() || 'Unnamed ingredient';
+    // Costs stay as they were: an unusable price counts as 0, but it is reported.
+    const price = parseNumber(row.price);
+    if (price === null || price < 0) issues.push({ where: name, message: 'Enter the package price.' });
     const amount = aboveZero(row.amount);
     if (amount === null) issues.push({ where: name, message: 'Enter the package amount.' });
-    const checked = text(row.checked).slice(0, 10);
+    const checkedText = text(row.checked);
+    const checked = checkedText.slice(0, 10);
+    const checkedOn = isDate(checked) ? checked : null;
+    if (checkedText !== '' && checkedOn === null) {
+      issues.push({ where: name, message: 'The last-checked date was not a real date.' });
+    }
     return {
       legacyId: ingredientId(row.id, index),
       name,
@@ -122,7 +130,7 @@ export function parseLegacy(json: string): ImportData {
       amount,
       unit: isUnit(row.unit) ? row.unit : 'g',
       note: text(row.note),
-      checkedOn: isDate(checked) ? checked : null,
+      checkedOn,
     };
   });
   const byId = new Map(ingredients.map((item) => [item.legacyId, item]));
@@ -140,17 +148,17 @@ export function parseLegacy(json: string): ImportData {
         unit = ingredient.unit;
       }
       if (!ingredient) {
-        issues.push({ where: name, message: 'An ingredient was removed from the pantry. Choose a new one.' });
+        issues.push({ where: name, message: 'An ingredient is missing. Choose one.' });
       } else if (amount === null) {
         issues.push({ where: name, message: `Enter the amount of ${ingredient.name}.` });
       }
       return { ingredientLegacyId: ingredient?.legacyId ?? null, amount, unit };
     });
 
-    const oldPrice = parseNumber(row.myPrice);
     const myPrice = aboveZero(row.myPrice);
-    if (oldPrice !== null && myPrice === null) {
-      issues.push({ where: name, message: 'The price was 0 €, so it now uses the suggested price.' });
+    const priceTyped = row.myPrice !== null && row.myPrice !== undefined && row.myPrice !== '';
+    if (priceTyped && myPrice === null) {
+      issues.push({ where: name, message: 'There was no usable price, so it now uses the suggested price.' });
     }
 
     return {
