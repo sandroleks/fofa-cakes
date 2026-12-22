@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { IconButton } from './Button';
+import { ignoreDoubleTap } from './doubleTap';
 import { holdStep } from './history';
 import { useDragToClose } from './useDragToClose';
 import styles from './Sheet.module.css';
@@ -12,6 +13,8 @@ export interface SheetProps {
   /** Escape, the close button, a tap outside or back. Set `open` to false. */
   onClose: () => void;
   children: ReactNode;
+  /** Buttons that stay at the bottom, above the phone's keyboard, while the rest scrolls. */
+  footer?: ReactNode;
 }
 
 /** A panel over the page: from the bottom on phones, centred from 700 px. */
@@ -20,7 +23,7 @@ export function Sheet({ open, ...props }: SheetProps) {
   return open ? <OpenSheet {...props} /> : null;
 }
 
-function OpenSheet({ title, onClose, children }: Omit<SheetProps, 'open'>) {
+function OpenSheet({ title, onClose, children, footer }: Omit<SheetProps, 'open'>) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const close = useRef(onClose);
@@ -36,10 +39,12 @@ function OpenSheet({ title, onClose, children }: Omit<SheetProps, 'open'>) {
     const element = dialog.current!;
     const opener = document.activeElement;
     element.showModal();
+    ignoreDoubleTap();
     element.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     const release = holdStep(() => close.current());
     return () => {
       release();
+      ignoreDoubleTap();
       element.close();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     };
@@ -83,6 +88,7 @@ function OpenSheet({ title, onClose, children }: Omit<SheetProps, 'open'>) {
         >
           {children}
         </div>
+        {footer && <div className={styles.footer}>{footer}</div>}
       </div>
     </dialog>
   );

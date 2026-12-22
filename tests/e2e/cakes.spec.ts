@@ -800,6 +800,8 @@ test.describe('a price is never lost, and never sent half typed', () => {
     await elsewhere(client, 70);
     await page.reload();
     await button(page, 'Use 80,00 €').tap();
+    // The second tap of a double tap would be ignored there: she hasn't read the question yet.
+    await page.waitForTimeout(400);
     await button(page, 'My price: 80,00 €').tap();
     await expect.poll(() => price(client)).toBe(80);
   });
