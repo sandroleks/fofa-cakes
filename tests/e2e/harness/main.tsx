@@ -3,6 +3,7 @@
 // `?limit=` and `?every=` shorten the time limit and the pause between tries;
 // `?cake=` shows a price field and a switch for that cake; with `?takes` that
 // screen deals with its problems itself, and with `?price` it is the one in Prices.tsx.
+// `?ingredient` shows buttons that open the ingredient form.
 import '@fontsource/dm-serif-display/400.css';
 import '@fontsource-variable/figtree/wght.css';
 import { StrictMode, useState } from 'react';
@@ -16,6 +17,7 @@ import type { ShownCake } from '../../../src/domain/types';
 import { useAppLocation } from '../../../src/ui/history';
 import { NumberField } from '../../../src/ui/NumberField';
 import { ToastProvider } from '../../../src/ui/Toast';
+import { IngredientForms } from './Ingredients';
 import { PriceField, PriceQuestions } from './Prices';
 
 export interface Harness {
@@ -48,6 +50,7 @@ function Probe() {
       </ul>
       {chosen && !left && (asked.has('price') ? <PriceField cake={chosen} /> : <PriceAndSwitch cake={chosen} />)}
       {asked.has('price') && <PriceQuestions />}
+      {asked.has('ingredient') && <IngredientForms />}
       <button type="button" onClick={() => setLeft(true)}>Leave this cake</button>
     </section>
   );
