@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react';
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { hasSomethingToMove, MoveData, type Moving } from '../../app/MoveData';
 import { useAccount, useWorkspace } from '../../data/store';
 import { eur } from '../../domain/format';
@@ -9,9 +9,10 @@ import type { CakeType, ShownCake } from '../../domain/types';
 import { cakeTint } from '../../drawings/choose';
 import { Button, ButtonLink } from '../../ui/Button';
 import { CakePicture } from '../../ui/CakePicture';
-import { Card, CardLink } from '../../ui/Card';
+import { Card } from '../../ui/Card';
+import { CardList, CardRow } from '../../ui/CardRow';
 import { FilterRow } from '../../ui/Chip';
-import { MOVES, useOpened } from '../../ui/opened';
+import { useOpened, type Moves } from '../../ui/opened';
 import { Page } from '../../ui/Page';
 import { SearchField } from '../../ui/SearchField';
 import { Keep } from '../Cake/Keep';
@@ -38,11 +39,10 @@ export function Cakes({ notice, moving, onMoved }: {
 }) {
   const workspace = useWorkspace();
   const { canSave } = useAccount();
-  const { costOf } = workspace;
   const { withPrice } = usePrices();
   const [query, setQuery] = useKeptText('find');
   const [chosen, setChosen] = useState(kept);
-  const [opened, open] = useOpened();
+  const { open, moves } = useOpened('cakes');
   const cakes = workspace.cakes.map(withPrice);
 
   const types = TYPES.filter(({ value }) => cakes.some((cake) => cake.type === value));
@@ -75,11 +75,11 @@ export function Cakes({ notice, moving, onMoved }: {
       {notice && <div className={styles.notice}>{notice}</div>}
       {empty && <Empty offered={offered} />}
       {!empty && (
-        <ul className={styles.list} style={{ '--amounts': `${widest(found, costOf)}em` } as CSSProperties}>
+        <CardList>
           {found.map((cake) => (
-            <Row key={cake.id} cake={cake} query={text} opened={cake.id === opened} onOpen={() => open(cake.id)} />
+            <Row key={cake.id} cake={cake} query={text} moves={moves(cake.id)} onOpen={() => open(cake.id)} />
           ))}
-        </ul>
+        </CardList>
       )}
       <div role="status">
         {!empty && found.length === 0 && (
@@ -113,28 +113,23 @@ function Empty({ offered }: { offered: boolean }) {
   );
 }
 
-function Row({ cake, query, opened, onOpen }: { cake: ShownCake; query: string; opened: boolean; onOpen: () => void }) {
+function Row({ cake, query, moves, onOpen }: { cake: ShownCake; query: string; moves?: Moves; onOpen: () => void }) {
   const cost = useWorkspace().costOf(cake);
   const problem = cost.problems[0]?.problem;
   const keep = shownKeep(cost.price, cost.total);
   return (
-    <li>
-      <CardLink href={`/cakes/${cake.id}`} className={styles.card} onClick={onOpen}>
-        <span className={styles.tile} style={{ background: cakeTint(cake), ...(opened && MOVES.tint) }}>
-          <span style={opened ? MOVES.picture : undefined}><CakePicture cake={cake} size={88} /></span>
-        </span>
-        <span className={styles.text}>
-          <span className={styles.name} data-name>
-            <span style={opened ? MOVES.title : undefined}><Name name={cake.name} query={query} /></span>
-          </span>
-          <span className={styles.amounts}>
-            {problem ? <span className={styles.missing}>{MISSING[problem]}</span> : <Keep amount={keep} />}{' '}
-            {!problem && <span className={styles.price} data-price>{eur(cost.price)}</span>}
-          </span>
-          <Bar share={problem ? null : keptShare(cost.price, cost.total)} loss={isLoss(keep)} />
-        </span>
-      </CardLink>
-    </li>
+    <CardRow
+      href={`/cakes/${cake.id}`}
+      onOpen={onOpen}
+      moves={moves}
+      name={cake.name}
+      shownName={<Name name={cake.name} query={query} />}
+      tint={cakeTint(cake)}
+      picture={<CakePicture cake={cake} size={88} />}
+      note={problem ? <span className={styles.missing}>{MISSING[problem]}</span> : <Keep amount={keep} />}
+      value={!problem && eur(cost.price)}
+      footer={<Bar share={problem ? null : keptShare(cost.price, cost.total)} loss={isLoss(keep)} />}
+    />
   );
 }
 
@@ -147,24 +142,6 @@ function Bar({ share, loss }: { share: number | null; loss: boolean }) {
       <span className={styles.kept} style={{ flexGrow: loss ? 0 : share, marginLeft: loss || share === 0 ? 0 : 3 }} />
     </span>
   );
-}
-
-/** Letter widths of Figtree in em of the page's text, for "You keep 24,34 €" (16 px, 600) and "64,89 €" (22 px, 800). */
-const KEEP = { words: 4.12, digit: 0.592, rest: 1.1 };
-const PRICE = { digit: 0.824, rest: 1.58 };
-const digits = (value: number) => eur(value).replace(/\D/g, '').length;
-
-/**
- * How wide the longest amounts are, in em of the page's text. All drawings make the same room for
- * them, so that names and amounts line up from card to card. Should it not fit, the price wraps.
- */
-function widest(cakes: readonly ShownCake[], costOf: ReturnType<typeof useWorkspace>['costOf']): number {
-  return cakes.reduce((most, cake) => {
-    const { price, total, problems } = costOf(cake);
-    if (problems.length > 0) return most;
-    const keep = KEEP.words + digits(shownKeep(price, total)) * KEEP.digit + KEEP.rest;
-    return Math.max(most, keep + 0.55 + digits(price) * PRICE.digit + PRICE.rest);
-  }, 0);
 }
 
 /** While she searches, the parts that match stand out. */

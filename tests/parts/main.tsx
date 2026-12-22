@@ -10,15 +10,17 @@ import '../../src/ui/tokens.css';
 import '../../src/ui/base.css';
 import { Amount } from '../../src/ui/Amount';
 import { Button, ButtonLink, IconButton } from '../../src/ui/Button';
-import { CakePicture, CakeTile } from '../../src/ui/CakePicture';
-import { Card, CardLink } from '../../src/ui/Card';
+import { ActionBar } from '../../src/ui/ActionBar';
+import { CakePicture } from '../../src/ui/CakePicture';
+import { Card, CardButton, CardLink } from '../../src/ui/Card';
+import { CardList, CardRow } from '../../src/ui/CardRow';
 import { FilterRow } from '../../src/ui/Chip';
 import { CoverPage } from '../../src/ui/CoverPage';
 import { useAppLocation, useBack } from '../../src/ui/history';
 import { IconTile } from '../../src/ui/IconTile';
 import { Nav } from '../../src/ui/Nav';
 import { NumberField } from '../../src/ui/NumberField';
-import { MOVES, useOpened } from '../../src/ui/opened';
+import { useOpened } from '../../src/ui/opened';
 import { Page } from '../../src/ui/Page';
 import { SearchField } from '../../src/ui/SearchField';
 import { Sheet } from '../../src/ui/Sheet';
@@ -85,7 +87,8 @@ const SHAPES = ['All', 'Round ones', 'Square ones', 'Small ones', 'Tall ones'].m
 function Cards() {
   const [query, setQuery] = useState('');
   const [shape, setShape] = useState('All');
-  const [opened, open] = useOpened();
+  const { open, moves } = useOpened('bakes');
+  const [shown, setShown] = useState<readonly string[]>([]);
   return (
     <>
       <Nav />
@@ -93,16 +96,39 @@ function Cards() {
         tools={<SearchField label="Find a card" value={query} onChange={setQuery} />}
         edge={<FilterRow label="Show" options={SHAPES} value={shape} onChange={setShape} />}>
         <p>Showing {shape}, “{query}”</p>
-        {BAKES.map((name) => (
-          <CardLink key={name} href={`/cover/${name}`} onClick={() => open(name)}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 14, padding: 10, marginBottom: 12 }}>
-              <CakeTile cake={{ name, type: 'cake' }} />
-              <span style={name === opened ? MOVES.title : undefined}>{name}</span>
-            </span>
-          </CardLink>
-        ))}
+        <CardList>
+          {BAKES.map((name) => (
+            <CardRow key={name} name={name} tint="var(--tint-butter)" picture={<CakePicture cake={{ name, type: 'cake' }} size={88} />}
+              href={`/cover/${name}`} onOpen={() => open(name)} moves={moves(name)} note="A note" value="64,89 €"
+              side={(
+                <input type="checkbox" role="switch" aria-label={`${name} on the menu`} style={{ width: 44, height: 44 }}
+                  checked={shown.includes(name)}
+                  onChange={() => setShown(shown.includes(name) ? shown.filter((other) => other !== name) : [...shown, name])} />
+              )} />
+          ))}
+          <CardRow name="A panel" tint="var(--tint-lilac)" picture={<CakePicture cake={{ name: '', type: 'dessert' }} size={88} />}
+            onClick={() => log.push('panel')} />
+        </CardList>
+        <CardButton onClick={() => log.push('card button')}><p style={{ padding: 20 }}>A card button</p></CardButton>
+        <CardLink href="/edit"><p style={{ padding: 20 }}>Edit something</p></CardLink>
       </Page>
     </>
+  );
+}
+
+/** A form with its own Save, and Cancel in the place of Back. */
+function Edit() {
+  const toast = useToast();
+  const [amount, setAmount] = useState<number | null>(600);
+  return (
+    <Page title="Edit" cancel="/cards" pink>
+      <NumberField label="Amount of flour" hideLabel unit="g" value={amount} onChange={setAmount} />
+      {Array.from({ length: 20 }, (_, i) => <p key={i} style={{ padding: 12 }}>Row {i + 1}</p>)}
+      <ActionBar bottom>
+        <Button full kind="outline" onClick={() => toast({ text: 'Checked' })}>Check</Button>
+        <Button full>Save</Button>
+      </ActionBar>
+    </Page>
   );
 }
 
@@ -117,9 +143,7 @@ function Cover({ name }: { name: string }) {
   const result = useRef<HTMLElement>(null);
   return (
     <div className="inset">
-    {/* Room for the navigation on a computer, as in the app. */}
-    <style>{'@media (min-width: 1024px) { .inset { padding-left: var(--side) } }'}</style>
-    <CoverPage id={name} title={name} subtitle="A cake" back="/cards" tint="var(--tint-butter)"
+    <CoverPage list="bakes" id={name} title={name} subtitle="A cake" back="/cards" tint="var(--tint-butter)"
       picture={<CakePicture cake={{ name, type: 'cake' }} size={262} />}
       actions={<IconButton label="More actions" icon={Ellipsis} />}
       buttons={<><Button full>Edit</Button><Button full kind="outline">Share</Button></>}
@@ -236,6 +260,8 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Router hook={useAppLocation}>
       <ToastProvider>
+        {/* Room for the navigation, as in the app. */}
+        <style>{'.inset { padding-bottom: var(--nav-height) } @media (min-width: 1024px) { .inset { padding: 0 0 0 var(--side) } }'}</style>
         <Switch>
           <Route path="/parts" component={Parts} />
           <Route path="/long"><Long /></Route>
@@ -243,8 +269,9 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/pantry"><Long main title="Pantry list" /></Route>
           <Route path="/menu"><Long main title="Menu list" /></Route>
           <Route path="/extras" component={Extras} />
-          <Route path="/cards" component={Cards} />
+          <Route path="/cards"><div className="inset"><Cards /></div></Route>
           <Route path="/over" component={Over} />
+          <Route path="/edit"><div className="inset"><Edit /></div></Route>
           <Route path="/cover/:name">{({ name }) => <Cover name={decodeURIComponent(name!)} />}</Route>
           <Route path="/done"><Page title="Done" back="/">All done</Page></Route>
           <Route component={Start} />

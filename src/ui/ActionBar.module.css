@@ -8,6 +8,8 @@
   padding: 14px 16px calc(20px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   background: var(--page);
+  /* It takes the place of the navigation, so the one turns into the other. Never show both on a phone. */
+  view-transition-name: nav;
 }
 /* As many columns as there are buttons; very large text puts them under each other. */
 .buttons { display: flex; flex-wrap: wrap; gap: 10px; max-width: calc(var(--column) - 32px); margin: 0 auto; }
@@ -17,18 +19,25 @@
 @media (max-width: 1023.98px) {
   .bar[data-away] { visibility: hidden; }
 }
+/* On a computer. On phones the app keeps the room of the navigation free already. */
+.room { display: none; }
+
 @media (min-width: 1024px) {
-  .bar {
+  .bar { left: var(--side); view-transition-name: actions; }
+  .bar:not(.bottom) {
     top: 10px;
     bottom: auto;
-    left: var(--side);
     min-height: 0;
     padding: 0 var(--gutter);
     border: 0;
     background: none;
     pointer-events: none;
   }
-  .buttons { flex-wrap: nowrap; justify-content: flex-end; max-width: calc(var(--wide) - 2 * var(--gutter)); }
-  .buttons > * { flex: none; width: auto; min-height: var(--tap); pointer-events: auto; }
+  .bar:not(.bottom) .buttons { flex-wrap: nowrap; justify-content: flex-end; max-width: calc(var(--wide) - 2 * var(--gutter)); }
+  .bar:not(.bottom) .buttons > * { flex: none; width: auto; min-height: var(--tap); pointer-events: auto; }
   .beside { padding-right: calc(var(--tap) + 10px); }
+
+  .bottom .buttons { justify-content: flex-end; max-width: calc(var(--column) - 2 * var(--gutter)); }
+  .bottom .buttons > * { flex: 0 1 220px; }
+  .room { display: block; height: var(--nav-height); }
 }

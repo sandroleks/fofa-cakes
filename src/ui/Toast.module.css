@@ -12,6 +12,26 @@
   pointer-events: none;
 }
 .place:not(.inSheet) { view-transition-name: toast; }
+/*
+ * On a CoverPage the bottom belongs to the answer and the buttons. There it lies at the top, beside
+ * the back button and over the drawing: in the bar's own 64 px, so that it covers nothing else.
+ */
+body:has([data-cover]) .place:not(.inSheet) {
+  top: calc(6px + env(safe-area-inset-top));
+  right: 12px;
+  bottom: auto;
+  left: 64px;
+  align-items: stretch;
+  view-transition-name: toast-top;
+}
+body:has([data-cover='beside']) .place:not(.inSheet) { right: 64px; }
+body:has([data-cover]) .place:not(.inSheet) .toast { padding: 3px 2px 3px 16px; border-radius: 26px; }
+body:has([data-cover]) .place:not(.inSheet) .text { padding: 0; font-size: 16px; line-height: 1.2; text-wrap: balance; }
+/* Zoomed to twice the size: the words and Undo share what is left of the bar. */
+@media (max-width: 260px) {
+  body:has([data-cover]) .place:not(.inSheet) .toast { gap: 2px; padding-left: 12px; }
+  body:has([data-cover]) .place:not(.inSheet) .undo { padding: 0 8px; }
+}
 .place > * { width: 100%; max-width: 480px; }
 .toast {
   display: flex;
@@ -44,6 +64,14 @@
 
 @media (min-width: 1024px) {
   .place { bottom: 24px; left: calc(var(--side) + 12px); }
+  /* Above buttons that stay at the bottom. */
+  body:has([data-actions='bottom']) .place:not(.inSheet) { bottom: calc(var(--nav-height) + 12px); }
+  /* Between the back button and the buttons at the top right. */
+  body:has([data-cover]) .place:not(.inSheet) {
+    right: auto;
+    left: calc(var(--side) + max(0px, (100vw - var(--side) - var(--wide)) / 2) + 76px);
+    width: 340px;
+  }
 }
 
 /*

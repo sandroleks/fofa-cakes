@@ -24,6 +24,11 @@ export function keptShare(price: number, cost: number): number {
   return Math.min(1, Math.max(0, shownKeep(price, cost) / (cents(price) / 100)));
 }
 
+/** The same in per cent, for the ring. Never 100 while there are costs. */
+export function keptPercent(price: number, cost: number): number {
+  return Math.min(Math.round(keptShare(price, cost) * 100), cents(cost) > 0 ? 99 : 100);
+}
+
 /** Equal once shown: 64,8864 and 64,89 are both "64,89 €". */
 export function samePrice(a: number, b: number): boolean {
   return cents(a) === cents(b);

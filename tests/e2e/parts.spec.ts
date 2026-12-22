@@ -35,7 +35,7 @@ async function stays(page: Page, title: string) {
 }
 
 test('the app’s build doesn’t contain the test page', () => {
-  const out = 'node_modules/.fofa-e2e';
+  const out = `node_modules/.fofa-e2e-${process.env.E2E_PORT ?? 5174}`;
   const files = readdirSync(out, { recursive: true, encoding: 'utf8' });
   expect(files.filter((file) => file.includes('parts'))).toEqual([]);
   for (const file of files.filter((name) => /\.(js|html|css)$/.test(name))) {
@@ -492,8 +492,56 @@ test.describe('cards, filters and covers', () => {
     await expect(h1(page, 'Cards')).toBeVisible();
   });
 
+  test('a control beside a card works on its own, and a card can do something here', async ({ page }) => {
+    await page.goto(`${PARTS}/cards`);
+    const control = page.getByRole('switch', { name: 'Lemon cake on the menu' });
+    await control.tap();
+    await expect(control).toBeChecked();
+    await expect(h1(page, 'Cards')).toBeVisible();
+    const link = (await page.getByRole('link', { name: /^Lemon cake/ }).boundingBox())!;
+    expect(link.x + link.width).toBeLessThanOrEqual((await control.boundingBox())!.x);
+    await button(page, 'A panel').tap();
+    await button(page, 'A card button').tap();
+    expect(await log(page)).toEqual(['panel', 'card button']);
+  });
+
+  test('every drawing of a list has the same size, on each phone', async ({ page }) => {
+    for (const [width, size] of [[390, 92], [360, 76]] as const) {
+      await page.setViewportSize({ width, height: 740 });
+      await page.goto(`${PARTS}/cards`);
+      const tiles = await page.locator('li [aria-hidden=true] svg').evaluateAll((all) =>
+        all.map((svg) => Math.round(svg.parentElement!.parentElement!.getBoundingClientRect().width)));
+      expect(new Set(tiles)).toEqual(new Set([size]));
+    }
+  });
+
+  test('a form has Cancel instead of Back, and its buttons stay at the bottom', async ({ page }) => {
+    await page.goto(`${PARTS}/cards`);
+    await page.getByRole('link', { name: 'Edit something' }).tap();
+    await expect(h1(page, 'Edit')).toBeVisible();
+    await expect(button(page, 'Back')).toHaveCount(0);
+    // The label is there for screen readers only.
+    await expect(page.getByRole('textbox', { name: 'Amount of flour' })).toHaveValue('600');
+    expect((await page.getByText('Amount of flour').boundingBox())!.width).toBeLessThanOrEqual(1);
+    for (const [width, height] of [[390, 844], [1280, 700]] as const) {
+      await page.setViewportSize({ width, height });
+      await button(page, 'Check').click();
+      const message = (await page.getByText('Checked').locator('..').boundingBox())!;
+      const save = (await button(page, 'Save').boundingBox())!;
+      expect(save.y).toBeGreaterThan(height - 90);
+      expect(message.y + message.height).toBeLessThanOrEqual(save.y);
+      // The last row can be scrolled clear of them.
+      await page.evaluate(() => window.scrollTo(0, 9999));
+      const last = (await page.getByText('Row 20').boundingBox())!;
+      expect(last.y + last.height).toBeLessThanOrEqual((await page.locator('[data-actions]').boundingBox())!.y);
+      await page.evaluate(() => window.scrollTo(0, 0));
+    }
+    await button(page, 'Cancel').click();
+    await expect(h1(page, 'Cards')).toBeVisible();
+  });
+
   test('they have no accessibility problems', async ({ page }) => {
-    for (const path of ['cards', 'cover/Lemon cake']) {
+    for (const path of ['cards', 'cover/Lemon cake', 'edit']) {
       await page.goto(`${PARTS}/${path}`);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();

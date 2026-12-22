@@ -3,15 +3,17 @@
 //
 // Coming from a list, the picture and the title move here from the card she tapped, and
 // back again (see opened.ts).
-import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { ActionBar } from './ActionBar';
 import { Card } from './Card';
 import styles from './CoverPage.module.css';
-import { MOVES, rememberOpened } from './opened';
+import { longestWord } from './fit';
+import { movesOf, rememberOpened, type ListName } from './opened';
 import { Back, useScrolledAway } from './Page';
 
 export interface CoverPageProps {
-  /** Of the thing, as in the list it was opened from. */
+  /** The list it is opened from, as in that list's `useOpened`, and its id there. */
+  list: ListName;
   id: string;
   title: string;
   subtitle?: ReactNode;
@@ -31,31 +33,36 @@ export interface CoverPageProps {
   children?: ReactNode;
 }
 
-export function CoverPage({ id, title, subtitle, tint, picture, back, actions, lead, buttons, children }: CoverPageProps) {
+export function CoverPage({ list, id, title, subtitle, tint, picture, back, actions, lead, buttons, children }: CoverPageProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const header = useRef<HTMLElement>(null);
+  const edge = useRef<HTMLSpanElement>(null);
   const collapsed = useScrolledAway(heading, () => {}, true);
+  /** The card has reached the bar, which is see-through until then. */
+  const solid = useScrolledAway(edge, () => {}, true) || collapsed;
+  const moves = movesOf(list);
 
-  const longest = Math.max(...title.split(/[\s-]+/).map((word) => word.length), 1);
 
-  useLayoutEffect(() => rememberOpened(id), [id]);
+  useLayoutEffect(() => rememberOpened(list, id), [list, id]);
   usePhoneColour(header, tint);
 
   return (
     <>
-      <div className={styles.bar} style={collapsed ? { background: tint } : undefined} data-bar data-collapsed={collapsed || undefined}>
+      <div className={styles.bar} style={solid ? { background: tint } : undefined}
+        data-bar data-solid={solid || undefined} data-collapsed={collapsed || undefined} data-cover={actions ? 'beside' : ''}>
         <div className={`${styles.column} ${styles.row}`}>
           <Back href={back} />
           {collapsed ? <span className={styles.small} aria-hidden="true">{title}</span> : <span className={styles.space} />}
           {actions}
         </div>
       </div>
-      <header ref={header} className={styles.header} style={{ background: tint, ...MOVES.tint }} />
+      <header ref={header} className={styles.header} style={{ background: tint, ...moves.tint }} />
       <main className={`${styles.column} ${styles.content}`}>
-        <div className={styles.picture}><span style={MOVES.picture}>{picture}</span></div>
+        <div className={styles.picture}><span style={moves.picture}>{picture}</span></div>
         <Card large className={styles.card}>
+          <span ref={edge} className={styles.edge} />
           <div className={styles.heading}>
-            <h1 ref={heading} className={styles.title} style={{ '--letters': longest, ...MOVES.title } as CSSProperties}>{title}</h1>
+            <h1 ref={heading} className={styles.title} style={{ ...longestWord(title), ...moves.title }}>{title}</h1>
             {subtitle && <p className={styles.subtitle}>{subtitle}</p>}
           </div>
           {lead}

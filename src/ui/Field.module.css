@@ -1,5 +1,6 @@
-.field { display: flex; flex-direction: column; gap: 6px; }
+.field { position: relative; display: flex; flex-direction: column; gap: 6px; }
 .label { font-weight: 600; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .field :where(input:not([type='file'], [type='checkbox'], [type='radio']), select, textarea) {
   width: 100%;
   min-height: var(--button);

@@ -4,7 +4,7 @@
 // to keep their room, and once in the bar), and move from one place to the other
 // as she scrolls. So keep them free of state and ids: plain buttons and links
 // whose state lives in the screen.
-import { ChevronLeft, SlidersHorizontal } from 'lucide-react';
+import { ChevronLeft, SlidersHorizontal, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useLocation } from 'wouter';
 import { IconButton } from './Button';
@@ -15,6 +15,8 @@ export interface PageProps {
   title: string;
   /** Adds a back button and the smaller title. Where it goes if this screen was opened directly. */
   back?: string;
+  /** The same with an X called Cancel, for a screen that changes something and has its own Save. */
+  cancel?: string;
   /** Beside the title, or at the top right when there is a back button. */
   actions?: ReactNode;
   /** A pink header. Without it the header is white. */
@@ -33,7 +35,8 @@ export interface PageProps {
   children?: ReactNode;
 }
 
-export function Page({ title, back, actions, pink, main, tools, edge, wide, children }: PageProps) {
+export function Page({ title, back: arrow, cancel, actions, pink, main, tools, edge, wide, children }: PageProps) {
+  const back = arrow ?? cancel;
   const heading = useRef<HTMLHeadingElement>(null);
   const hasBar = Boolean(back || main);
   const inHeader = useRef<HTMLDivElement>(null);
@@ -64,7 +67,7 @@ export function Page({ title, back, actions, pink, main, tools, edge, wide, chil
       {hasBar && (
         <div className={`${styles.bar} ${tone}`} data-bar data-collapsed={collapsed || undefined}>
           <div className={`${styles.column} ${styles.row}`}>
-            {back && <Back href={back} />}
+            {back && <Back href={back} cancel={cancel !== undefined} />}
             {collapsed
               ? <span className={styles.small} aria-hidden="true">{title}</span>
               : <span className={styles.brand}>{main && 'Fofa'}</span>}
@@ -112,10 +115,12 @@ export function useScrolledAway(
   useEffect(() => { before.current = beforeChange; });
   useEffect(() => {
     const observer = new IntersectionObserver(
-      ([entry]) => {
+      (entries) => {
+        // A busy browser reports several moments in one call, the newest last.
+        const now = entries.at(-1)!;
         before.current();
-        const hidden = atOnce ? entry!.intersectionRatio < 1 : !entry!.isIntersecting;
-        setAway(hidden && entry!.boundingClientRect.top < 58);
+        const hidden = atOnce ? now.intersectionRatio < 1 : !now.isIntersecting;
+        setAway(hidden && now.boundingClientRect.top < 58);
       },
       { rootMargin: '-58px 0px 0px 0px', threshold: atOnce ? 1 : 0 },
     );
@@ -130,7 +135,7 @@ function Settings() {
   return <IconButton label="Settings" icon={SlidersHorizontal} onClick={() => navigate('/settings')} />;
 }
 
-export function Back({ href }: { href: string }) {
+export function Back({ href, cancel }: { href: string; cancel?: boolean }) {
   const back = useBack(href);
-  return <IconButton label="Back" icon={ChevronLeft} onClick={back} />;
+  return <IconButton label={cancel ? 'Cancel' : 'Back'} icon={cancel ? X : ChevronLeft} onClick={back} />;
 }

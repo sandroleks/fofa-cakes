@@ -25,31 +25,36 @@ export function ChangedElsewhere({ conflict, onMine, onTheirs }: {
   const { costOf } = useWorkspace();
   if (!conflict) return null;
   const { name, mine, theirs } = conflict;
+  /** Null when there is no price to show: an incomplete cake with the suggested one. */
   const shown = (cake: Cake): string | null => {
     const cost = costOf(cake);
     return cake.myPrice !== null || cost.problems.length === 0 ? eur(cost.price) : null;
   };
   const other = theirs && shown(theirs);
-  const leave = () => onTheirs(conflict, other ? `Kept ${other}` : 'Kept the other version');
+  const hers = shown(mine);
+  const leave = () => onTheirs(conflict, other ? `Kept ${other}` : 'Kept the other device’s price');
   return (
     <Sheet
-      title={theirs ? 'This cake was changed on another device' : 'This cake was deleted on another device'}
+      // The next question is a new one, also for the focus and for screen readers.
+      key={mine.after ?? mine.id}
+      title={theirs ? 'Which price is right?' : 'This cake was deleted on another device'}
       open
       onClose={leave}
     >
       {/* Takes the focus, so the question is read first and a second Enter chooses nothing. */}
       <div tabIndex={-1} data-autofocus className={styles.cake}>
         <CakeTile cake={theirs ?? mine} size={64} />
-        <div>
-          <p className={styles.name}>{name}</p>
-          <p>{theirs ? 'Other changes on that device stay.' : `You can bring it back with your price, ${shown(mine) ?? 'the suggested one'}.`}</p>
-        </div>
+        <p>
+          {theirs
+            ? <>The price of <b>{name}</b> was also changed on another device.</>
+            : <>You can bring <b>{name}</b> back with your price, {hers ?? 'the suggested one'}.</>}
+        </p>
       </div>
       <Button full onClick={() => onMine(conflict)}>
-        {theirs ? `Keep ${shown(mine) ?? 'my version'}` : 'Bring it back'}
+        {theirs ? `My price${hers ? `: ${hers}` : ''}` : 'Bring it back'}
       </Button>
       <Button full kind="outline" onClick={leave}>
-        {theirs ? `Use ${other ?? 'the other version'}` : 'Leave it deleted'}
+        {theirs ? `Other device${other ? `: ${other}` : ''}` : 'Leave it deleted'}
       </Button>
     </Sheet>
   );

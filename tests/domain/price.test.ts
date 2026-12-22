@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { eur, parseNumber, parsePrice, priceText } from '../../src/domain/format';
-import { canBePrice, isLoss, keptShare, roundPrice, samePrice, shownKeep } from '../../src/domain/price';
+import { canBePrice, isLoss, keptPercent, keptShare, roundPrice, samePrice, shownKeep } from '../../src/domain/price';
 
 describe('what she keeps, as shown', () => {
   it('is the shown price minus the shown cost', () => {
@@ -21,6 +21,13 @@ describe('what she keeps, as shown', () => {
     expect(isLoss(shownKeep(40.551, 40.554))).toBe(false);
     expect(isLoss(shownKeep(40.55, 40.554))).toBe(false);
     expect(isLoss(shownKeep(40.54, 40.554))).toBe(true);
+  });
+  it('is never all of the price while there are costs', () => {
+    expect(keptPercent(65, 40.554)).toBe(38);
+    expect(keptPercent(1000, 1)).toBe(99);
+    expect(keptPercent(30, 0)).toBe(100);
+    expect(keptPercent(30, 0.004)).toBe(100);
+    expect(keptPercent(30, 40)).toBe(0);
   });
   it('is a share of the price between nothing and all of it', () => {
     expect(keptShare(80, 40)).toBe(0.5);
@@ -65,6 +72,15 @@ describe('parsePrice', () => {
     // Nobody writes a thousands separator after a zero.
     expect(parsePrice('0.500')).toBe(0.5);
   });
+  it('takes the € she may type with it', () => {
+    for (const text of ['65 €', '65€', '€65', '€ 65,00', '65\u00a0€']) expect(parsePrice(text)).toBe(65);
+    expect(parsePrice('1.234,50 €')).toBe(1234.5);
+    expect(parsePrice('€')).toBeNull();
+    expect(parsePrice('6€5')).toBeNull();
+  });
+  it('reads back what it writes', () => {
+    for (const price of [65, 1234.5, 12_345, 1_234_567.89]) expect(parsePrice(priceText(price))).toBe(price);
+  });
   it('refuses the rest', () => {
     for (const text of ['', 'abc', '6x', '1.23.456', '1,234.50']) expect(parsePrice(text)).toBeNull();
   });
@@ -79,6 +95,10 @@ it('only a cent or more can be a price', () => {
 it('compares prices as they are shown', () => {
   expect(samePrice(64.8864, 64.89)).toBe(true);
   expect(samePrice(64.88, 64.89)).toBe(false);
+});
+
+it('groups thousands as amounts elsewhere do', () => {
+  for (const price of [1234.5, 12_345, 1_234_567.89]) expect(`${priceText(price)}\u00a0€`).toBe(eur(price));
 });
 
 it('writes a price with its cents', () => {

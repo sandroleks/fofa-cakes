@@ -53,6 +53,8 @@ function keepInSight(field: HTMLInputElement, together: HTMLElement | null) {
 export interface NumberFieldProps
   extends Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type' | 'inputMode' | 'id'> {
   label: ReactNode;
+  /** Only screen readers get the label. */
+  hideLabel?: boolean;
   value: number | null;
   /** `price`: euros and cents. */
   format?: keyof typeof FORMATS;
@@ -73,7 +75,7 @@ export interface NumberFieldProps
 }
 
 export function NumberField({
-  label, value, format = 'number', onChange, onEnter, resetKey, unit, hint, error, big, together, className, ...input
+  label, hideLabel, value, format = 'number', onChange, onEnter, resetKey, unit, hint, error, big, together, className, ...input
 }: NumberFieldProps) {
   const { read, write } = FORMATS[format];
   const isNumberOrEmpty = (text: string) => read(text) !== null || text.trim() === '';
@@ -108,7 +110,7 @@ export function NumberField({
   const letters = big ? { '--letters': Math.max(text.length, 5) } as CSSProperties : undefined;
 
   return (
-    <Field label={label} hint={hint} error={error}>
+    <Field label={label} hideLabel={hideLabel} hint={hint} error={error}>
       {(id, describedBy) => (
         <div style={letters}
           className={[styles.box, big && styles.big, error && styles.invalid, input.readOnly && styles.readOnly].filter(Boolean).join(' ')}>

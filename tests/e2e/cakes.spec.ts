@@ -135,6 +135,7 @@ test.describe('on every size', () => {
       const box = (what: string) => link.querySelector(what)!.getBoundingClientRect();
       const [name, price, bar] = [box('[data-name]'), box('[data-price]'), box('[data-share]')];
       return {
+        // The same drawing size everywhere, whatever a cake costs.
         name: Math.round(name.left - card.left), price: Math.round(card.right - price.right), bar: Math.round(bar.left - card.left),
         fits: link.scrollWidth <= link.clientWidth && card.right <= window.innerWidth && price.height < 40 && price.top >= name.bottom,
       };
@@ -189,16 +190,16 @@ test.describe('on every size', () => {
   test('a price changed on another device too: she chooses between the two prices', async ({ her: { page, client } }) => {
     await open(page, client);
     for (const [choice, mine, theirs, ends] of [
-      ['Keep 72,00 €', '72', 70, 72],
-      ['Use 71,00 €', '66', 71, 71],
+      ['My price: 72,00 €', '72', 70, 72],
+      ['Other device: 71,00 €', '66', 71, 71],
     ] as const) {
       await field(page).fill(mine);
       await elsewhere(client, theirs);
       await field(page).press('Enter');
-      const sheet = page.getByRole('dialog', { name: 'This cake was changed on another device' });
-      await expect(sheet).toContainText('Other changes on that device stay.');
-      await expect(sheet.getByRole('button', { name: `Keep ${mine},00 €`, exact: true })).toBeVisible();
-      await expect(sheet.getByRole('button', { name: `Use ${theirs},00 €`, exact: true })).toBeVisible();
+      const sheet = page.getByRole('dialog', { name: 'Which price is right?' });
+      await expect(sheet).toContainText(`The price of ${CAKE} was also changed on another device.`);
+      await expect(sheet.getByRole('button', { name: `My price: ${mine},00 €`, exact: true })).toBeVisible();
+      await expect(sheet.getByRole('button', { name: `Other device: ${theirs},00 €`, exact: true })).toBeVisible();
       await checkPage(page);
       await sheet.getByRole('button', { name: choice, exact: true }).click();
       await expect(sheet).toHaveCount(0);
@@ -207,19 +208,48 @@ test.describe('on every size', () => {
     }
   });
 
-  test('the message about a saved price covers no button', async ({ her: { page, client } }) => {
+  test('the message about a saved price lies over the drawing, and never over the answer', async ({ her: { page, client } }, info) => {
     await open(page, client);
-    await field(page).fill('72');
-    await field(page).press('Enter');
-    const undo = button(page, 'Undo');
-    await expect(undo).toBeVisible();
-    const toast = (await undo.locator('..').boundingBox())!;
-    for (const control of [page.getByRole('link', { name: 'Edit recipe' }), field(page), chip(page, '64,89 €'), chip(page, '65 €')]) {
-      const box = (await control.boundingBox())!;
-      const apart = box.y + box.height <= toast.y || box.y >= toast.y + toast.height
-        || box.x + box.width <= toast.x || box.x >= toast.x + toast.width;
-      expect(apart).toBe(true);
+    const sizes = info.project.name === 'computer' ? [[1280, 800], [1024, 600]]
+      : info.project.name === 'small' ? [[360, 740], [360, 640]] : [[390, 844], [412, 915], [320, 568]];
+    let next = 70;
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width: width!, height: height! });
+      await field(page).fill(String(next += 1));
+      await field(page).press('Enter');
+      await expect(panel(page)).toContainText(`${next - 41},45 €`);
+      const undo = button(page, 'Undo');
+      for (const top of [0, 60, 150, 215, 260, 9999]) {
+        await page.evaluate((y) => window.scrollTo(0, y), top);
+        // The bar follows a moment later.
+        await page.waitForTimeout(120);
+        const toast = (await undo.locator('..').boundingBox())!;
+        expect(toast.y).toBeGreaterThanOrEqual(0);
+        expect(toast.y).toBeLessThan(20);
+        const solid = await page.locator('[data-bar][data-solid]').count() > 0;
+        const bar = (await page.locator('[data-bar]').boundingBox())!;
+        const apart = (box: { x: number; y: number; width: number; height: number }) =>
+          box.y + box.height <= toast.y || box.y >= toast.y + toast.height
+          || box.x + box.width <= toast.x || box.x >= toast.x + toast.width;
+        const covered: string[] = [];
+        for (const [name, part] of [
+          ['the button', page.getByRole('link', { name: 'Edit recipe' })], ['Back', button(page, 'Back')],
+          ['the card', h1(page, CAKE).locator('xpath=ancestor::section')], ['the answer', panel(page)],
+        ] as const) {
+          const box = (await part.boundingBox())!;
+          // What has gone under the solid bar is hidden by that, not by the message.
+          const seen = solid && (name === 'the card' || name === 'the answer')
+            ? { ...box, y: Math.max(box.y, bar.y + bar.height), height: box.height - Math.max(0, bar.y + bar.height - box.y) } : box;
+          if (seen.height > 0 && !apart(seen)) covered.push(`${name} at ${width}×${height}, scrolled ${top}`);
+        }
+        expect(covered).toEqual([]);
+      }
+      await page.evaluate(() => window.scrollTo(0, 0));
     }
+    // On the list it is above the navigation again.
+    await button(page, 'Back').click();
+    await expect(row(page)).toBeVisible();
+    await expect.poll(async () => (await button(page, 'Undo').boundingBox())!.y).toBeGreaterThan(300);
   });
 });
 
@@ -266,12 +296,15 @@ test.describe('the price', () => {
 
   test('a dot before three digits separates thousands', async ({ her: { page, client } }) => {
     await open(page, client);
-    for (const [text, value, shown] of [['1.200', 1200, '1200,00'], ['1.234,50', 1234.5, '1234,50']] as const) {
+    for (const [text, value, shown] of [['1.200', 1200, '1200,00'], ['1.234,50 €', 1234.5, '1234,50'], ['12345', 12345, '12\u00a0345,00']] as const) {
       await field(page).fill(text);
       await field(page).press('Enter');
       await expect(field(page)).toHaveValue(shown);
       await expect.poll(() => price(client)).toBe(value);
     }
+    // The panel writes thousands the same way, and there are still costs.
+    await expect(panel(page)).toContainText('12 304,45 €');
+    await expect(panel(page)).toContainText('99%');
   });
 
   test('everything follows each digit, and nothing is saved before she is done', async ({ her: { page, client } }) => {
@@ -321,11 +354,14 @@ test.describe('the price', () => {
 
   test('what can’t be a price is explained after she leaves, shows no result, and isn’t saved', async ({ her: { page, client } }) => {
     await open(page, client, 65);
-    for (const wrong of ['0', 'abc', '-5']) {
+    for (const [wrong, message] of [
+      ['0', 'Enter a price above 0 €.'], ['abc', 'Enter a price like 65,00.'], ['-5', 'Enter a price above 0 €.'],
+      ['6,,5', 'Enter a price like 65,00.'],
+    ] as const) {
       await field(page).fill(wrong);
-      await expect(page.getByText('Enter a price above 0 €.')).toHaveCount(0);
+      await expect(page.getByText('Enter a price')).toHaveCount(0);
       await field(page).press('Enter');
-      await expect(page.getByText('Enter a price above 0 €.')).toBeVisible();
+      await expect(page.getByText(message, { exact: true })).toBeVisible();
       await expect(field(page)).toHaveValue(wrong);
       await expect(field(page)).toHaveAttribute('aria-invalid', 'true');
       await expect(panel(page)).toHaveAttribute('data-keep', 'unknown');
@@ -335,7 +371,7 @@ test.describe('the price', () => {
     }
     await checkPage(page);
     await chip(page, '64,89 €').click();
-    await expect(page.getByText('Enter a price above 0 €.')).toHaveCount(0);
+    await expect(page.getByText('Enter a price')).toHaveCount(0);
     await expect(field(page)).toHaveValue('64,89');
     await expect(panel(page)).toContainText('You keep 24,34 €');
     await expect.poll(() => price(client)).toBeNull();
@@ -487,6 +523,54 @@ test.describe('the price', () => {
     });
   }
 
+  test('Undo for one cake doesn’t stop the save of the price she types for another', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await addCakes(client, ['Lemon cake']);
+    await page.goto('/');
+    await row(page).tap();
+    await field(page).fill('65');
+    await field(page).press('Enter');
+    await button(page, 'Back').tap();
+    await row(page, 'Lemon cake').tap();
+    await expect(h1(page, 'Lemon cake')).toBeVisible();
+    await field(page).fill('50');
+    await expect(page.getByText(`${CAKE}: price saved`)).toBeVisible();
+    await button(page, 'Undo').tap();
+    await expect(field(page)).toHaveValue('50,00');
+    await expect.poll(async () => (await stored(client, 'Lemon cake')).myPrice).toBe(50);
+    await expect.poll(() => price(client)).toBeNull();
+  });
+
+  test('questions about two cakes come one after the other, and none is lost', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await addCakes(client, ['Lemon cake']);
+    await page.goto('/');
+    const gate = await hold(page);
+    for (const [name, typed] of [[CAKE, '65'], ['Lemon cake', '50']] as const) {
+      await row(page, name).tap();
+      await expect(h1(page, name)).toBeVisible();
+      await field(page).fill(typed);
+      await button(page, 'Back').tap();
+      await expect(row(page, name)).toContainText(`${typed},00 €`);
+    }
+    await elsewhere(client, 70);
+    expect((await client.from('cakes').update({ my_price: 55 }).eq('name', 'Lemon cake')).error).toBeNull();
+    gate.open();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet).toContainText(CAKE);
+    // Time for the second one to arrive.
+    await page.waitForTimeout(600);
+    await expect(sheet).toHaveCount(1);
+    await expect(sheet).toContainText(CAKE);
+    await sheet.getByRole('button', { name: /65,00 €/ }).tap();
+    await expect(sheet).toContainText('Lemon cake');
+    await sheet.getByRole('button', { name: /55,00 €/ }).tap();
+    await expect(sheet).toHaveCount(0);
+    await expect.poll(() => price(client)).toBe(65);
+    await expect(row(page, 'Lemon cake')).toContainText('55,00 €');
+    expect((await stored(client, 'Lemon cake')).myPrice).toBe(55);
+  });
+
   test('a refused price goes back, with the reason, and leaves nothing behind', async ({ her: { page, client, account } }) => {
     await open(page, client);
     await page.route(SAVE, (route) => route.fulfill({
@@ -508,7 +592,7 @@ test.describe('the price', () => {
     await refresh(page);
     await expect(field(page)).toHaveValue('65');
     await field(page).press('Enter');
-    await expect(page.getByRole('dialog', { name: 'This cake was changed on another device' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Which price is right?' })).toBeVisible();
     // Closing it without a choice keeps what is stored, and says how to get hers back.
     await page.keyboard.press('Escape');
     await expect(page.getByText('Kept 70,00 €')).toBeVisible();
@@ -722,6 +806,15 @@ test.describe('at twice the text size', () => {
       await page.goto('/');
       await expect(row(page, 'Pavlova')).toBeVisible();
       await check();
+      if (zoomed) {
+        await row(page).click();
+        await field(page).fill('72');
+        await field(page).press('Enter');
+        const undo = (await button(page, 'Undo').boundingBox())!;
+        const toast = (await button(page, 'Undo').locator('..').boundingBox())!;
+        expect(undo.x + undo.width).toBeLessThanOrEqual(toast.x + toast.width);
+        expect(toast.x + toast.width).toBeLessThanOrEqual(195);
+      }
       for (const name of [CAKE, 'Pavlova']) {
         await page.goto('/');
         await row(page, name).click();
@@ -823,7 +916,7 @@ test.describe('the list', () => {
           const before = names();
           update();
           const after = names();
-          found.push(...['cover-picture', 'cover-title', 'cover-tint'].filter((name) =>
+          found.push(...['cakes-picture', 'cakes-title', 'cakes-tint'].filter((name) =>
             before.filter((other) => other === name).length === 1 && after.filter((other) => other === name).length === 1));
         });
       }) as typeof document.startViewTransition;
@@ -834,7 +927,7 @@ test.describe('the list', () => {
     await expect(field(page)).toBeVisible();
     await button(page, 'Back').tap();
     await expect(row(page)).toBeVisible();
-    const both = ['cover-picture', 'cover-title', 'cover-tint'];
+    const both = ['cakes-picture', 'cakes-title', 'cakes-tint'];
     await expect.poll(started).toEqual([both, both]);
 
     await page.emulateMedia({ reducedMotion: 'reduce' });

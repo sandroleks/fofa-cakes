@@ -2,7 +2,7 @@ import { unitCost } from './cost';
 import type { Ingredient, Unit } from './types';
 
 const euros = new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR' });
-const cents = new Intl.NumberFormat('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
+const cents = new Intl.NumberFormat('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const decimals = new Intl.NumberFormat('pt-PT', { maximumFractionDigits: 3, useGrouping: false });
 
 /** 12.5 -> "12,50 €" */
@@ -10,7 +10,7 @@ export function eur(value: number): string {
   return euros.format(value);
 }
 
-/** 65 -> "65,00". For a price field, where the € stands beside it. */
+/** 65 -> "65,00", and thousands as in `eur`. For a price field, where the € stands beside it. */
 export function priceText(value: number): string {
   return cents.format(value);
 }
@@ -55,9 +55,9 @@ export function parseNumber(value: unknown): number | null {
 /**
  * Like parseNumber, for prices only: a dot before exactly three digits separates
  * thousands, so "1.200" is 1200 and "1.234,50" is 1234,5. In a recipe "1.250" kg
- * must stay one and a quarter, so amounts never go through here.
+ * must stay one and a quarter, so amounts never go through here. She may type the € too.
  */
 export function parsePrice(text: string): number | null {
-  const plain = text.replace(/\s/g, '');
+  const plain = text.replace(/\s/g, '').replace(/^€|€$/, '');
   return parseNumber(/^[1-9]\d{0,2}(\.\d{3})+(,\d*)?$/.test(plain) ? plain.replaceAll('.', '') : plain);
 }

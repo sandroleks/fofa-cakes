@@ -42,6 +42,7 @@ function Gone() {
 
 /** What the page of every cake has: the drawing, the name and the button. */
 const cover = (cake: CakeData) => ({
+  list: 'cakes',
   id: cake.id,
   title: cake.name,
   subtitle: TYPES[cake.type] + (cake.tinCm === null ? '' : `, ${numberText(cake.tinCm)} cm tin`),
@@ -160,11 +161,11 @@ function Priced({ cake: stored }: { cake: ShownCake }) {
             big
             unit="€"
             enterKeyHint="done"
-            maxLength={10}
+            maxLength={14}
             value={typed ? typed.number : cost.price}
             resetKey={`${turn} ${resets}`}
             readOnly={readOnly}
-            error={typed?.wrong && 'Enter a price above 0 €.'}
+            error={typed?.wrong && (typed.valid ? 'Enter a price above 0 €.' : 'Enter a price like 65,00.')}
             hint={isKept(cake) && notice !== null && 'Not saved yet. Fofa keeps trying.'}
             together={panel}
             onChange={(number, valid) => setState({ number, valid, from: typed?.from ?? stored, wrong: false, turn })}
@@ -172,8 +173,9 @@ function Priced({ cake: stored }: { cake: ShownCake }) {
             onKeyDown={onKeyDown}
             onEnter={() => (document.activeElement as HTMLElement).blur()}
             onBlur={(event) => {
-              // Undo drops what is half typed, so there is nothing to save first.
-              if (!(event.relatedTarget as HTMLElement | null)?.closest('[data-undo]')) finish();
+              // Undo for this cake drops what is half typed, so there is nothing to save first.
+              const undo = (event.relatedTarget as HTMLElement | null)?.closest<HTMLElement>('[data-undo]');
+              if (undo?.dataset.undo !== cake.id) finish();
             }}
           />
           <div role="group" aria-labelledby="suggested" className={styles.suggested}>

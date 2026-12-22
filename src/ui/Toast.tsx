@@ -9,6 +9,8 @@ export interface ToastOptions {
   text: ReactNode;
   /** Adds an Undo button. It reports its own failures. */
   undo?: () => void | Promise<void>;
+  /** The id of what Undo changes. A field can tell from it whether its own text is about to go. */
+  about?: string;
   tone?: 'plain' | 'problem';
 }
 
@@ -133,7 +135,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     >
       <span className={styles.text}>{item.text}</span>
       {item.undo && (
-        <button type="button" className={styles.undo} data-undo
+        <button type="button" className={styles.undo} data-undo={item.about ?? ''}
           onClick={() => { dispatch({ done: item.id }); void item.undo?.(); }}>
           Undo
         </button>

@@ -1,7 +1,7 @@
 import { TrendingDown } from 'lucide-react';
 import type { CSSProperties, Ref } from 'react';
 import { eur } from '../../domain/format';
-import { isLoss, keptShare, shownKeep } from '../../domain/price';
+import { isLoss, keptPercent, keptShare, shownKeep } from '../../domain/price';
 import { Amount } from '../../ui/Amount';
 import { useTyping } from '../../ui/typing';
 import styles from './KeepPanel.module.css';
@@ -23,7 +23,7 @@ export function KeepPanel({ price, cost, known, ref }: {
   const keep = shownKeep(price, cost);
   const loss = known && isLoss(keep);
   const share = known ? keptShare(price, cost) : 0;
-  const percent = Math.round(share * 100);
+  const percent = keptPercent(price, cost);
   return (
     <section ref={ref} aria-label="What you keep" style={{ '--letters': eur(Math.abs(keep)).length } as CSSProperties} data-keep={known ? undefined : 'unknown'}
       className={[styles.panel, loss && styles.loss, !known && styles.unknown, typing && styles.low].filter(Boolean).join(' ')}>

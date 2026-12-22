@@ -1,0 +1,75 @@
+/* Cards reach a little further out than the title, as their own edge needs less air than text. */
+.list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 6px -4px 0; padding: 0; list-style: none; }
+.item { container-type: inline-size; min-width: 0; }
+.card {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  border-radius: var(--radius-card);
+  background: var(--page);
+  box-shadow: var(--shadow-card);
+  transition: background-color 120ms, box-shadow 120ms, transform 120ms ease-out;
+}
+.main {
+  /* The same for every card of the list: 92 px on a phone 390 px wide, 76 px at 360 px. */
+  display: grid;
+  flex: 1;
+  grid-template-columns: clamp(56px, 53.3cqi - 99px, 92px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  align-self: stretch;
+  min-width: 0;
+  padding: 10px 16px 10px 10px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+.side { flex: none; padding: 0 16px 0 0; }
+
+/* Only the card is pressed when she taps it, not when she uses the control beside it. */
+.main:active { background: var(--pale); filter: none; transform: none; }
+.card:has(> .main:active) { background: var(--pale); box-shadow: 0 1px 2px rgb(58 15 34 / 0.1); transform: scale(0.985); transition-duration: 0ms; }
+@media (hover: hover) {
+  .card:has(> .main:hover):not(:has(> .main:active)) { box-shadow: 0 1px 2px rgb(58 15 34 / 0.08), 0 12px 28px -10px rgb(58 15 34 / 0.3); }
+}
+
+/* Nothing reaches outside it, so the browser can skip it while it is off screen. */
+.tile { display: grid; place-items: center; overflow: hidden; border-radius: 16px; aspect-ratio: 1; contain: content; }
+.tile > span { width: 96%; }
+.tile svg { display: block; width: 100%; height: auto; }
+
+.text { container-type: inline-size; display: flex; flex-direction: column; min-width: 0; }
+.name {
+  display: -webkit-box;
+  overflow: hidden;
+  /* A long word makes the name smaller. One that is longer still gets a hyphen. */
+  font-size: clamp(14px, 100cqi / var(--letters) * 1.72, 18px);
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  hyphenate-limit-chars: 20 5 5;
+  text-wrap: pretty;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.amounts { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 6px; margin-top: 6px; font-size: 16px; }
+.note { min-width: 0; }
+.value { margin-left: auto; font-size: 22px; font-weight: 800; line-height: 1.3; white-space: nowrap; }
+
+@container (max-width: 345px) {
+  .main { gap: 12px; padding-right: 12px; }
+  .side { padding-right: 12px; }
+}
+/* Very large text, or a very narrow screen: everything under each other. */
+@container (max-width: 15em) {
+  .main { grid-template-columns: minmax(0, 1fr); padding: 14px; }
+  .tile { width: 64px; }
+}
+
+@media (min-width: 760px) {
+  .list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+}

@@ -69,7 +69,8 @@ export function PricesProvider({ children }: { children: ReactNode }) {
   const { account, canSave } = useAccount();
   const save = useSave();
   const toast = useToast();
-  const [conflict, setConflict] = useState<Conflict | null>(null);
+  /** One question at a time. The others wait. */
+  const [questions, setQuestions] = useState<readonly Conflict[]>([]);
   const [waiting, setWaiting] = useState<Record<string, Waiting>>({});
   const [turns, setTurns] = useState<Record<string, number>>({});
   const changes = useRef(new Map<string, Changes>());
@@ -106,6 +107,7 @@ export function PricesProvider({ children }: { children: ReactNode }) {
       if (quiet || !isNewest()) return;
       toast({
         text: <Saved cake={cake} />,
+        about: id,
         undo: () => {
           dropTyped(id);
           // From the newest version, whatever happened to the cake since.
@@ -138,7 +140,7 @@ export function PricesProvider({ children }: { children: ReactNode }) {
         // It changed something else, and that stays.
         void save.keepMine({ ...theirs, myPrice: price, after: mine.after }, theirs, { onProblem }).then(heard);
       } else {
-        setConflict({
+        const question: Conflict = {
           name: mine.name,
           theirs,
           mine: { ...(theirs ?? mine), myPrice: price, after: mine.after },
@@ -152,7 +154,8 @@ export function PricesProvider({ children }: { children: ReactNode }) {
               },
             }).then(heard);
           },
-        });
+        };
+        setQuestions((all) => [...all, question]);
       }
     };
 
@@ -198,21 +201,25 @@ export function PricesProvider({ children }: { children: ReactNode }) {
     };
   }, [waiting, turns, change]);
 
+  const answered = (question: Conflict) => setQuestions((all) => all.filter((other) => other !== question));
+
   return (
     <PricesContext value={prices}>
       {children}
       <ChangedElsewhere
-        conflict={conflict}
-        onMine={({ mine, keepMine }) => {
-          setConflict(null);
+        conflict={questions[0] ?? null}
+        onMine={(question) => {
+          const { mine, keepMine } = question;
+          answered(question);
           keepMine(mine);
         }}
-        onTheirs={({ mine, theirs }, shown) => {
-          setConflict(null);
+        onTheirs={(question, shown) => {
+          const { mine, theirs } = question;
+          answered(question);
           dropTyped(mine.id);
           forget(mine);
           // Also when she only closed the panel: her price isn't lost without a word.
-          if (theirs) toast({ text: shown, undo: () => change(latest(mine.id) ?? theirs, mine.myPrice, true) });
+          if (theirs) toast({ text: shown, about: mine.id, undo: () => change(latest(mine.id) ?? theirs, mine.myPrice, true) });
         }}
       />
     </PricesContext>
