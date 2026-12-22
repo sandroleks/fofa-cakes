@@ -1,0 +1,25 @@
+import { defineConfig } from '@playwright/test';
+import { localApi } from './tests/helpers/accounts';
+
+// Stops here unless a local Supabase answers, so these tests can't touch the hosted one.
+const api = localApi();
+const origin = 'http://localhost:5174';
+// Kept out of dist/, so a build that points at this computer is never deployed by mistake.
+const out = 'node_modules/.fofa-e2e';
+
+export default defineConfig({
+  testDir: 'tests/e2e',
+  workers: 1,
+  use: { baseURL: origin },
+  projects: [
+    { name: 'phone', use: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } },
+    { name: 'small', use: { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true } },
+    { name: 'computer', use: { viewport: { width: 1280, height: 800 } } },
+  ],
+  webServer: {
+    command: `npx vite build --outDir ${out} && npx vite preview --outDir ${out} --port 5174 --strictPort`,
+    url: origin,
+    reuseExistingServer: false,
+    env: { VITE_SUPABASE_URL: api.url, VITE_SUPABASE_PUBLISHABLE_KEY: api.publicKey },
+  },
+});

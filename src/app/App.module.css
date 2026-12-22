@@ -1,0 +1,23 @@
+/* Leaves room for the navigation. */
+.shell { padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom)); }
+@media (min-width: 1024px) {
+  .shell { padding: 0 0 0 var(--side); }
+}
+
+.stack { display: flex; flex-direction: column; gap: 16px; padding-top: 8px; }
+.notice, .who { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.problem { color: var(--lose); font-weight: 600; }
+.link { display: inline-flex; align-items: center; min-height: var(--tap); font-weight: 600; }
+
+.cakes { margin: -8px 0 0; padding: 0; list-style: none; }
+.cake {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 17px 0;
+  border-bottom: 1px solid var(--line);
+}
+.name { min-width: 0; font-size: 19px; font-weight: 600; }
+.incomplete { color: var(--muted); font-size: 16px; font-weight: 500; }
+.price { font-size: 22px; font-weight: 700; white-space: nowrap; }

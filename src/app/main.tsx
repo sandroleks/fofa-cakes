@@ -1,6 +1,20 @@
+import '@fontsource/dm-serif-display/400.css';
+import '@fontsource-variable/figtree/wght.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Router } from 'wouter';
+import '../ui/tokens.css';
+import '../ui/base.css';
+import { useAppLocation } from '../ui/history';
+import { ToastProvider } from '../ui/Toast';
 import { App } from './App';
-import './app.css';
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <Router hook={useAppLocation}>
+      <ToastProvider>
+        <App />
+      </ToastProvider>
+    </Router>
+  </StrictMode>,
+);

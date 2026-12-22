@@ -1,0 +1,17 @@
+.section { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin-top: 8px; }
+.section h2 { font-size: 20px; font-weight: 600; }
+.problem { color: var(--lose); font-weight: 600; }
+.list { margin: 6px 0 0; padding-left: 20px; }
+.file { display: flex; flex-direction: column; gap: 8px; max-width: 100%; font-weight: 600; }
+.file input { max-width: 100%; min-height: var(--tap); color: var(--muted); font-size: 16px; font-weight: 400; }
+.file input::file-selector-button {
+  height: var(--tap);
+  margin-right: 12px;
+  padding: 0 16px;
+  border: 1.5px solid var(--accent);
+  border-radius: 999px;
+  background: var(--page);
+  color: var(--accent);
+  font: 600 16px var(--body);
+  cursor: pointer;
+}
