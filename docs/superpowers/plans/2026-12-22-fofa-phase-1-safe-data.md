@@ -23,6 +23,10 @@
 - Supabase CLI 3 works on the **local** database by default. Only `--remote` reaches the hosted one.
 - Phase 1 screens are deliberately plain. The design, offline reading and unsaved drafts belong to phase 2.
 
+## Status
+
+Tasks 1 to 6 are built and reviewed on the branch `rework`. Reviews changed several files after this plan was written, most of all `src/import/legacy.ts`, `src/import/move.ts`, `src/app/` and the three migrations. **The code in the repo is right where it differs from the listings in tasks 1 to 6.** Tasks 7 to 9 were corrected after the final review.
+
 ## What was already checked
 
 The code below was written and tried in a scratch folder on 2026-12-22:
@@ -2004,6 +2008,14 @@ npx supabase link --project-ref zytmudmnehjlmmahmlkj
 
 - [ ] **Step 3: Create the tables**
 
+First check that the project is empty. In Supabase → SQL Editor:
+
+```sql
+select tablename from pg_tables where schemaname = 'public';
+```
+
+Expected: no rows. If there are any, stop and find out what they are.
+
 ```bash
 npx supabase db push --remote --dry-run
 ```
@@ -2020,7 +2032,10 @@ npx supabase db push --remote
 2. Set the audience to External and leave it in testing. Add Oksana's Google address and your own as test users.
 3. Create a client of type Web application. As the authorised redirect address, use
    `https://zytmudmnehjlmmahmlkj.supabase.co/auth/v1/callback`.
-4. In Supabase → Authentication → Sign In / Providers, turn on Google and paste the client ID and secret there. Turn **off** Email, so Google is the only way in.
+4. In Supabase → Authentication → Sign In / Providers, turn on Google and paste the client ID and secret there.
+5. In the same place, keep "Confirm email" on, then turn **off** the Email provider, so Google is the only way in. Check that phone, anonymous sign-in and manual linking are off too.
+
+Do this before step 5. If Email were on, someone could register an allowed address with a password before its owner signs in. Never run `supabase config push`: it would replace these settings with the local test settings.
 
 - [ ] **Step 5 (Owner): Allow the two accounts**
 
@@ -2031,6 +2046,15 @@ insert into private.members (email) values ('<oksana>'), ('<you>');
 ```
 
 - [ ] **Step 6: Get the preview link**
+
+The repo is public, so look for anything private **before** pushing:
+
+```bash
+git log -p main..rework -- . ':!package-lock.json' | grep -nEi 'sb_secret_|service_role_key=|postgres(ql)?://postgres\.|password *[:=]|[a-z0-9._%+-]+@(gmail|outlook|hotmail|icloud)\.' | grep -v '^[0-9]*:Author:'
+git log --format='%an <%ae>' main..rework | sort -u
+```
+
+Expected: the first command finds only the local test address `postgres:postgres@127.0.0.1` or plan text, and nothing real. The second shows only `sandroleks`. Then:
 
 ```bash
 git push -u origin rework
@@ -2050,16 +2074,17 @@ Use exact addresses, not `fofa-cost-*.vercel.app`: anyone can register a matchin
 - [ ] **Step 8: Check access for real**
 
 1. Sign in on the preview link with your own account. Expected: "No cakes in your account yet."
-2. Sign in with a Google account that isn't in `private.members` (add it as a Google test user for this check). Expected: "This Fofa is private."
-3. In Supabase → Authentication → Sign In / Providers, turn off "Allow new users to sign up" once Oksana has signed in for the first time. Then try one more new Google account and write down what happens: Supabase's docs don't say whether this setting covers Google.
+2. Sign in with a Google account that isn't in `private.members`. Add it as a Google test user first, or Google itself blocks it and the test proves nothing. Expected: "This Fofa is private."
+3. In Supabase → Authentication → Sign In / Providers, turn off "Allow new users to sign up" once Oksana has signed in for the first time. Then try one more new Google account, also added as a test user, and write down what happens: Supabase's docs don't say whether this setting covers Google. If the person comes back to a plain sign-in screen, add a message for the error in the address.
 4. Run the Security Advisor in the Supabase dashboard. Expected: no errors about these tables.
+5. Run `scripts/check-access.sql` from task 8 in the SQL Editor. Expected: it finishes without an error. It stops with one if anyone has more access than they should.
 
 ---
 
 ### Task 8: Nightly backups that prove themselves
 
 **Files (in a new private repo, `sandroleks/fofa-backups`):**
-- Create: `.github/workflows/backup.yml`, `scripts/count-rows.sh`, `README.md`
+- Create: `.github/workflows/backup.yml`, `README.md`, and in `scripts/`: `copy.sh`, `count-rows.sh`, `before-schema.sql`, `restore.sh`, `check-access.sql`, `compare.sh`
 
 **Interfaces:**
 - Consumes: the hosted database from task 7.
@@ -2076,6 +2101,31 @@ Expected: `"visibility":"PRIVATE"`. Stop if it is anything else. Clone it **outs
 
 - [ ] **Step 2: Add the files**
 
+These scripts were rehearsed on 2026-12-22: a copy of the local test database was restored into a separate empty one. Every row arrived, no sign-in token was in the copy, and `check-access.sql` stopped the restore when a rule was loosened on purpose. The GitHub job itself hasn't run yet.
+
+`scripts/copy.sh`:
+
+```bash
+#!/usr/bin/env bash
+# Usage: copy.sh [--remote=<database address>]
+# Copies the database into backup/. Without an address it copies the local one.
+set -euo pipefail
+mkdir -p backup
+
+supabase db dump "$@" --role-only -f backup/roles.sql
+# The CLI may leave a temporary login role behind. A new project can't recreate it.
+sed -i.bak '/cli_login_/d' backup/roles.sql && rm backup/roles.sql.bak
+
+supabase db dump "$@" -f backup/schema.sql
+
+# Sessions and sign-in tokens must not end up in git history. Leaving them out
+# only means that everyone signs in again after a restore.
+supabase db dump "$@" --data-only --use-copy -f backup/data.sql \
+  -x auth.sessions -x auth.refresh_tokens -x auth.mfa_amr_claims \
+  -x auth.flow_state -x auth.one_time_tokens -x auth.audit_log_entries \
+  -x storage.buckets_vectors -x storage.vector_indexes
+```
+
 `scripts/count-rows.sh`:
 
 ```bash
@@ -2089,6 +2139,85 @@ awk -v start="COPY \"$2\".\"$3\" " '
   inside { rows++ }
   END { print rows + 0 }
 ' "$1"
+```
+
+`scripts/before-schema.sql`:
+
+```sql
+-- New Supabase projects may give every new table and function to everyone.
+-- Switch that off first, as the first migration in fofa-cakes does.
+alter default privileges for role postgres in schema public
+  revoke all on tables from anon, authenticated, service_role;
+alter default privileges for role postgres
+  revoke execute on functions from public;
+alter default privileges for role postgres in schema public
+  revoke execute on functions from anon, authenticated, service_role;
+```
+
+`scripts/restore.sh`:
+
+```bash
+#!/usr/bin/env bash
+# Usage: restore.sh <database address>
+# Restores backup/ into a NEW, empty Supabase project. All or nothing.
+set -euo pipefail
+psql --dbname "$1" --quiet --single-transaction --variable ON_ERROR_STOP=1 \
+  --file backup/roles.sql \
+  --file scripts/before-schema.sql \
+  --file backup/schema.sql \
+  --command 'set session_replication_role = replica' \
+  --file backup/data.sql \
+  --command 'set session_replication_role = default' \
+  --file scripts/check-access.sql
+```
+
+`scripts/check-access.sql`:
+
+```sql
+-- Stops the restore if the copy is less private than the original.
+do $$
+declare
+  found text;
+begin
+  select string_agg(format('%s can %s %s', grantee, privilege_type, table_name), ', ') into found
+  from information_schema.role_table_grants
+  where table_schema = 'public' and (
+    grantee in ('PUBLIC', 'anon', 'service_role')
+    or (grantee = 'authenticated' and privilege_type not in ('SELECT', 'INSERT', 'UPDATE')
+        and not (table_name = 'cake_ingredients' and privilege_type = 'DELETE'))
+  );
+  if found is not null then raise exception 'Too much access: %', found; end if;
+
+  select string_agg(p.oid::regprocedure::text, ', ') into found
+  from pg_proc p
+  where p.pronamespace in ('public'::regnamespace, 'private'::regnamespace)
+    and has_function_privilege('anon', p.oid, 'execute');
+  if found is not null then raise exception 'Anyone can run: %', found; end if;
+
+  select string_agg(c.relname, ', ') into found
+  from pg_class c
+  where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
+    and (not c.relrowsecurity or not exists (select 1 from pg_policy where polrelid = c.oid));
+  if found is not null then raise exception 'Not protected by row-level security: %', found; end if;
+end;
+$$;
+```
+
+`scripts/compare.sh`:
+
+```bash
+#!/usr/bin/env bash
+# Usage: compare.sh <restored database address>
+# Checks that every row in the backup arrived, and that there are cakes and members.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+for table in public.settings public.ingredients public.cakes public.cake_ingredients \
+             private.members auth.users auth.identities; do
+  expected=$(scripts/count-rows.sh backup/data.sql "${table%.*}" "${table#*.}")
+  actual=$(psql --dbname "$1" -Atc "select count(*) from $table")
+  echo "$table: $actual of $expected"
+  test "$actual" = "$expected"
+done
 ```
 
 `.github/workflows/backup.yml`:
@@ -2109,9 +2238,6 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: write
-    env:
-      DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-      LOCAL_DB: postgresql://postgres:postgres@127.0.0.1:54322/postgres
     steps:
       - uses: actions/checkout@v5
 
@@ -2120,20 +2246,14 @@ jobs:
           version: 3.7.0
 
       - name: Copy the database
-        run: |
-          mkdir -p backup
-          supabase db dump --remote="$DB_URL" --role-only -f backup/roles.sql
-          supabase db dump --remote="$DB_URL" -f backup/schema.sql
-          supabase db dump --remote="$DB_URL" --data-only --use-copy \
-            -x storage.buckets_vectors -x storage.vector_indexes -f backup/data.sql
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: scripts/copy.sh --remote="$DB_URL"
 
-      - name: Refuse an empty copy
+      - name: Refuse a copy without cakes or members
         run: |
-          cakes=$(scripts/count-rows.sh backup/data.sql public cakes)
-          members=$(scripts/count-rows.sh backup/data.sql private members)
-          echo "cakes: $cakes, members: $members"
-          test "$cakes" -gt 0
-          test "$members" -gt 0
+          test "$(scripts/count-rows.sh backup/data.sql public cakes)" -gt 0
+          test "$(scripts/count-rows.sh backup/data.sql private members)" -gt 0
 
       - name: Keep the copy
         run: |
@@ -2143,25 +2263,15 @@ jobs:
           git diff --cached --quiet || git commit -m "Backup $(date -u +%F)"
           git push
 
-      - name: Restore it into an empty database
+      - name: Restore it into an empty database and compare
+        env:
+          LOCAL_DB: postgresql://postgres:postgres@127.0.0.1:54322/postgres
         run: |
           mkdir -p "$RUNNER_TEMP/restore-check"
           supabase init --yes --workdir "$RUNNER_TEMP/restore-check"
           supabase db start --workdir "$RUNNER_TEMP/restore-check"
-          psql --dbname "$LOCAL_DB" --single-transaction --variable ON_ERROR_STOP=1 \
-            --file backup/roles.sql \
-            --file backup/schema.sql \
-            --command 'set session_replication_role = replica' \
-            --file backup/data.sql
-
-      - name: Compare the restored rows
-        run: |
-          for table in settings ingredients cakes cake_ingredients; do
-            expected=$(scripts/count-rows.sh backup/data.sql public "$table")
-            actual=$(psql --dbname "$LOCAL_DB" -Atc "select count(*) from public.$table")
-            echo "$table: $actual of $expected"
-            test "$actual" = "$expected"
-          done
+          scripts/restore.sh "$LOCAL_DB"
+          scripts/compare.sh "$LOCAL_DB"
 ```
 
 `README.md`:
@@ -2181,21 +2291,34 @@ Keep this repo private: the copies contain her recipes, prices and email address
 2. In the project, open **Connect** and copy the **Session pooler** address.
 3. For an older copy, find its commit with `git log -- backup` and run
    `git checkout <commit> -- backup`.
-4. Run this in the repo, with the address in place of `<address>`:
+4. In this repo, run both with the address in place of `<address>`:
 
    ```bash
-   psql --dbname "<address>" --single-transaction --variable ON_ERROR_STOP=1 \
-     --file backup/roles.sql --file backup/schema.sql \
-     --command 'set session_replication_role = replica' --file backup/data.sql
+   scripts/restore.sh "<address>"
+   scripts/compare.sh "<address>"
    ```
 
-5. Switch on Google sign-in in the new project, as in phase 1, task 7.
-6. Put the new project's address and publishable key in `src/data/client.ts` in
-   the `fofa-cakes` repo, and update `SUPABASE_DB_URL` in this repo.
+   The first one changes nothing if any part fails. The second must show the
+   same number twice on every line.
+5. In the `fofa-cakes` repo, tell the Supabase command line that the tables exist:
+
+   ```bash
+   npx supabase link --project-ref <new project>
+   npx supabase migration repair --remote --status applied 20261222000001 20261222000002 20261222000003
+   ```
+
+   Add any later migrations to that list.
+6. Set up sign-in again in the new project's dashboard: Google on with its client
+   ID and secret, Email off, new sign-ups off, the Site URL and the redirect
+   addresses. In Google Cloud, add the new project's callback address.
+7. Put the new project's address and publishable key in `src/data/client.ts` in
+   `fofa-cakes`, and update the `SUPABASE_DB_URL` secret in this repo.
+
+Everyone has to sign in again after a restore.
 ````
 
 ```bash
-chmod +x scripts/count-rows.sh
+chmod +x scripts/*.sh
 git add -A && git commit -m "Back up Fofa every night and test each copy" && git push -u origin main
 ```
 
@@ -2212,12 +2335,12 @@ GH_TOKEN=$(gh auth token --user sandroleks) gh workflow run backup.yml -R sandro
 GH_TOKEN=$(gh auth token --user sandroleks) gh run watch -R sandroleks/fofa-backups
 ```
 
-Expected: FAIL at "Refuse an empty copy", with `cakes: 0`. Check that GitHub emailed the owner.
+Expected: FAIL at "Refuse a copy without cakes or members". Check that GitHub emailed the owner.
 
 - [ ] **Step 5: Check a real copy**
 
 After task 9, step 2, run the same two commands again.
-Expected: PASS, and the last step prints the same number twice for each table.
+Expected: PASS, and the last step prints the same number twice for each table. Then open `backup/data.sql` and check that it has no rows for `auth.sessions` or `auth.refresh_tokens`.
 
 ---
 
@@ -2244,6 +2367,8 @@ Expected: "All … cakes moved, and every price matches", plus a list of anythin
 
 Don't move data into Oksana's account yet. She keeps working in the old app until phase 3, and a later move doesn't replace what is already there.
 
+Your account now holds a copy of her data. Delete it before phase 3 (Supabase → Authentication → Users → your account → Delete), so that the nightly check for cakes can only be satisfied by her own.
+
 - [ ] **Step 3: Finish the backup check**
 
 Do task 8, step 5.
@@ -2255,4 +2380,4 @@ Do task 8, step 5.
 - [ ] A backup was made and restored, with matching row counts.
 - [ ] An account that isn't on the list sees nothing.
 - [ ] The live app at `fofa-cost.vercel.app` is unchanged.
-- [ ] `git log -p main..rework` contains no password, secret key, email address of Oksana's or export data.
+- [ ] The private-data search from task 7, step 6, still finds nothing real.
