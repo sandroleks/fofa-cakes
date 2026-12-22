@@ -20,7 +20,9 @@ export function WhichVersion({ mine, theirs, onMine, onTheirs, onClose }: {
   /** With the price as it would be stored. */
   const withPrice = (text: string, cake: Cake) => {
     const cost = costOf(cake);
-    return cost.problems.length === 0 ? `${text}, ${eur(cost.price)}` : text;
+    // A number and its unit stay on one line.
+    const whole = text.replace(/(\d) /g, '$1\u00a0');
+    return cost.problems.length === 0 ? `${whole}, ${eur(cost.price)}` : whole;
   };
   return (
     <Sheet title={theirs ? 'Which version is right?' : 'This cake was deleted on another device'} open onClose={onClose}>
