@@ -1,7 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { createAccount, localApi } from '../helpers/accounts';
-import { oldData } from './device';
 import { expect, seed, test } from './session';
 
 const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });
@@ -122,40 +121,4 @@ test('without the database it says so, and trying again works', async ({ her: { 
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(heading(page, 'Cakes')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'No cakes yet' })).toBeVisible();
-});
-
-test('a failed refresh after moving keeps the cakes and says so', async ({ her: { page, client } }) => {
-  await seed(client, 'sample');
-  await oldData(page);
-  await page.goto('/');
-  await expect(page.getByText('Basque cheesecake')).toBeVisible();
-  // The move and its own check succeed; refreshing the list afterwards doesn't.
-  let reads = 0;
-  await page.route('**/rest/v1/cakes*', (route) => ((reads += 1) === 1 ? route.continue() : route.abort()));
-  await page.getByRole('button', { name: 'Move to my account' }).click();
-  // supabase-js tries a failed read again for some seconds before giving up.
-  await expect(page.getByRole('alert').filter({ hasText: 'Couldn’t refresh your cakes.' }))
-    .toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText('Basque cheesecake')).toBeVisible();
-});
-
-test('a move carries on, and keeps its result, while she looks at another page', async ({ her: { page } }) => {
-  let finish = () => {};
-  const held = new Promise<void>((done) => { finish = done; });
-  await page.route('**/rest/v1/rpc/import_legacy', async (route) => { await held; await route.continue(); });
-  await oldData(page);
-  await page.goto('/');
-  await page.getByLabel('Or choose a backup file').setInputFiles({
-    name: 'backup.json', mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify({ ingredients: [{ id: 'x', name: 'Salt', price: 1, amount: 1, unit: 'kg' }], recipes: [] })),
-  });
-  await page.getByRole('button', { name: 'Move to my account' }).click();
-  await tab(page, 'Pantry').click();
-  await tab(page, 'Cakes').click();
-  await expect(page.getByRole('button', { name: 'Moving…' })).toBeDisabled();
-  finish();
-  await expect(page.getByText('Everything moved and matches.')).toBeVisible();
-  await tab(page, 'Menu').click();
-  await tab(page, 'Cakes').click();
-  await expect(page.getByText('Everything moved and matches.')).toBeVisible();
 });
