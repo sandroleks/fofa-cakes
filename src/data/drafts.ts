@@ -1,5 +1,6 @@
 import { createStore, del, entries, get, set, type UseStore } from 'idb-keyval';
 import type { Cake } from '../domain/types';
+import { withLimit } from './limit';
 
 /** An unsaved edit. `cake.version` is the version she started from; 0 is a new cake. */
 export interface Draft {
@@ -12,41 +13,32 @@ let store: UseStore | undefined;
 const drafts = (): UseStore => (store ??= createStore('fofa-drafts', 'drafts'));
 const key = (accountId: string, cakeId: string) => `${accountId}/${cakeId}`;
 
+// Nothing here throws, and nothing waits for ever for a storage that hangs.
+
 /** False when this phone can't keep the edit: the caller must say so. */
-export async function keepDraft(accountId: string, cake: Cake): Promise<boolean> {
-  try {
+export function keepDraft(accountId: string, cake: Cake): Promise<boolean> {
+  return withLimit((async () => {
     await set(key(accountId, cake.id), { cake, changedAt: new Date().toISOString() } satisfies Draft, drafts());
     return true;
-  } catch {
-    return false;
-  }
+  })(), false);
 }
 
-export async function findDraft(accountId: string, cakeId: string): Promise<Draft | undefined> {
-  try {
-    return await get<Draft>(key(accountId, cakeId), drafts());
-  } catch {
-    return undefined;
-  }
+export function findDraft(accountId: string, cakeId: string): Promise<Draft | undefined> {
+  return withLimit((async () => get<Draft>(key(accountId, cakeId), drafts()))(), undefined);
 }
 
-export async function dropDraft(accountId: string, cakeId: string): Promise<void> {
-  try {
-    await del(key(accountId, cakeId), drafts());
-  } catch {
-    // Storage refused: nothing was kept, so there is nothing to drop.
-  }
+export function dropDraft(accountId: string, cakeId: string): Promise<void> {
+  // When storage fails nothing was kept, so there is nothing to drop.
+  return withLimit((async () => del(key(accountId, cakeId), drafts()))(), undefined);
 }
 
-/** Newest first. Empty when storage is refused. */
-export async function allDrafts(accountId: string): Promise<Draft[]> {
-  try {
+/** Newest first. Empty when storage fails. */
+export function allDrafts(accountId: string): Promise<Draft[]> {
+  return withLimit((async () => {
     const found = await entries<string, Draft>(drafts());
     return found
       .filter(([id]) => id.startsWith(`${accountId}/`))
       .map(([, draft]) => draft)
       .sort((a, b) => b.changedAt.localeCompare(a.changedAt));
-  } catch {
-    return [];
-  }
+  })(), []);
 }

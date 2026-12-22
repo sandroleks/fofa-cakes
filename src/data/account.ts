@@ -31,7 +31,8 @@ export function forget(): void {
   }
 }
 
-function remembered(): Account | null {
+/** The account whose data this device may show, if any. */
+export function remembered(): Account | null {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(REMEMBERED) ?? 'null');
     return typeof value === 'object' && value !== null && 'id' in value && 'email' in value

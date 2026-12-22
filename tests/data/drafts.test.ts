@@ -19,6 +19,7 @@ describe('drafts', () => {
   });
 
   it('finds and drops one draft', async () => {
+    await drafts.keepDraft('a', cake('c1', 'Lemon'));
     expect((await drafts.findDraft('a', 'c1'))?.cake.name).toBe('Lemon');
     await drafts.dropDraft('a', 'c1');
     expect(await drafts.findDraft('a', 'c1')).toBeUndefined();
@@ -36,5 +37,25 @@ describe('when this phone refuses storage', () => {
     expect(await refused.findDraft('a', 'c1')).toBeUndefined();
     expect(await refused.allDrafts('a')).toEqual([]);
     await expect(refused.dropDraft('a', 'c1')).resolves.toBeUndefined();
+  });
+});
+
+describe('when this phone’s storage never answers', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('gives up after 3 seconds instead of waiting for ever', async () => {
+    vi.resetModules();
+    vi.stubGlobal('indexedDB', { open: () => ({}) });
+    vi.useFakeTimers();
+    const stuck = await import('../../src/data/drafts');
+    const answers = Promise.all([
+      stuck.keepDraft('a', cake('c1', 'Lemon')), stuck.findDraft('a', 'c1'),
+      stuck.allDrafts('a'), stuck.dropDraft('a', 'c1'),
+    ]);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(await answers).toEqual([false, undefined, [], undefined]);
   });
 });
