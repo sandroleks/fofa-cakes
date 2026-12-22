@@ -49,3 +49,6 @@ export function usualUnit(kind: 'weight' | 'volume' | 'count', amount: number | 
   if (kind === 'volume') return large ? 'L' : 'ml';
   return large ? 'kg' : 'g';
 }
+
+/** For showing a name: "300 g" never breaks between the number and the unit. */
+export const together = (name: string) => name.replace(/(\d) (?=\S)/g, '$1\u00a0');
