@@ -316,6 +316,23 @@ describe('a price', () => {
     expect(texts()).toEqual([]);
   });
 
+  it('comes back with everything else she changed, after one question, when the cake was deleted there', async () => {
+    const { client, saver, cake, waits, again, now, texts } = await twoDevices();
+    saver.askPrices();
+    saver.askMenu();
+    await waits('is not sent', () => saver.menu(cake, { weightLabel: '1,2 kg' }));
+    await waits('is not sent', () => saver.price(saver.view()!.cakes[0]!, 70));
+    await trySave(client, { ...cake, ...other });
+    await remove(client, 'cakes', cake.id);
+    await again();
+    expect(saver.menuQuestions()).toEqual([]);
+    expect(saver.questions()).toHaveLength(1);
+    expect(await saver.keepMine(saver.questions()[0]!.mine, null)).toMatchObject({ kind: 'saved' });
+    expect((await now()).cakes).toMatchObject([{ ...other, myPrice: 70, weightLabel: '1,2 kg' }]);
+    expect(saver.questions()).toEqual([]);
+    expect(texts()).toEqual([]);
+  });
+
   it('leaves a later switch, made on the old cake, to a question instead of overwriting', async () => {
     const { client, saver, cake, waits, again, now, texts } = await twoDevices();
     await waits('is not sent', () => saver.price(cake, 48));

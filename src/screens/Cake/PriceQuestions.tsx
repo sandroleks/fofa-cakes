@@ -61,6 +61,7 @@ export function PriceQuestions() {
     const hers = shown(mine);
     const other = theirs && shown(theirs);
     const again = !theirs && mine.id === tried?.id;
+    const hasMore = Object.keys(question.fields).length > 1;
     const giveUp = () => {
       const { myPrice } = mine;
       void save.giveUp(mine);
@@ -76,7 +77,7 @@ export function PriceQuestions() {
         text={theirs
           ? <>The price of <b>{mine.name}</b> was also changed on another device.</>
           : again ? 'Couldn’t bring it back. Try again, or leave it deleted.'
-          : <>You can bring <b>{mine.name}</b> back with your price, {hers ?? 'the suggested one'}.</>}
+          : <>You can bring <b>{mine.name}</b> back with your price, {hers ?? 'the suggested one'}{hasMore ? ', and what you changed for the menu' : ''}.</>}
         yes={theirs ? `My price${hers ? `: ${hers}` : ''}` : again ? 'Try again' : 'Bring it back'}
         onYes={() => {
           const outcome = save.keepMine(mine, theirs);

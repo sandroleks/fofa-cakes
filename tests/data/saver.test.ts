@@ -6,7 +6,7 @@ import { explain, type SaveOutcome, type SaveProblem } from '../../src/data/repo
 import { createSaver } from '../../src/data/saver';
 import type { Workspace } from '../../src/data/workspace';
 import { newCake, sameCake } from '../../src/domain/recipe';
-import { DEFAULT_SETTINGS, type Cake, type Ingredient, type Settings } from '../../src/domain/types';
+import { DEFAULT_SETTINGS, type Cake, type Ingredient, type Settings, type ShownCake } from '../../src/domain/types';
 import { phone } from './phone';
 
 const KEY = ['workspace', 'her'];
@@ -1898,6 +1898,85 @@ describe('what the menu shows', () => {
     expect(last().change.type).toBe('restore');
     await answer({ kind: 'saved', version: 5, cake: { ...lemon, version: 5, weightLabel: 'old', description: 'Theirs' } });
     expect(cakeSent(made)).toMatchObject({ version: 5, weightLabel: 'hers', description: 'Theirs' });
+  });
+});
+
+describe('a cake that was deleted on the other device', () => {
+  const gone: Result = { kind: 'changed-elsewhere', theirs: null };
+  const back: Result = { kind: 'saved', version: 5, cake: { ...lemon, version: 5, description: 'Theirs', weightLabel: 'old' } };
+  const cakeSent = (made: ReturnType<typeof setup>) => (made.last().change as { cake: Cake }).cake;
+  const all = ({ saver }: ReturnType<typeof setup>) => [...saver.questions(), ...saver.menuQuestions()];
+  /** Price and weight changed. `answered`: how many of the two have their answer. */
+  async function both(order: 'price first' | 'weight first', answered: 1 | 2, device = phone()) {
+    const made = setup({ device });
+    made.saver.askPrices();
+    made.saver.askMenu();
+    const { saver, shown, answer } = made;
+    if (order === 'price first') void saver.price(shown(), 70);
+    void saver.menu(shown(), { weightLabel: '1,2 kg' });
+    if (order === 'weight first') void saver.price(shown(), 70);
+    await settle();
+    for (let count = 0; count < answered; count += 1) await answer(gone);
+    return made;
+  }
+
+  it.each(['price first', 'weight first'] as const)('is asked about once, and comes back with everything: %s', async (order) => {
+    const device = phone();
+    await both(order, 2, device).then(({ saver }) => saver.stop());
+    // Also after a restart.
+    const made = setup({ device });
+    made.saver.askPrices();
+    made.saver.askMenu();
+    await settle();
+    expect(all(made)).toMatchObject([{ theirs: null, mine: { myPrice: 70, weightLabel: '1,2 kg' }, fields: { myPrice: 70, weightLabel: '1,2 kg' } }]);
+    void made.saver.keepMine(all(made)[0]!.mine, null);
+    await settle();
+    await made.answer(back);
+    // Each by itself again, so that a refused text doesn't hold up the price.
+    expect(cakeSent(made)).toMatchObject({ version: 5, myPrice: 40, weightLabel: '1,2 kg', description: 'Theirs' });
+    await made.answer(saved(6));
+    expect(cakeSent(made)).toMatchObject({ version: 6, myPrice: 70, weightLabel: '1,2 kg', description: 'Theirs' });
+    await made.answer(saved(7));
+    expect(all(made)).toEqual([]);
+    expect(made.texts()).toEqual([]);
+    expect(device.entries.size).toBe(0);
+    expect(device.kept()).toEqual([]);
+  });
+
+  it.each(['price first', 'weight first'] as const)('stays deleted, with nothing left to ask: %s', async (order) => {
+    const made = await both(order, 2);
+    await made.saver.giveUp(all(made)[0]!.mine);
+    expect(all(made)).toEqual([]);
+    expect(made.device.entries.size).toBe(0);
+    expect(made.device.kept()).toEqual([]);
+  });
+
+  it('comes back with a change that was still on its way when she answered', async () => {
+    const made = await both('price first', 1);
+    void made.saver.keepMine(all(made)[0]!.mine, null);
+    await settle();
+    await made.answer(gone);
+    expect(all(made)).toEqual([]);
+    expect(made.last().change.type).toBe('restore');
+    await made.answer(back);
+    for (let version = 6; made.saver.state().kind !== 'idle'; version += 1) await made.answer(saved(version));
+    expect(made.shown()).toMatchObject({ myPrice: 70, weightLabel: '1,2 kg', description: 'Theirs' });
+    expect(all(made)).toEqual([]);
+  });
+
+  it.each(['giveUp', 'dismiss'] as const)('is not asked about again for a change that was still on its way: %s', async (how) => {
+    const made = await both('price first', 1);
+    const [{ id, mine }] = all(made) as unknown as [{ id: string; mine: ShownCake }];
+    await (how === 'giveUp' ? made.saver.giveUp(mine) : made.saver.dismiss(id));
+    await made.answer(gone);
+    expect(all(made)).toEqual([]);
+    expect(made.texts()).toEqual([]);
+    expect(made.device.entries.size).toBe(0);
+    // What she changes after that is something new.
+    void made.saver.menu({ ...lemon }, { weightLabel: 'new' });
+    await settle();
+    await made.answer(gone);
+    expect(all(made)).toHaveLength(1);
   });
 });
 

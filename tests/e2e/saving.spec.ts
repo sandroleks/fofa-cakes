@@ -170,6 +170,25 @@ test('a price on its way, and switches tapped on top: she is asked about the pri
   await expect.poll(async () => stored(client)).toMatchObject({ myPrice: 70, onMenu: true });
 });
 
+test('price and weight changed, and the cake deleted on the other device: one question, and all of it comes back', async ({ her: { page, client } }) => {
+  await open(page, client);
+  const gate = await hold(page, SAVE);
+  const { id } = await stored(client);
+  await otherPhoneSets(client, { deleted_at: new Date().toISOString() });
+  await page.evaluate((name) => {
+    const cake = window.fofa.workspace.cakes.find((item) => item.name === name)!;
+    void window.fofa.save.price(cake, 70);
+    void window.fofa.save.menu(cake, { weightLabel: '2 kg' });
+  }, CAKE);
+  gate.open();
+  const question = page.getByRole('dialog', { name: 'This cake was deleted on another device' });
+  await expect(question).toContainText('with your price, 70,00 €, and what you changed for the menu.');
+  await question.getByRole('button', { name: 'Bring it back' }).tap();
+  await expect.poll(async () => stored(client)).toMatchObject({ id, myPrice: 70, weightLabel: '2 kg' });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('a price that wasn’t saved is no longer reported once it is stored after all', async ({ her: { page, client } }) => {
   await open(page, client);
   await page.route(SAVE, (route) => route.fulfill({
