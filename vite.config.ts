@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [react()],
   test: {
     projects: [
-      { test: { name: 'unit', include: ['tests/{domain,import}/**/*.test.ts'] } },
+      { test: { name: 'unit', include: ['tests/{domain,import,data}/**/*.test.ts'] } },
       {
         test: {
           name: 'db',
