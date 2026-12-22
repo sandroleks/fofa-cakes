@@ -771,6 +771,11 @@ test.describe('on a phone', () => {
     await page.keyboard.press('Enter');
     const form = page.getByRole('dialog', { name: 'Add ingredient' });
     await form.getByLabel('What did you pay?').fill('3');
+    // The hint about the size is there as soon as the name is empty.
+    await form.getByLabel('Name').fill('');
+    await expect(form.getByText('End with the size, like “Farinha 1 kg”.')).toBeVisible();
+    await form.getByLabel('Name').fill('Canela 40 g');
+    await form.getByLabel('Package').focus();
     await form.getByRole('button', { name: 'Save', exact: true }).tap();
     await page.keyboard.type('5');
     await page.keyboard.press('Enter');
@@ -875,6 +880,8 @@ test.describe('on a phone', () => {
     const form = page.getByRole('dialog');
     await expect(form.getByLabel('What did you pay?')).toBeFocused();
     await page.keyboard.type('1,99');
+    await page.keyboard.press('Enter');
+    await expect(form.getByLabel('Package')).toBeFocused();
     await form.getByRole('button', { name: 'Save', exact: true }).tap();
     await expect(amountOf(page, 'Lemons 1 kg')).toBeFocused();
     expect(await page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen])).toEqual(['INPUT']);

@@ -19,14 +19,15 @@ import { inPantry, plain } from '../../domain/search';
 import type { Ingredient, Unit } from '../../domain/types';
 import { compatible } from '../../domain/units';
 import { Button } from '../../ui/Button';
+import { ignoreDoubleTap } from '../../ui/doubleTap';
 import { Field } from '../../ui/Field';
 import { NumberField } from '../../ui/NumberField';
 import { Sheet } from '../../ui/Sheet';
 import { UnitPicker } from '../../ui/UnitPicker';
 import styles from './IngredientForm.module.css';
 import {
-  begin, begunFrom, change, chooseUnit, errorsOf, isOddPrice, isUnsaved, KEYS, NOTHING, todayHere, typeAmount, valuesOf,
-  withPackage, type Content, type Errors, type Typed,
+  begin, begunFrom, change, chooseUnit, errorsOf, isOddPrice, isUnsaved, isUnseen, KEYS, NOTHING, see, todayHere, typeAmount, valuesOf,
+  withPackage, type Content, type Errors, type FormStart, type Typed,
 } from './rules';
 import { holdForm } from './unfinished';
 
@@ -35,11 +36,11 @@ export interface IngredientFormProps {
    * What is filled in. With the `id` of an ingredient she has, that one is changed, and the
    * rest of `start` counts as typed by her.
    */
-  start: Partial<Ingredient>;
+  start: FormStart;
   /** `outcome`: what becomes of it. For `refused` the app has told her, or asked, already. */
   onSaved: (item: Ingredient, outcome: Promise<SaveOutcome>) => void;
   /** `unsaved`: what she had typed and not saved. Given back as `start`, it is all there again. */
-  onClose: (unsaved?: Partial<Ingredient>) => void;
+  onClose: (unsaved?: FormStart) => void;
   /** The cake whose recipe she is in. After a reload the form then waits for that recipe. */
   recipe?: string;
   /** For adding many: a second button saves, empties the form and keeps it open. */
@@ -77,7 +78,7 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
   /** Goes up each time the form is emptied for the next one. */
   const [round, setRound] = useState(0);
   /** The fields that may show what is wrong: she has left them, or tried to save. */
-  const [left, setLeft] = useState<Partial<Record<Fields | 'unit', boolean>>>({ name: start.name !== undefined });
+  const [left, setLeft] = useState<Partial<Record<Fields | 'unit', boolean>>>({});
   const [question, setQuestion] = useState<{ more: boolean } | null>(null);
   const [wasDeleted] = useState(stored !== undefined && stored.deletedAt !== null);
   const labels = useId();
@@ -149,7 +150,7 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
     void dropForm(account.id, id);
     if (!unsaved) return onClose();
     const kept = Object.fromEntries(Object.entries(typed.mine).filter(([, value]) => value !== null));
-    onClose({ ...kept, ...(stored && { id }) } as Partial<Ingredient>);
+    onClose({ ...kept, ...(stored && { id }), fromName: typed.fromName } as FormStart);
   };
 
   /** Checks, and saves. `more`: on to the next one. `sure`: she knows what a new unit does. */
@@ -160,18 +161,19 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
       else close();
       return;
     }
-    // She may not have left the name yet. A package that comes from it now is shown to her first.
+    // She may not have left the name yet.
     const now = withPackage(typed, stored);
-    if (now.fromName && now.fromName !== typed.fromName) {
-      flushSync(() => setTyped(now));
-      refs.amount.current?.focus();
-      return;
-    }
     const values = valuesOf(now, stored);
     const wrong = errorsOf(values);
-    setTyped(now);
+    flushSync(() => setTyped(now));
     setQuestion(null);
     const [bad] = (['name', 'price', 'amount'] as const).filter((field) => wrong[field]);
+    // A package from the name is never saved before she has been there.
+    if (!bad && isUnseen(now)) {
+      refs.amount.current?.focus();
+      ignoreDoubleTap();
+      return;
+    }
     if (bad || wrong.unit || values.unit === null) {
       setLeft({ name: true, price: true, amount: true, unit: true });
       if (bad) refs[bad].current?.focus();
@@ -262,7 +264,9 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
   const goesTo = recipe !== undefined && location === '/pantry'
     ? ` to ${workspace.cakes.find((cake) => cake.id === recipe)?.name ?? 'a new cake'}` : '';
   const perUnit = unit && unitPriceText({ price: price ?? NaN, amount, unit })?.split('/')[0];
-  const twin = left.name && name.trim() !== '' && inPantry(workspace.ingredients).find((item) => item.id !== id && plain(item.name) === plain(name));
+  const twin = (left.name || start.name !== undefined) && name.trim() !== '' && inPantry(workspace.ingredients).find((item) => item.id !== id && plain(item.name) === plain(name));
+  /** It keeps its room when it goes. */
+  const hinting = !stored && name === '' && !shown('name');
   const uses = unit ? usesInOtherUnits(id, unit) : { cakes: 0, units: [] };
 
   return (
@@ -285,32 +289,35 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
           {!kept && <p>This phone can’t keep what you type. Save before you close Fofa.</p>}
           {deleted && <p>{wasDeleted ? 'Not in your pantry.' : 'Deleted on another device.'} Save brings it back.</p>}
         </div>
-        <Field label="Name" error={shown('name')} hint={twin && `You already have ${twin.name}${twin.amount === null ? '' : `, ${unitPriceText(twin)}`}.`}>
-          {(fieldId, describedBy) => (
-            // Grows with a long name. A line break is the "next" key of a keyboard that doesn't say so.
-            <textarea
-              {...keys('name')} ref={refs.name} id={fieldId} rows={1} className={styles.name}
-              aria-describedby={describedBy} aria-invalid={shown('name') ? true : undefined}
-              autoComplete="off" autoCapitalize="sentences" spellCheck={false}
-              value={name}
-              onChange={(event) => {
-                const text = event.target.value;
-                set({ name: text.replace(/\s*\n\s*/g, ' ') });
-                if (text === `${name}\n`) {
-                  set({ name });
-                  enter('name');
-                }
-              }}
-            />
-          )}
-        </Field>
+        <div className={styles.named}>
+          <Field label="Name" error={shown('name')} hint={twin && `You already have ${twin.name}${twin.amount === null ? '' : `, ${unitPriceText(twin)}`}.`}>
+            {(fieldId, describedBy) => (
+              // Grows with a long name. A line break is the "next" key of a keyboard that doesn't say so.
+              <textarea
+                {...keys('name')} ref={refs.name} id={fieldId} rows={1} className={styles.name}
+                aria-describedby={[describedBy, hinting && `${labels}-hint`].filter(Boolean).join(' ') || undefined} aria-invalid={shown('name') ? true : undefined}
+                autoComplete="off" autoCapitalize="sentences" spellCheck={false}
+                value={name}
+                onChange={(event) => {
+                  const text = event.target.value;
+                  set({ name: text.replace(/\s*\n\s*/g, ' ') });
+                  if (text === `${name}\n`) {
+                    set({ name });
+                    enter('name');
+                  }
+                }}
+              />
+            )}
+          </Field>
+          {!stored && <p id={`${labels}-hint`} className={hinting ? styles.hint : `${styles.hint} ${styles.gone}`}>End with the size, like “Farinha 1 kg”.</p>}
+        </div>
         <div className={styles.pair}>
           <NumberField
             {...keys('price')} ref={refs.price} label="What did you pay?" format="price" unit="€" resetKey={round}
             value={price} error={shown('price')}
             onChange={(value, valid) => set({ price: value }, { price: !valid })}
           />
-          <div className={styles.package}>
+          <div className={styles.package} onFocus={() => setTyped(see)}>
             <NumberField
               {...keys('amount')} ref={refs.amount} label="Package" resetKey={round}
               value={amount} error={shown('amount')}

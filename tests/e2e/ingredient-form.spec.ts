@@ -92,6 +92,8 @@ test.describe('the form', () => {
     await expect(unit(page)).toHaveValue('g');
     await page.keyboard.type('1,49');
     await expect(result(page)).toHaveText('2,98 € per kg');
+    await page.keyboard.press('Enter');
+    await expect(field(page, 'Package')).toBeFocused();
     await field(page, 'Shop or brand').fill('Pingo Doce');
     await button(page, 'Save').click();
     await expect(sheet(page)).toHaveCount(0);
@@ -164,6 +166,7 @@ test.describe('the form', () => {
     await expect(field(page, 'Package')).toHaveValue('250');
     await expect(field(page, 'Package')).toBeFocused();
     expect(await stored(client, 'Butter 250 g')).toBeUndefined();
+    await toRead(page);
     await button(page, 'Save').tap();
     await expect.poll(async () => stored(client, 'Butter 250 g')).toMatchObject({ amount: 250, unit: 'g' });
   });
@@ -190,6 +193,81 @@ test.describe('the form', () => {
       await expect.poll(async () => stored(client, 'Fermento')).toMatchObject({ amount: 5, unit: 'g' });
     });
   }
+
+  for (const save of ['Save', 'Save and add another']) {
+    test(`a package she has not been in is shown before “${save}”`, async ({ her: { page, client } }) => {
+      await open(page, client, 'Several');
+      await page.keyboard.type('Ramequim 100 ml');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('3,50');
+      // Also not by a double tap: she can't have read it in between.
+      const { x, y, width, height } = (await button(page, save).boundingBox())!;
+      for (const pause of [120, 500]) {
+        await page.touchscreen.tap(x + width / 2, y + height / 2);
+        await page.waitForTimeout(pause);
+      }
+      await expect(field(page, 'Name')).toHaveValue('Ramequim 100 ml');
+      await expect(field(page, 'Package')).toBeFocused();
+      expect(await stored(client, 'Ramequim 100 ml')).toBeUndefined();
+      await page.keyboard.type('6');
+      await unit(page).selectOption('piece');
+      await button(page, save).tap();
+      await expect.poll(async () => stored(client, 'Ramequim 100 ml')).toMatchObject({ amount: 6, unit: 'piece' });
+    });
+  }
+
+  test('a package from a new name is shown first for one she has, too', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await client.from('ingredients').update({ amount: null, name: 'Flour' }).eq('name', FLOUR);
+    await page.goto(`${HARNESS}/?ingredient`);
+    await expect(page.getByText('Can save')).toBeVisible({ timeout: 15_000 });
+    await button(page, 'Change flour').press('Enter');
+    await field(page, 'Name').fill('Flour 500 g');
+    await field(page, 'Shop or brand').focus();
+    await button(page, 'Save').tap();
+    await expect(field(page, 'Package')).toBeFocused();
+    await expect(field(page, 'Package')).toHaveValue('500');
+    expect((await stored(client, 'Flour'))!.amount).toBeNull();
+    await page.waitForTimeout(400);
+    await button(page, 'Save').tap();
+    await expect.poll(async () => stored(client, 'Flour 500 g')).toMatchObject({ amount: 500, unit: 'g' });
+  });
+
+  test('a closed form that comes back still shows the package from its name', async ({ her: { page, client } }) => {
+    await open(page, client, 'New');
+    await page.keyboard.type('Butter 250 g');
+    await page.keyboard.press('Enter');
+    await page.goBack();
+    await button(page, 'Go on').press('Enter');
+    await expect(field(page, 'What did you pay?')).toBeFocused();
+    await page.keyboard.type('2,49');
+    await page.keyboard.press('Enter');
+    await expect(field(page, 'Package')).toBeFocused();
+    await expect(field(page, 'Package')).toHaveValue('250');
+  });
+
+  test('a hint under the empty name says how to save a step, and nothing moves when it goes', async ({ her: { page, client } }) => {
+    const hint = page.getByText('End with the size, like “Farinha 1 kg”.');
+    await open(page, client, 'New');
+    for (const height of [844, 330]) {
+      await page.setViewportSize({ width: 360, height });
+      await field(page, 'Name').fill('');
+      await expect(hint).toBeInViewport({ ratio: 1 });
+      await expect(field(page, 'Name')).toHaveAccessibleDescription('End with the size, like “Farinha 1 kg”.');
+      const below = async () => (await field(page, 'What did you pay?').boundingBox())!.y;
+      const before = await below();
+      await page.keyboard.type('F');
+      await expect(hint).toBeHidden();
+      await expect(field(page, 'Name')).toHaveAccessibleDescription('');
+      expect(Math.abs(await below() - before)).toBeLessThan(1);
+    }
+    await checkPanel(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.keyboard.press('Escape');
+    await button(page, 'Change flour').press('Enter');
+    await field(page, 'Name').fill('');
+    await expect(hint).toBeHidden();
+  });
 
   test('a price that can hardly be right is questioned, and saved all the same', async ({ her: { page, client } }) => {
     await open(page, client, 'New');
@@ -257,6 +335,7 @@ test.describe('the form', () => {
     await field(page, 'What did you pay?').focus();
     await expect(page.getByText(`You already have ${FLOUR}, 0,89 €/kg.`)).toBeVisible();
     await field(page, 'What did you pay?').fill('0,99');
+    await page.keyboard.press('Enter');
     await button(page, 'Save').click();
     await expect.poll(async () => (await loadWorkspace(client)).ingredients.length).toBe(9);
     // Not about itself.

@@ -10,6 +10,12 @@ import type { Ingredient, Unit } from '../../domain/types';
 export type Content = Pick<Ingredient, 'name' | 'amount' | 'note' | 'checkedOn'> & { price: number | null; unit: Unit | null };
 export const KEYS = ['name', 'price', 'amount', 'unit', 'note', 'checkedOn'] as const satisfies (keyof Content)[];
 
+/** `seen`: she has been in the package's field since. */
+export interface FromName { name: string; amount: boolean; unit: boolean; seen?: boolean }
+
+/** What a form opens with. `fromName`: from one that was closed. */
+export type FormStart = Partial<Ingredient> & { fromName?: FromName | null };
+
 export interface Typed {
   /** Only the fields she has changed: the others follow what is stored, also when another device changes it. */
   mine: Partial<Content>;
@@ -21,7 +27,7 @@ export interface Typed {
   /** Text that isn't a number. */
   wrong: { price?: boolean; amount?: boolean };
   /** What was read from this name, and is still as it was read. It goes when the name means something else. */
-  fromName: { name: string; amount: boolean; unit: boolean } | null;
+  fromName: FromName | null;
   /** She typed "1.000": a thousand grams, but one kilo. Kept as she typed it, until the unit decides. */
   dotted: string;
 }
@@ -31,10 +37,10 @@ type Stored = Ingredient | undefined;
 export const NOTHING: Typed = { mine: {}, before: {}, wrong: {}, fromName: null, dotted: '' };
 
 /** `start` is what the form opens with. Where it differs from what is stored, she typed it. */
-export function begin(start: Partial<Ingredient>, stored: Stored): Typed {
+export function begin(start: FormStart, stored: Stored): Typed {
   const typed = KEYS.filter((key) => start[key] !== undefined && start[key] !== stored?.[key]);
   const mine = Object.fromEntries(typed.map((key) => [key, start[key]])) as Partial<Content>;
-  return withPackage({ ...NOTHING, mine, before: startOf(typed, stored) }, stored);
+  return withPackage({ ...NOTHING, mine, before: startOf(typed, stored), fromName: start.fromName ?? null }, stored);
 }
 
 /** Today on her phone, as YYYY-MM-DD. */
@@ -113,6 +119,14 @@ export function withPackage(typed: Typed, stored: Stored): Typed {
   if (fromName.unit) delete rest.unit;
   return { ...typed, mine: rest, fromName: null };
 }
+
+/** She is in the package's field, and sees what was read from the name. */
+export const see = (typed: Typed): Typed =>
+  (typed.fromName && !typed.fromName.seen ? { ...typed, fromName: { ...typed.fromName, seen: true } } : typed);
+
+/** Whether there is a package from the name that she has only passed by. */
+export const isUnseen = ({ fromName }: Typed): boolean =>
+  fromName !== null && !fromName.seen && (fromName.amount || fromName.unit);
 
 /** Whether closing the form would lose something. The shop alone, kept from the one before, is nothing. */
 export function isUnsaved({ mine, before, wrong }: Typed, stored: Stored): boolean {

@@ -23,7 +23,7 @@ export interface KeptForm {
   /** See `Typed` in screens/Pantry/rules.ts. */
   typed: {
     mine: Partial<FormContent>; before: Partial<FormContent>;
-    fromName: { name: string; amount: boolean; unit: boolean } | null; dotted: string;
+    fromName: { name: string; amount: boolean; unit: boolean; seen?: boolean } | null; dotted: string;
   };
   /** She is adding several. */
   another: boolean;
