@@ -834,6 +834,25 @@ test.describe('on a slow connection, her other work on the same cake is never lo
     await expect(question).toBeVisible();
   });
 
+  test('a question doesn’t open over the posters she is looking at', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await set(client, { on_menu: true, weight_label: '900 g' });
+    await open(page);
+    const release = await hold(page);
+    await saveCake(client, { ...await stored(client), weightLabel: '1 kg' });
+    await card(page).tap();
+    await page.getByLabel('Weight').fill('1,2 kg');
+    await button(page, 'Save').tap();
+    await make(page).tap();
+    await expect(pictures(page)).toHaveCount(1);
+    release();
+    await page.waitForTimeout(1200);
+    const question = page.getByRole('dialog', { name: 'Which one is right?' });
+    await expect(question).toHaveCount(0);
+    await page.goBack();
+    await expect(question).toBeVisible();
+  });
+
   test('a cake deleted elsewhere before her weight arrives: she can bring it back with it', async ({ her: { page, client } }) => {
     await seed(client, 'sample');
     await set(client, { weight_label: '900 g' });
