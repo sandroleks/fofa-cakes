@@ -391,26 +391,49 @@ test.describe('the form', () => {
     await expect.poll(async () => stored(client, FLOUR)).toMatchObject({ price: 1.35, note: 'Lidl' });
   });
 
-  test('asks when both changed the same thing', async ({ her: { page, client } }) => {
+  /** Another device changes flour, and this phone hasn't heard of it. */
+  const unheard = async (client: SupabaseClient, change: Partial<Ingredient>) =>
+    saveIngredient(client, { ...(await stored(client, FLOUR))!, ...change });
+
+  test('the app asks when both changed the same thing, heard of or not', async ({ her: { page, client } }) => {
     await open(page, client, 'Change flour');
     await field(page, 'What did you pay?').fill('0,99');
     await elsewhere(page, client, { price: 1.29 });
     await expect(field(page, 'What did you pay?')).toHaveValue('0,99');
     await button(page, 'Save').click();
-    const question = sheet(page, 'Which one is right?');
-    await expect(question).toContainText(`${FLOUR} was also changed on another device.`);
-    await expect(button(page, 'Mine: 0,99 €')).toBeVisible();
-    await toRead(page);
-    await button(page, 'Other device: 1,29 €').click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
+    const notice = page.getByRole('alert');
+    await expect(notice).toContainText(/is now 1,29\s€, changed on another device\. Yours was 0,99\s€\./);
     expect((await stored(client, FLOUR))!.price).toBe(1.29);
+    await notice.getByRole('button', { name: 'Keep theirs' }).press('Enter');
+    await expect(notice).toHaveCount(0);
 
-    await button(page, 'Change flour').click();
+    await button(page, 'Change flour').press('Enter');
+    await expect(field(page, 'What did you pay?')).toHaveValue('1,29');
     await field(page, 'What did you pay?').fill('0,99');
-    await elsewhere(page, client, { price: 1.39 });
+    await unheard(client, { price: 1.39 });
     await button(page, 'Save').click();
-    await toRead(page);
-    await button(page, 'Mine: 0,99 €').click();
+    await expect(notice).toContainText(/is now 1,39\s€/);
+    await notice.getByRole('button', { name: 'Use mine' }).press('Enter');
     await expect.poll(async () => (await stored(client, FLOUR))?.price).toBe(0.99);
+  });
+
+  test('a new price here and a new package there are never put together', async ({ her: { page, client } }) => {
+    await open(page, client, 'Change flour');
+    await field(page, 'What did you pay?').fill('0,99');
+    await elsewhere(page, client, { amount: 500, unit: 'g' });
+    await expect(field(page, 'Package amount')).toHaveValue('1');
+    await button(page, 'Save').click();
+    await expect(page.getByRole('alert')).toContainText('changed on another device');
+    expect(await stored(client, FLOUR)).toMatchObject({ price: 0.89, amount: 500, unit: 'g' });
+  });
+
+  test('what another device changed about the rest stays, also when this phone hasn’t heard of it', async ({ her: { page, client } }) => {
+    await open(page, client, 'Change flour');
+    await field(page, 'What did you pay?').fill('0,99');
+    await unheard(client, { note: 'Lidl', name: 'Farinha T55' });
+    await button(page, 'Save').click();
+    await expect.poll(async () => stored(client, 'Farinha T55')).toMatchObject({ price: 0.99, note: 'Lidl', amount: 1, unit: 'kg' });
+    await expect(page.getByRole('alert')).toHaveCount(0);
   });
 });

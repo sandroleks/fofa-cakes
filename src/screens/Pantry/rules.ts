@@ -15,7 +15,10 @@ export const KEYS = ['name', 'price', 'amount', 'unit', 'note', 'checkedOn'] as 
 export interface Typed {
   /** Only the fields she has changed: the others follow what is stored, also when another device changes it. */
   mine: Partial<Content>;
-  /** What was stored in those fields when she began to change them. */
+  /**
+   * What was stored in those fields when she began to change them. With any of price, amount and
+   * unit it has all three: a price says nothing without its package, so they stay together.
+   */
   before: Partial<Content>;
   /** Text that isn't a number. */
   wrong: { price?: boolean; amount?: boolean };
@@ -33,7 +36,7 @@ export const NOTHING: Typed = { mine: {}, before: {}, wrong: {}, fromName: false
 export function begin(start: Partial<Ingredient>, stored: Stored): Typed {
   const typed = KEYS.filter((key) => start[key] !== undefined && start[key] !== stored?.[key]);
   const mine = Object.fromEntries(typed.map((key) => [key, start[key]])) as Partial<Content>;
-  return withPackage({ ...NOTHING, mine, before: pick(stored, typed) }, stored);
+  return withPackage({ ...NOTHING, mine, before: startOf(typed, stored) }, stored);
 }
 
 const COUNTED = new Set(['eggs', 'box', 'bakingPaper']);
@@ -54,15 +57,15 @@ export function todayHere(): string {
 }
 
 /** The form as she sees it. */
-export function valuesOf({ mine, dotted }: Typed, stored: Stored, today = todayHere()): Content {
-  const merged = { name: '', price: null, amount: null, note: '', ...pick(stored, KEYS), ...mine };
+export function valuesOf({ mine, before, dotted }: Typed, stored: Stored, today = todayHere()): Content {
+  const merged = { name: '', price: null, amount: null, note: '', ...pick(stored, KEYS), ...before, ...mine };
   const kind = kindOf(merged.name);
   const usual = dotted && kind !== 'count' ? null : usualUnit(kind, merged.amount);
-  const unit = mine.unit ?? stored?.unit ?? usual;
+  const unit = mine.unit ?? before.unit ?? stored?.unit ?? usual;
   // Pieces are the only usual unit that "1.000" can have.
   const amount = dotted && unit === 'piece' && merged.amount !== null ? parseAmount(dotted, 'g') : merged.amount;
   // A new price has been checked today, unless she says otherwise.
-  const priced = !stored || (['price', 'amount', 'unit'] as const).some((key) => mine[key] !== undefined && mine[key] !== stored[key]);
+  const priced = !stored || PRICED.some((key) => mine[key] !== undefined && mine[key] !== before[key]);
   return { ...merged, amount, unit, checkedOn: mine.checkedOn !== undefined ? mine.checkedOn : priced ? today : stored.checkedOn };
 }
 
@@ -83,7 +86,7 @@ export function change(typed: Typed, stored: Stored, fields: Partial<Content>, w
   return {
     ...typed,
     mine: { ...typed.mine, ...fields },
-    before: { ...pick(stored, Object.keys(fields) as (keyof Content)[]), ...typed.before },
+    before: { ...startOf(Object.keys(fields) as (keyof Content)[], stored), ...typed.before },
     wrong: { ...typed.wrong, ...wrong },
     fromName: typed.fromName && !('amount' in fields || 'unit' in fields),
   };
@@ -115,7 +118,7 @@ export function withPackage(typed: Typed, stored: Stored): Typed {
   if (!fromName && (amount !== null || mine.unit !== undefined || wrong.amount)) return typed;
   const found = packageIn(mine.name);
   if (found) {
-    return { ...typed, mine: { ...mine, ...found }, before: { ...pick(stored, ['amount', 'unit']), ...before }, fromName: true };
+    return { ...typed, mine: { ...mine, ...found }, before: { ...startOf(['amount'], stored), ...before }, fromName: true };
   }
   // What it filled in may be wrong now. A name that says nothing leaves it.
   if (!fromName || !saysHowMuch(mine.name)) return typed;
@@ -124,22 +127,18 @@ export function withPackage(typed: Typed, stored: Stored): Typed {
 }
 
 /** Whether closing the form would lose something. The shop alone, kept from the one before, is nothing. */
-export function isUnsaved({ mine, wrong }: Typed, stored: Stored): boolean {
+export function isUnsaved({ mine, before, wrong }: Typed, stored: Stored): boolean {
   if (wrong.price || wrong.amount) return true;
-  if (stored) return KEYS.some((key) => mine[key] !== undefined && mine[key] !== stored[key]);
+  if (stored) return KEYS.some((key) => mine[key] !== undefined && mine[key] !== before[key]);
   return Boolean(mine.name?.trim()) || (mine.price ?? null) !== null || (mine.amount ?? null) !== null;
 }
 
-/** What she changed and another device changed too, to something else, while the form was open. */
-export function bothChanged({ mine, before }: Typed, stored: Ingredient): (keyof Content)[] {
-  return KEYS.filter((key) => key !== 'checkedOn' && mine[key] !== undefined && mine[key] !== stored[key]
-    && before[key] !== undefined && before[key] !== stored[key]);
-}
-
-export function without(typed: Typed, keys: readonly (keyof Content)[]): Typed {
-  const mine = { ...typed.mine };
-  keys.forEach((key) => delete mine[key]);
-  return { ...typed, mine };
+/**
+ * What her changes started from, for `save.ingredient`: the saving layer compares it with what the
+ * database has by then. Null for a new one.
+ */
+export function begunFrom({ before }: Typed, stored: Stored): Ingredient | null {
+  return stored ? { ...stored, ...before } as Ingredient : null;
 }
 
 /** Hardly anything she bakes with costs less than 0,20 € or more than 300 € per kilo or litre. */
@@ -148,6 +147,13 @@ export function isOddPrice({ price, amount, unit }: Pick<Content, 'price' | 'amo
   const perBase = unitCost({ price, amount, unit });
   // Cents that only come from the calculation don't count.
   return perBase !== null && (perBase * 1000 < 0.2 - 1e-9 || perBase * 1000 > 300 + 1e-9);
+}
+
+const PRICED = ['price', 'amount', 'unit'] as const;
+
+function startOf(keys: readonly (keyof Content)[], stored: Stored): Partial<Content> {
+  const priced = keys.some((key) => (PRICED as readonly string[]).includes(key));
+  return pick(stored, priced ? [...new Set([...keys, ...PRICED])] : keys);
 }
 
 function pick(item: Stored, keys: readonly (keyof Content)[]): Partial<Content> {

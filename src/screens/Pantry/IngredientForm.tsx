@@ -10,8 +10,8 @@
 // elsewhere, do so in an effect of what `onSaved` adds.
 import { Trash2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
-import { useAccount, useSave, useWorkspace } from '../../data/store';
-import { amountText, eur, unitPriceText, unitText } from '../../domain/format';
+import { useAccount, useSave, useWorkspace, type SaveOutcome } from '../../data/store';
+import { unitPriceText, unitText } from '../../domain/format';
 import { inPantry, plain } from '../../domain/search';
 import type { Ingredient, Unit } from '../../domain/types';
 import { compatible } from '../../domain/units';
@@ -23,8 +23,8 @@ import { Sheet } from '../../ui/Sheet';
 import styles from './IngredientForm.module.css';
 import { IngredientPicture } from './IngredientPicture';
 import {
-  begin, bothChanged, change, chooseUnit, errorsOf, isOddPrice, isUnsaved, KEYS, kindOf, NOTHING, todayHere, typeAmount, valuesOf,
-  withPackage, without, type Content, type Errors, type Typed,
+  begin, begunFrom, change, chooseUnit, errorsOf, isOddPrice, isUnsaved, KEYS, kindOf, NOTHING, todayHere, typeAmount, valuesOf,
+  withPackage, type Content, type Errors, type Typed,
 } from './rules';
 import { dropUnfinished, keepUnfinished, unfinishedOf } from './unfinished';
 
@@ -34,7 +34,8 @@ export interface IngredientFormProps {
    * rest of `start` counts as typed by her.
    */
   start: Partial<Ingredient>;
-  onSaved: (item: Ingredient) => void;
+  /** `outcome`: what becomes of it. For `refused` the app has told her, or asked, already. */
+  onSaved: (item: Ingredient, outcome: Promise<SaveOutcome>) => void;
   /** `unsaved`: what she had typed and not saved. Given back as `start`, it is all there again. */
   onClose: (unsaved?: Partial<Ingredient>) => void;
   /** The cake whose recipe she is in. After a reload the form then waits for that recipe. */
@@ -48,9 +49,6 @@ export interface IngredientFormProps {
 }
 
 type Fields = 'name' | 'price' | 'amount' | 'note';
-
-/** Questions she has answered on the way to saving. */
-interface Answered { unit?: boolean; both?: boolean }
 
 const UNITS: readonly (readonly [Unit, string])[] = [['g', 'g'], ['kg', 'kg'], ['ml', 'ml'], ['L', 'L'], ['piece', 'pieces']];
 const PER: Record<Unit, string> = { g: 'kg', kg: 'kg', ml: 'litre', L: 'litre', piece: 'piece' };
@@ -67,7 +65,7 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
   const [round, setRound] = useState(0);
   /** The fields that may show what is wrong: she has left them, or tried to save. */
   const [left, setLeft] = useState<Partial<Record<Fields | 'unit', boolean>>>({ name: start.name !== undefined });
-  const [question, setQuestion] = useState<{ about: 'unit' | 'both'; more: boolean; answered: Answered } | null>(null);
+  const [question, setQuestion] = useState<{ more: boolean } | null>(null);
   const [wasDeleted] = useState(stored !== undefined && stored.deletedAt !== null);
   const labels = useId();
   const refs = {
@@ -111,8 +109,8 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
     onClose({ ...kept, ...(stored && { id }) } as Partial<Ingredient>);
   };
 
-  /** Checks, asks what has to be asked, and saves. `more`: on to the next one. */
-  const submit = (more: boolean, answered: Answered = {}, from = typed) => {
+  /** Checks, and saves. `more`: on to the next one. `sure`: she knows what a new unit does. */
+  const submit = (more: boolean, sure = false) => {
     if (untouched) {
       // The second tap of a double tap, or she is done.
       if (more) refs.name.current?.focus();
@@ -120,7 +118,7 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
       return;
     }
     // She may not have left the name yet.
-    const now = withPackage(from, stored);
+    const now = withPackage(typed, stored);
     const values = valuesOf(now, stored);
     const wrong = errorsOf(values);
     setTyped(now);
@@ -132,22 +130,17 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
       else askForUnit();
       return;
     }
-    if (stored && !answered.both && bothChanged(now, stored).length > 0) {
-      setQuestion({ about: 'both', more, answered });
-      return;
-    }
-    if (stored && !answered.unit && usesInOtherUnits(id, values.unit).cakes > 0 && !compatible(stored.unit, values.unit)) {
-      setQuestion({ about: 'unit', more, answered });
+    if (stored && !sure && usesInOtherUnits(id, values.unit).cakes > 0 && !compatible(stored.unit, values.unit)) {
+      setQuestion({ more });
       return;
     }
     const item: Ingredient = {
       ...values, id, price: values.price!, unit: values.unit, name: values.name.trim(), note: values.note.trim(),
       legacyId: stored?.legacyId ?? null, deletedAt: null,
     };
-    if (!stored || KEYS.some((key) => item[key] !== stored[key])) {
-      void save.ingredient(item);
-      onSaved(item);
-    }
+    const from = begunFrom(now, stored);
+    // If another device changed the same thing meanwhile, the app asks.
+    if (!from || KEYS.some((key) => item[key] !== from[key])) onSaved(item, save.ingredient(item, from));
     // Only now: the change itself is safe on the phone.
     dropUnfinished(account.id, id);
     if (!more) {
@@ -206,7 +199,6 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
   const perUnit = unit && unitPriceText({ price: price ?? NaN, amount, unit })?.split('/')[0];
   const twin = left.name && name.trim() !== '' && inPantry(workspace.ingredients).find((item) => item.id !== id && plain(item.name) === plain(name));
   const uses = unit ? usesInOtherUnits(id, unit) : { cakes: 0, units: [] };
-  const both = question?.about === 'both' && stored ? bothChanged(typed, stored) : [];
 
   return (
     <Sheet
@@ -315,42 +307,18 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
         )}
       </div>
 
-      <Sheet
-        title="Change the unit?" open={question?.about === 'unit'} onClose={() => setQuestion(null)}
-      >
+      <Sheet title="Change the unit?" open={question !== null} onClose={() => setQuestion(null)}>
         <p>
           {uses.cakes === 1 ? '1 cake uses' : `${uses.cakes} cakes use`} this in {uses.units.join(' and ')}.{' '}
           {uses.cakes === 1 ? 'Its amount' : 'Their amounts'} will need checking.
         </p>
         <div className={styles.answers}>
-          <Button full onClick={() => submit(question!.more, { ...question!.answered, unit: true })}>Change it</Button>
+          <Button full onClick={() => submit(question!.more, true)}>Change it</Button>
           <Button kind="outline" full onClick={() => setQuestion(null)}>Go back</Button>
-        </div>
-      </Sheet>
-      <Sheet title="Which one is right?" open={both.length > 0} onClose={() => setQuestion(null)}>
-        <p>{stored?.name} was also changed on another device.</p>
-        <div className={styles.answers}>
-          <Button full onClick={() => submit(question!.more, { ...question!.answered, both: true })}>
-            {`Mine: ${told(both, content)}`}
-          </Button>
-          <Button kind="outline" full onClick={() => submit(question!.more, { ...question!.answered, both: true }, without(typed, both))}>
-            {`Other device: ${told(both, stored!)}`}
-          </Button>
         </div>
       </Sheet>
     </Sheet>
   );
-}
-
-/** "0,99 €", or "0,99 €, 1 kg" when more than one thing differs. */
-function told(keys: readonly (keyof Content)[], item: Content): string {
-  const parts = [
-    keys.includes('name') && item.name,
-    keys.includes('price') && eur(item.price ?? 0),
-    (keys.includes('amount') || keys.includes('unit')) && amountText(item.amount, item.unit ?? 'g'),
-    keys.includes('note') && (item.note || 'no shop'),
-  ];
-  return parts.filter(Boolean).join(', ');
 }
 
 /** The shops she has typed, the most used first. */

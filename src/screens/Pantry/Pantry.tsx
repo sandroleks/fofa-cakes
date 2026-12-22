@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react';
-import { useLayoutEffect, useRef, useState } from 'react';
-import { useConnection, useAccount, useSave, useWorkspace } from '../../data/store';
+import { useState } from 'react';
+import { useConnection, useAccount, useSave, useWorkspace, type SaveOutcome } from '../../data/store';
 import { cakesUsing, effectsOf, type Effects } from '../../domain/effects';
 import { amountText, eur, unitPriceText } from '../../domain/format';
 import { together } from '../../domain/package';
@@ -46,9 +46,6 @@ export function Pantry() {
   const [form, setForm] = useState<OpenForm | null>(null);
   const [removing, setRemoving] = useState<Ingredient | null>(null);
   const [changed, setChanged] = useState<Changed | null>(null);
-  // For Undo, which comes later than what it was made from.
-  const latest = useRef(workspace);
-  useLayoutEffect(() => { latest.current = workspace; });
 
   useReopened(undefined, (start, another) => setForm((now) => now ?? { start, another, looking: false }));
 
@@ -62,21 +59,21 @@ export function Pantry() {
 
   const add = (name?: string) => setForm({ start: name ? { name } : {}, another: true, looking: false });
 
-  const undo = (item: Ingredient, before: Ingredient) => {
-    const now = latest.current.ingredient(item.id);
-    if (now && sameContent(now, item)) void save.ingredient(before);
-    else toast({ text: 'It was changed on another device, so nothing was undone.', tone: 'problem' });
-  };
+  // From what she saved: what another device changed since is asked about, not overwritten.
+  const undo = (item: Ingredient, before: Ingredient) => void save.ingredient(before, item);
   // `workspace` is still the one from before the change.
-  const saved = (item: Ingredient) => {
+  const saved = async (item: Ingredient, outcome: Promise<SaveOutcome>) => {
     const before = workspace.ingredient(item.id);
     if (!before) {
       toast({ text: `${item.name} saved` });
       return;
     }
     const effects = effectsOf(workspace.cakes, workspace.ingredients, item, workspace.settings);
-    if (effects.prices.length + effects.keeps.length + effects.incomplete.length > 0) setChanged({ item, before, effects });
-    else toast({ text: `${item.name} saved`, about: item.id, undo: () => undo(item, before) });
+    const some = effects.prices.length + effects.keeps.length + effects.incomplete.length > 0;
+    if (some) setChanged({ item, before, effects });
+    // Refused, or changed on another device too: the app says so, or asks.
+    if ((await outcome).kind === 'refused') setChanged((now) => (now?.item === item ? null : now));
+    else if (!some) toast({ text: `${item.name} saved`, about: item.id, undo: () => undo(item, before) });
   };
   const close = (unsaved?: Partial<Ingredient>) => {
     const { another } = form!;
@@ -210,11 +207,6 @@ function Name({ name, query }: { name: string; query: string }) {
 function inOrder(items: readonly Ingredient[]): Ingredient[] {
   const missing = (item: Ingredient) => Number(unitPriceText(item) === null);
   return [...items].sort((a, b) => missing(b) - missing(a) || a.name.localeCompare(b.name, 'pt') || a.note.localeCompare(b.note, 'pt'));
-}
-
-function sameContent(a: Ingredient, b: Ingredient): boolean {
-  return a.name === b.name && a.price === b.price && a.amount === b.amount && a.unit === b.unit && a.note === b.note
-    && a.deletedAt === b.deletedAt;
 }
 
 const listed = new Intl.ListFormat('en-GB', { type: 'conjunction' });

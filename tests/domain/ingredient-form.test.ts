@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Ingredient } from '../../src/domain/types';
 import {
-  begin, bothChanged, change, chooseUnit, errorsOf, isOddPrice, isUnsaved, kindOf, typeAmount, valuesOf, withPackage, without, type Typed,
+  begin, begunFrom, change, chooseUnit, errorsOf, isOddPrice, isUnsaved, kindOf, typeAmount, valuesOf, withPackage, type Typed,
 } from '../../src/screens/Pantry/rules';
 
 const TODAY = '2026-12-22';
@@ -101,14 +101,28 @@ describe('an ingredient she has', () => {
     const now = change(typed({ id: 'flour' }, flour), flour, { note: 'Lidl' });
     const theirs = { ...flour, price: 1.29 };
     expect(values(now, theirs)).toMatchObject({ price: 1.29, note: 'Lidl' });
-    expect(bothChanged(now, theirs)).toEqual([]);
+    // So only the shop counts as hers.
+    expect(begunFrom(now, theirs)).toEqual(theirs);
   });
-  it('knows when both changed the same thing', () => {
+  it('starts from what she saw when she began to type', () => {
     const now = change(typed({ id: 'flour' }, flour), flour, { price: 0.99 });
-    const theirs = { ...flour, price: 1.29 };
-    expect(bothChanged(now, theirs)).toEqual(['price']);
-    expect(bothChanged(now, { ...flour, price: 0.99 })).toEqual([]);
-    expect(values(without(now, ['price']), theirs).price).toBe(1.29);
+    expect(begunFrom(now, { ...flour, price: 1.29 })).toEqual(flour);
+    // The new price was there already when she typed: she has seen it.
+    const seen = change(typed({ id: 'flour' }, flour), { ...flour, price: 1.29 }, { price: 0.99 });
+    expect(begunFrom(seen, { ...flour, price: 1.29 })).toEqual({ ...flour, price: 1.29 });
+  });
+  it('keeps the package she typed a price for, and the other way round', () => {
+    const now = change(typed({ id: 'flour' }, flour), flour, { price: 0.99 });
+    const theirs: Ingredient = { ...flour, amount: 500, unit: 'g', note: 'Lidl' };
+    expect(values(now, theirs)).toMatchObject({ price: 0.99, amount: 1, unit: 'kg', note: 'Lidl' });
+    expect(begunFrom(now, theirs)).toEqual({ ...flour, note: 'Lidl' });
+    const amount = typeAmount(typed({ id: 'flour' }, flour), flour, 2, true, '2');
+    expect(values(amount, { ...flour, price: 1.29 })).toMatchObject({ price: 0.89, amount: 2 });
+  });
+  it('says so when it is deleted, and starts from that', () => {
+    const gone = { ...flour, deletedAt: '2026-12-22T10:00:00Z' };
+    expect(begunFrom(change(typed({ id: 'flour' }, flour), flour, { price: 0.99 }), gone)?.deletedAt).toBe(gone.deletedAt);
+    expect(begunFrom(typed({ name: 'New' }), undefined)).toBeNull();
   });
   it('was checked today once its price is new', () => {
     const start = typed({ id: 'flour' }, flour);

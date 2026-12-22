@@ -221,19 +221,42 @@ test.describe('the pantry', () => {
     await expect.poll(async () => (await stored(client, BUTTER))?.price).toBe(2.49);
   });
 
-  test('Undo leaves alone what another device changed since', async ({ her: { page, client } }) => {
+  for (const heard of [true, false]) {
+    test(`Undo never overwrites what another device changed since, ${heard ? 'heard of' : 'or this phone hasn’t heard of'}`, async ({ her: { page, client } }) => {
+      await open(page, client);
+      await row(page, BUTTER).tap();
+      await page.keyboard.type('2,99');
+      await page.keyboard.press('Enter');
+      await expect(page.getByText(`${BUTTER} saved`)).toBeVisible();
+      expect((await stored(client, BUTTER))!.price).toBe(2.99);
+      const { error } = await client.from('ingredients').update({ price: 3.5 }).eq('name', BUTTER);
+      if (error) throw error;
+      if (heard) {
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+        await expect(row(page, BUTTER)).toContainText('3,50 €');
+      }
+      await button(page, 'Undo').tap();
+      await expect(page.getByRole('alert')).toContainText(/is now 3,50\s€, changed on another device/);
+      expect((await stored(client, BUTTER))!.price).toBe(3.5);
+      await expect(row(page, BUTTER)).toContainText('3,50 €');
+    });
+  }
+
+  test('nothing says “saved” when the app has to ask', async ({ her: { page, client } }) => {
     await open(page, client);
-    await row(page, BUTTER).tap();
-    await page.keyboard.type('2,99');
-    await page.keyboard.press('Enter');
-    await expect.poll(async () => (await stored(client, BUTTER))?.price).toBe(2.99);
-    const { error } = await client.from('ingredients').update({ price: 3.5 }).eq('name', BUTTER);
-    if (error) throw error;
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
-    await expect(row(page, BUTTER)).toContainText('3,50 €');
-    await button(page, 'Undo').tap();
-    await expect(page.getByText('It was changed on another device, so nothing was undone.')).toBeVisible();
-    expect((await stored(client, BUTTER))!.price).toBe(3.5);
+    for (const name of [BUTTER, CHEESE]) {
+      await row(page, name).tap();
+      await page.keyboard.type('5,99');
+      await client.from('ingredients').update({ price: 3.5 }).eq('name', name);
+      await page.keyboard.press('Enter');
+      const notice = page.getByRole('alert');
+      await expect(notice).toContainText(/is now 3,50\s€, changed on another device/);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page.getByText(`${name} saved`)).toHaveCount(0);
+      await toRead(page);
+      await notice.getByRole('button', { name: 'Keep theirs' }).tap();
+      await expect(notice).toHaveCount(0);
+    }
   });
 
   test('a unit that a cake can’t use is warned about, and the cake is named', async ({ her: { page, client } }) => {
@@ -431,7 +454,8 @@ test.describe('the pantry', () => {
     await expect(field(page, 'What did you pay?')).toHaveValue('2,99');
     await expect(rows(page).filter({ hasText: BUTTER })).toContainText('3,50 €');
     await button(page, 'Save').tap();
-    await expect(sheet(page, 'Which one is right?')).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText(/is now 3,50\s€, changed on another device/);
+    expect((await stored(client, BUTTER))!.price).toBe(3.5);
   });
 
   test('signing out names an unfinished ingredient, and forgets it', async ({ her: { page, client } }) => {
