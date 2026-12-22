@@ -411,6 +411,7 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
       if (!left) older.add(other.id);
       else if (left !== other.change) {
         other.change = left;
+        emit();
         await write(other);
       }
     }
