@@ -8,6 +8,12 @@ declare
   v_id uuid := (p_cake ->> 'id')::uuid;
   v_version integer;
 begin
+  -- Checked before anything is written: the recipe is replaced below, so a
+  -- payload without one would wipe it.
+  if jsonb_typeof(p_cake -> 'lines') is distinct from 'array' then
+    raise exception 'invalid_cake' using errcode = '22023';
+  end if;
+
   if p_expected_version is null then
     insert into public.cakes (
       id, name, type, tin_cm, description, weight_label, on_menu,

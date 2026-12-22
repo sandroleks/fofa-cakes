@@ -47,4 +47,54 @@ describe('saveCake', () => {
     await expect(saveCake(client, broken)).rejects.toMatchObject({ code: '23514' });
     expect(await stored()).toEqual(cake);
   });
+
+  it('refuses a cake sent without its recipe', async () => {
+    const { error } = await client.rpc('save_cake', {
+      p_cake: {
+        id: cake.id, name: 'No recipe', type: 'cake', tin_cm: 18, description: '', weight_label: '',
+        on_menu: false, box: 1, energy: 1, delivery: 0, labour_hours: 1, markup: 60, my_price: null,
+      },
+      p_expected_version: cake.version,
+    });
+    expect(error?.code).toBe('22023');
+    expect(await stored()).toEqual(cake);
+  });
+
+  it('refuses a new cake whose id is already taken', async () => {
+    await expect(saveCake(client, { ...cake, name: 'Twin', version: 0 })).rejects.toThrow(CakeChangedError);
+    expect(await stored()).toEqual(cake);
+  });
+
+  it('refuses to save a deleted cake', async () => {
+    const gone = { ...cake, id: randomUUID(), version: 0 };
+    gone.version = await saveCake(client, gone);
+    const deleted = await client.from('cakes')
+      .update({ deleted_at: new Date().toISOString() }).eq('id', gone.id).select('version').single();
+    if (deleted.error) throw deleted.error;
+
+    const edit = { ...gone, name: 'Back again', version: deleted.data.version as number };
+    await expect(saveCake(client, edit)).rejects.toThrow(CakeChangedError);
+    const after = await client.from('cakes').select('name, version').eq('id', gone.id).single();
+    expect(after.data).toEqual({ name: gone.name, version: deleted.data.version });
+  });
+
+  it('stops another member saving her cake, as new or as an update', async () => {
+    const other = await newAccount({ member: true });
+    const theirs = { ...cake, name: 'Taken over', lines: [] };
+    await expect(saveCake(other, { ...theirs, version: 0 })).rejects.toThrow(CakeChangedError);
+    await expect(saveCake(other, theirs)).rejects.toThrow(CakeChangedError);
+    expect(await stored()).toEqual(cake);
+    expect((await loadWorkspace(other)).cakes).toEqual([]);
+  });
+});
+
+describe('numbers', () => {
+  it.each([
+    ['a price that is not a number', { price: 'NaN', amount: 1 }],
+    ['an endless amount', { price: 1, amount: 'Infinity' }],
+  ])('refuses %s', async (_, numbers) => {
+    const client = await newAccount({ member: true });
+    const { error } = await client.from('ingredients').insert({ ...numbers, name: 'Flour', unit: 'kg' });
+    expect(error?.code).toBe('23514');
+  });
 });
