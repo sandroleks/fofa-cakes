@@ -207,12 +207,52 @@ describe('her version of a cake deleted elsewhere', () => {
   it('is brought back and saved, also when the connection fails in between', async () => {
     const { client, saver, cake, waits, again, now, texts } = await twoDevices();
     await remove(client, 'cakes', cake.id);
-    const problem = await saver.cake({ ...cake, myPrice: 48 }, () => true);
+    const problem = await saver.cake({ ...cake, myPrice: 48 });
     if (problem.kind !== 'changed-elsewhere') throw new Error(problem.kind);
     expect(problem.theirs).toBeNull();
     await waits('is not sent', () => saver.keepMine(problem.mine, problem.theirs));
     await again();
     expect((await now()).cakes).toMatchObject([{ id: cake.id, myPrice: 48 }]);
     expect(texts()).toEqual([]);
+  });
+});
+
+describe('a price', () => {
+  const other = { description: 'From the other device' };
+
+  it('goes over what the other device changed about the rest, also after a wait', async () => {
+    const { client, saver, cake, waits, again, now, texts } = await twoDevices();
+    await waits('is not sent', () => saver.price(cake, 48));
+    await waits('is not sent', () => saver.price(saver.view()!.cakes[0]!, 50));
+    await trySave(client, { ...cake, ...other });
+    await again();
+    expect((await now()).cakes).toMatchObject([{ ...other, myPrice: 50 }]);
+    expect(texts()).toEqual([]);
+  });
+
+  it('is asked about when the other device changed it too, and Undo is no exception', async () => {
+    const { client, saver, cake, now } = await twoDevices();
+    saver.askPrices();
+    const first = await saver.price(cake, 48);
+    if (first.kind !== 'saved') throw new Error(first.kind);
+    // Not loaded here yet.
+    await trySave(client, { ...first.cake!, ...other, myPrice: 70 });
+    expect(await saver.price(first.cake!, cake.myPrice)).toMatchObject({ kind: 'changed-elsewhere' });
+    expect((await now()).cakes).toMatchObject([{ myPrice: 70 }]);
+    const [question] = saver.questions();
+    expect(question).toMatchObject({ mine: { ...other, myPrice: null }, theirs: { myPrice: 70 } });
+    expect(await saver.keepMine(question!.mine, question!.theirs)).toMatchObject({ kind: 'saved' });
+    expect((await now()).cakes).toMatchObject([{ ...other, myPrice: null }]);
+    expect(saver.questions()).toEqual([]);
+  });
+
+  it('leaves a later switch, made on the old cake, to a question instead of overwriting', async () => {
+    const { client, saver, cake, waits, again, now, texts } = await twoDevices();
+    await waits('is not sent', () => saver.price(cake, 48));
+    await waits('is not sent', () => saver.cake({ ...saver.view()!.cakes[0]!, onMenu: true }));
+    await trySave(client, { ...cake, ...other });
+    await again();
+    expect((await now()).cakes).toMatchObject([{ ...other, myPrice: 48, onMenu: false }]);
+    expect(texts()).toEqual(['Couldn’t save your change to Lemon cake.']);
   });
 });

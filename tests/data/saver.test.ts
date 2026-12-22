@@ -440,7 +440,7 @@ describe('a change that failed', () => {
     const { saver, device, calls, texts, shown } = setup();
     saver.setAllowed(false);
     await expect(saver.cake({ ...lemon, myPrice: 48 })).resolves
-      .toMatchObject({ kind: 'refused', message: 'Not saved yet. Check your connection and try again.' });
+      .toMatchObject({ kind: 'refused', message: 'Couldn’t save. Nothing was changed.' });
     expect(shown().myPrice).toBe(40);
     expect(device.kept()).toMatchObject([{ myPrice: 48 }]);
     expect(texts()).toEqual([LEMON_FAILED]);
@@ -449,24 +449,66 @@ describe('a change that failed', () => {
 });
 
 describe('a screen that takes the problem itself', () => {
+  const screen = {};
+
   it('is told, and the shell stays quiet', async () => {
     const { saver, texts, answer, device } = setup();
+    saver.enter(screen);
     const taken: SaveProblem[] = [];
-    const result = saver.cake({ ...lemon, myPrice: 48 }, (problem) => { taken.push(problem); return true; });
+    const result = saver.cake({ ...lemon, myPrice: 48 }, { screen, onProblem: (problem) => { taken.push(problem); } });
     await settle();
     await answer(theirs(2));
     expect(taken).toMatchObject([{ kind: 'changed-elsewhere', mine: { myPrice: 48 }, theirs: { myPrice: 55 } }]);
     expect(await result).toEqual(taken[0]);
     expect(texts()).toEqual([]);
-    expect(device.entries.size).toBe(0);
-    // She may close the app while the question is on screen.
     expect(device.kept()).toMatchObject([{ myPrice: 48 }]);
+  });
+
+  it('gives it back to the shell when she leaves the screen, or closes the app, without an answer', async () => {
+    const device = phone();
+    const { saver, texts, answer } = setup({ device });
+    saver.enter(screen);
+    void saver.cake({ ...lemon, myPrice: 48 }, { screen, onProblem: () => {} });
+    await settle();
+    await answer(theirs(2));
+    expect(texts()).toEqual([]);
+    expect(saver.unsaved()).toEqual(['Lemon cake']);
+    const again = setup({ device });
+    await settle();
+    expect(again.texts()).toEqual([LEMON_FAILED]);
+    saver.leave(screen);
+    expect(texts()).toEqual([LEMON_FAILED]);
+  });
+
+  it('is done with it once she kept hers, or gave it up', async () => {
+    const { saver, answer, device, calls } = setup();
+    saver.enter(screen);
+    const conflict = async () => {
+      const result = saver.cake({ ...lemon, myPrice: 48 }, { screen, onProblem: () => {} });
+      await settle();
+      await answer(theirs(2));
+      return await result as Extract<SaveProblem, { kind: 'changed-elsewhere' }>;
+    };
+    await saver.giveUp((await conflict()).mine);
+    expect(device.entries.size).toBe(0);
+    expect(device.kept()).toEqual([]);
+
+    const { mine, theirs: other } = await conflict();
+    saver.setSending(false);
+    await saver.keepMine(mine, other);
+    // Answered, although it can't be sent yet: a restart must not ask again.
+    expect([...device.entries.values()]).toMatchObject([{ failed: undefined, change: { cake: { myPrice: 48, version: 2 } } }]);
+    // And giving up never touches what is on its way.
+    await saver.giveUp({ ...mine, after: [...device.entries.keys()][0]! });
+    expect(device.entries.size).toBe(1);
+    expect(calls).toHaveLength(2);
   });
 
   it('is also told when the change was waiting first', async () => {
     const { saver, texts, fail } = setup();
-    const take = vi.fn(() => true);
-    const result = saver.cake({ ...lemon, myPrice: 48 }, take);
+    const take = vi.fn();
+    saver.enter(screen);
+    const result = saver.cake({ ...lemon, myPrice: 48 }, { screen, onProblem: take });
     await settle();
     await fail(offline());
     await expect(result).resolves.toMatchObject({ kind: 'waiting' });
@@ -478,12 +520,13 @@ describe('a screen that takes the problem itself', () => {
   });
 
   it.each([
-    ['is gone', () => false],
-    ['breaks', () => { throw new Error('a bug'); }],
-  ])('leaves it to the shell when it %s', async (_what, take) => {
+    ['is gone', false, () => {}],
+    ['breaks', true, () => { throw new Error('a bug'); }],
+  ])('leaves it to the shell when it %s', async (_what, there, onProblem) => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { saver, texts, fail } = setup();
-    void saver.cake({ ...lemon, myPrice: 48 }, take);
+    if (there) saver.enter(screen);
+    void saver.cake({ ...lemon, myPrice: 48 }, { screen, onProblem });
     await settle();
     await fail(refusal());
     expect(texts()).toEqual([LEMON_FAILED]);
@@ -822,7 +865,7 @@ describe('delete and Undo', () => {
 describe('her version over theirs', () => {
   it('is saved over the changed cake, and its draft goes', async () => {
     const { saver, versions, answer, device } = setup();
-    const first = saver.cake({ ...lemon, myPrice: 48 }, () => true);
+    const first = saver.cake({ ...lemon, myPrice: 48 });
     await settle();
     await answer(theirs(7));
     const problem = await first as Extract<SaveProblem, { kind: 'changed-elsewhere' }>;
@@ -1050,6 +1093,248 @@ describe('a change that vanished from the phone', () => {
     await settle();
     expect(calls).toHaveLength(1);
     expect(device.entries.size).toBe(0);
+  });
+});
+
+describe('without a connection', () => {
+  it('a change is taken, shown and kept, and told as waiting', async () => {
+    const { saver, shown, device, calls, versions, answer } = setup();
+    saver.setSending(false, true);
+    const first = saver.cake({ ...shown(), myPrice: 48 });
+    expect(shown().myPrice).toBe(48);
+    await expect(first).resolves.toMatchObject({ kind: 'waiting', cake: { myPrice: 48, after: expect.any(String) } });
+    expect(device.entries.size).toBe(1);
+    await expect(saver.cake({ ...shown(), onMenu: true })).resolves.toMatchObject({ kind: 'waiting' });
+    expect(calls).toEqual([]);
+    expect(saver.state()).toMatchObject({ kind: 'waiting', kept: true });
+    saver.setSending(true);
+    await settle();
+    await answer(saved(2));
+    await answer(saved(3));
+    expect(versions()).toEqual([1, 2]);
+    expect(shown()).toMatchObject({ myPrice: 48, onMenu: true, version: 3 });
+  });
+});
+
+describe('a change in the moment she makes it', () => {
+  it('is safe before anything is awaited, and there at the next start, once', async () => {
+    const device = phone();
+    const { put } = device.outbox;
+    const first = setup({ device });
+    device.outbox.put = () => new Promise(() => {}); // the page goes away
+    void first.saver.cake({ ...lemon, myPrice: 48 });
+    expect(device.steps).toEqual(['hold']);
+    first.saver.stop();
+    device.outbox.put = put;
+    const again = setup({ device });
+    await settle();
+    expect(again.shown().myPrice).toBe(48);
+    expect(again.versions()).toEqual([1]);
+    await again.answer(saved(2));
+    again.saver.stop();
+    const third = setup({ device });
+    await settle();
+    expect(third.calls).toEqual([]);
+  });
+});
+
+describe('a price', () => {
+  /** The other device's cake, by default with another description. */
+  const elsewhere = (version: number, fields: Partial<Cake>): Result =>
+    ({ kind: 'changed-elsewhere', theirs: { ...lemon, description: 'Theirs', version, ...fields } });
+
+  it('builds on the newest cake as long as its price is the one she saw', async () => {
+    const { saver, queryClient, last } = setup();
+    queryClient.setQueryData<Workspace>(KEY, { ...stored(), cakes: [{ ...lemon, version: 2, description: 'Theirs' }] });
+    void saver.price(lemon, 48);
+    await settle();
+    expect(last().change).toMatchObject({ cake: { version: 2, description: 'Theirs', myPrice: 48 } });
+  });
+
+  it('goes out with what she saw when the price has changed since she began', async () => {
+    const { saver, queryClient, versions, answer, last } = setup();
+    queryClient.setQueryData<Workspace>(KEY, { ...stored(), cakes: [{ ...lemon, version: 2, myPrice: 70 }] });
+    void saver.price(lemon, 48);
+    await settle();
+    await answer(elsewhere(2, { myPrice: 70 }));
+    expect(versions()).toEqual([1]);
+    expect(last().change).toMatchObject({ cake: { myPrice: 48 } });
+  });
+
+  it('is put on what the other device changed about the rest, without a question', async () => {
+    const { saver, texts, answer, last, device } = setup();
+    const result = saver.price(lemon, 48);
+    await settle();
+    await answer(elsewhere(2, {}));
+    expect(last().change).toMatchObject({ cake: { version: 2, description: 'Theirs', myPrice: 48 } });
+    // Decided for good, also if she closes the app now.
+    expect([...device.entries.values()]).toMatchObject([{ change: { cake: { version: 2, description: 'Theirs' } } }]);
+    await answer(saved(3));
+    await expect(result).resolves.toMatchObject({ kind: 'saved', cake: { version: 3, description: 'Theirs', myPrice: 48 } });
+    expect(texts()).toEqual([]);
+    expect(saver.questions()).toEqual([]);
+  });
+
+  it('is saved already when the other device chose the same one', async () => {
+    const { saver, shown, answer, calls } = setup();
+    const result = saver.price(lemon, 48);
+    await settle();
+    await answer(elsewhere(2, { myPrice: 48 }));
+    await expect(result).resolves.toMatchObject({ kind: 'saved', cake: { version: 2, description: 'Theirs', myPrice: 48 } });
+    expect(calls).toHaveLength(1);
+    expect(shown()).toMatchObject({ version: 2, description: 'Theirs', myPrice: 48 });
+  });
+
+  it('never lets a copy from before that go over the other device’s change', async () => {
+    const { saver, shown, versions, answer } = setup();
+    void saver.price(lemon, 48);
+    const copy = shown();
+    await settle();
+    await answer(elsewhere(2, {}));
+    await answer(saved(3));
+    void saver.cake({ ...copy, onMenu: true });
+    await settle();
+    expect(versions()).toEqual([1, 2, 1]);
+  });
+
+  /** Both changed the price. */
+  async function asked(device = phone()) {
+    const made = setup({ device });
+    const stopAsking = made.saver.askPrices();
+    void made.saver.price(lemon, 48);
+    await settle();
+    await made.answer(elsewhere(2, { myPrice: 70 }));
+    return { ...made, stopAsking };
+  }
+
+  it('becomes a question, that is still there after a restart until she answers', async () => {
+    const device = phone();
+    const { saver, texts, stopAsking, shown } = await asked(device);
+    expect(shown().myPrice).toBe(70);
+    const question = { id: expect.any(String), mine: { description: 'Theirs', myPrice: 48, version: 2 }, theirs: { myPrice: 70 } };
+    expect(saver.questions()).toMatchObject([question]);
+    expect(texts()).toEqual([]);
+    // Without a screen that asks, the shell says it.
+    stopAsking();
+    expect(texts()).toEqual([LEMON_FAILED]);
+
+    const again = setup({ device });
+    again.saver.askPrices();
+    await settle();
+    expect(again.saver.questions()).toMatchObject([question]);
+    expect(again.texts()).toEqual([]);
+    expect(again.calls).toEqual([]);
+    const { mine, theirs: other } = again.saver.questions()[0]!;
+    void again.saver.keepMine(mine, other);
+    expect(again.saver.questions()).toEqual([]);
+    await settle();
+    expect(again.last().change).toMatchObject({ cake: { version: 2, description: 'Theirs', myPrice: 48 } });
+    again.saver.stop();
+    // Answered, and not yet saved: it isn't asked again.
+    const third = setup({ device });
+    third.saver.askPrices();
+    await settle();
+    expect(third.saver.questions()).toEqual([]);
+    expect(third.shown().myPrice).toBe(48);
+  });
+
+  it('goes away for good when she keeps theirs', async () => {
+    const device = phone();
+    const { saver, texts } = await asked(device);
+    await saver.giveUp(saver.questions()[0]!.mine);
+    expect(saver.questions()).toEqual([]);
+    expect(texts()).toEqual([]);
+    expect(device.entries.size).toBe(0);
+    expect(device.kept()).toEqual([]);
+  });
+
+  it('is asked about again when they changed it once more, and not when only the rest', async () => {
+    const { saver, answer, versions } = await asked();
+    let [question] = saver.questions();
+    void saver.keepMine(question!.mine, question!.theirs);
+    await settle();
+    await answer(elsewhere(3, { myPrice: 72 }));
+    [question] = saver.questions();
+    expect(question).toMatchObject({ mine: { myPrice: 48 }, theirs: { myPrice: 72 } });
+    void saver.keepMine(question!.mine, question!.theirs);
+    await settle();
+    await answer(elsewhere(4, { myPrice: 72, description: 'Newer' }));
+    expect(saver.questions()).toEqual([]);
+    expect(versions()).toEqual([1, 2, 3, 4]);
+  });
+
+  it('asks once for two quick prices, about the last', async () => {
+    const { saver, shown, answer } = setup();
+    saver.askPrices();
+    const seen: unknown[] = [];
+    saver.subscribe(() => { saver.questions().forEach(({ mine }) => seen.push(mine.myPrice)); });
+    void saver.price(shown(), 48);
+    void saver.price(shown(), 50);
+    await settle();
+    await answer(elsewhere(2, { myPrice: 70 }));
+    await answer(elsewhere(2, { myPrice: 70 }));
+    expect(new Set(seen)).toEqual(new Set([50]));
+    expect(saver.questions()).toHaveLength(1);
+  });
+
+  it('keeps every question, for one cake after the other', async () => {
+    const { saver, answer } = setup();
+    saver.askPrices();
+    void saver.price(lemon, 48);
+    void saver.price(carrot, 30);
+    await settle();
+    await answer(elsewhere(2, { myPrice: 70 }));
+    const [first] = saver.questions();
+    await answer({ kind: 'changed-elsewhere', theirs: { ...carrot, version: 2, myPrice: 31 } });
+    expect(saver.questions().map(({ mine }) => mine.name)).toEqual(['Lemon cake', 'Carrot cake']);
+    expect(saver.questions()[0]).toBe(first);
+  });
+
+  it('asks about a cake deleted elsewhere, once', async () => {
+    const { saver, answer, texts, last } = setup();
+    saver.askPrices();
+    void saver.price(lemon, 48);
+    await settle();
+    await answer({ kind: 'changed-elsewhere', theirs: null });
+    const [question] = saver.questions();
+    expect(question).toMatchObject({ mine: { myPrice: 48 }, theirs: null });
+    void saver.keepMine(question!.mine, null);
+    await settle();
+    expect(last().change.type).toBe('restore');
+    await answer({ kind: 'saved', cake: { ...lemon, version: 5, myPrice: 60 } });
+    await answer(elsewhere(5, { myPrice: 60 }));
+    expect(saver.questions()).toEqual([]);
+    expect(texts()).toEqual([LEMON_FAILED]);
+  });
+
+  it('can be undone, but not over a newer one from the other device', async () => {
+    const { saver, shown, answer, queryClient, last } = setup();
+    saver.askPrices();
+    const first = saver.price(shown(), 48);
+    await settle();
+    await answer(saved(2));
+    const { cake } = await first as Extract<SaveOutcome, { kind: 'saved' }>;
+    // Loaded here while the message with Undo was still on screen.
+    const newer = { ...lemon, version: 3, myPrice: 70 };
+    queryClient.setQueryData<Workspace>(KEY, { ...stored(), cakes: [newer] });
+    void saver.price(cake!, 40);
+    await settle();
+    expect(last().change).toMatchObject({ cake: { version: 2 } });
+    await answer({ kind: 'changed-elsewhere', theirs: newer });
+    expect(saver.questions()).toMatchObject([{ mine: { myPrice: 40 }, theirs: { myPrice: 70 } }]);
+  });
+
+  it('can be undone without a connection', async () => {
+    const { saver, shown, answer, versions } = setup();
+    saver.setSending(false, true);
+    const first = await saver.price(shown(), 48) as Extract<SaveOutcome, { kind: 'waiting' }>;
+    await saver.price(first.cake!, 40);
+    expect(shown().myPrice).toBe(40);
+    saver.setSending(true);
+    await settle();
+    await answer(saved(2));
+    await answer(saved(3));
+    expect(versions()).toEqual([1, 2]);
   });
 });
 
