@@ -1,5 +1,7 @@
 // What the tests about connections and this device's storage share.
 import type { Page } from '@playwright/test';
+import { newCake } from '../../src/domain/recipe';
+import { DEFAULT_SETTINGS } from '../../src/domain/types';
 import { createAccount, localApi } from '../helpers/accounts';
 import { expect } from './session';
 
@@ -52,16 +54,17 @@ export function expireSession(page: Page, change: { refreshToken?: string } = {}
 }
 
 export function keepADraft(page: Page, accountId: string, name: string): Promise<void> {
-  return page.evaluate(({ accountId, name }) => new Promise<void>((resolve, reject) => {
+  const cake = { ...newCake(name, DEFAULT_SETTINGS), name };
+  return page.evaluate(({ accountId, cake }) => new Promise<void>((resolve, reject) => {
     const open = indexedDB.open('fofa-drafts');
     open.onupgradeneeded = () => open.result.createObjectStore('drafts');
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const write = open.result.transaction('drafts', 'readwrite');
-      write.objectStore('drafts').put({ cake: { id: name, name }, changedAt: new Date().toISOString() }, `${accountId}/${name}`);
+      write.objectStore('drafts').put({ cake, changedAt: new Date().toISOString(), source: 'edit' }, `${accountId}/${cake.id}/edit`);
       write.oncomplete = () => { open.result.close(); resolve(); };
     };
-  }), { accountId, name });
+  }), { accountId, cake });
 }
 
 /** A signed-in session of a brand-new account, as supabase-js stores it. */

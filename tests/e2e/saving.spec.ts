@@ -1,6 +1,7 @@
 // Saving through the hooks, over slow, silent and failing connections, on the
 // test page in `harness/`: the whole app with the hooks on `window`.
-import type { Page, Route } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import type { BrowserContext, Page, Route } from '@playwright/test';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadWorkspace } from '../../src/data/workspace';
 import { newCake } from '../../src/domain/recipe';
@@ -15,10 +16,9 @@ const SAVE = '**/rest/v1/rpc/save_cake';
 const INGREDIENTS = '**/rest/v1/ingredients*';
 const WAITING = 'Not saved yet. Fofa keeps trying.';
 const FAILED = `Couldn’t save your change to ${CAKE}.`;
-const LOST = 'Not saved yet. Check your connection and try again.';
 
 test.beforeEach(({}, info) => {
-  test.skip(info.project.name !== 'phone', 'no layout involved');
+  test.skip(info.project.name !== 'phone' && !info.title.includes('fits the screen'), 'no layout involved');
 });
 
 const row = (page: Page, name = CAKE) => page.locator('[data-probe=cake]').filter({ hasText: name });
@@ -38,6 +38,16 @@ const loseReply = async (route: Route) => {
   await route.abort();
 };
 const abort = (route: Route) => route.abort();
+/** Requests wait until the gate opens, and then all go through. */
+async function hold(where: Page | BrowserContext, url: string) {
+  let open!: () => void;
+  const opened = new Promise<void>((resolve) => { open = resolve; });
+  await where.route(url, async (route) => {
+    await opened;
+    await route.continue().catch(() => {});
+  });
+  return { open };
+}
 
 async function ready(page: Page, query = '') {
   await page.goto(`${HARNESS}/${query}`);
@@ -62,10 +72,10 @@ async function reopen(page: Page): Promise<Page> {
 /** Starts a change to the cake without waiting. Read the outcome with `outcome`. */
 function change(page: Page, fields: Record<string, unknown>, name = 'result') {
   return page.evaluate(({ fields, name, cake }) => {
-    const { workspace, save, explain } = window.fofa;
+    const { workspace, save } = window.fofa;
     const found = workspace.cakes.find((item) => item.name === cake)!;
     Object.assign(window, {
-      [name]: save.cake({ ...found, ...fields }).then((result) => result.kind, (problem) => explain(problem)),
+      [name]: save.cake({ ...found, ...fields }).then((result) => result.kind),
     });
   }, { fields, name, cake: CAKE });
 }
@@ -89,20 +99,150 @@ test('a change shows at once, and a refused one goes back', async ({ her: { page
   await change(page, { myPrice: -1 });
   await expect(row(page)).toContainText('-1', { timeout: 500 });
   await expect(notice(page, 'Saving…')).toBeVisible({ timeout: 1000 });
-  expect(await outcome(page)).toBe('Couldn’t save. Nothing was changed.');
+  expect(await outcome(page)).toBe('refused');
   await expect(row(page)).toHaveText(before);
   await expect(notice(page, 'Saving…')).toHaveCount(0);
-  // The screen heard about it, so the shell stays quiet.
-  await expect(notice(page, FAILED)).toHaveCount(0);
 });
 
-test('a failure nobody listens to is said by the shell', async ({ her: { page, client } }) => {
+test('a price and a tap on a switch straight after are both saved, on a slow phone', async ({ her: { page, client } }) => {
+  await open(page, client, `?cake=${encodeURIComponent(CAKE)}`);
+  const before = await stored(client);
+  const cpu = await page.context().newCDPSession(page);
+  await cpu.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+  const gate = await hold(page, SAVE);
+  const price = page.getByLabel('My price');
+  const menu = page.getByRole('switch', { name: 'On the menu' });
+  await price.tap();
+  await price.fill('48');
+  // One tap: leaving the field saves the price, and the tap itself the switch.
+  await menu.tap();
+  await expect(menu).toHaveAttribute('aria-checked', String(!before.onMenu));
+  await expect(row(page)).toContainText('48');
+  gate.open();
+  await expect.poll(async () => (await stored(client)).version).toBe(before.version + 2);
+  expect(await stored(client)).toMatchObject({ myPrice: 48, onMenu: !before.onMenu });
+  await expect(row(page)).toContainText(`version ${before.version + 2}`);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(price).toHaveValue('48');
+});
+
+test('a failure stays on screen until she closes it, and leads to her version', async ({ her: { page, client, account } }) => {
   await open(page, client);
-  await page.evaluate((name) => {
-    const { workspace, save } = window.fofa;
-    void save.cake({ ...workspace.cakes.find((cake) => cake.name === name)!, myPrice: -1 });
-  }, CAKE);
+  // A screen that waits for the answer and ignores it.
+  await change(page, { myPrice: -1 });
+  await outcome(page);
   await expect(page.getByRole('alert')).toContainText(FAILED);
+  // Longer than any toast.
+  await page.waitForTimeout(11_000);
+  await expect(page.getByRole('alert')).toContainText(FAILED);
+  await page.getByRole('button', { name: 'Look at it' }).tap();
+  const { id } = await stored(client);
+  await expect(page).toHaveURL(new RegExp(`/cakes/${id}/edit$`));
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(await onDevice(page)).toContain(`${account.id}/${id}/`);
+});
+
+test('a screen that takes its problems is told, and once she has left it the shell says it', async ({ her: { page, client } }) => {
+  await open(page, client, `?takes&cake=${encodeURIComponent(CAKE)}`);
+  const price = page.getByLabel('My price');
+  await price.fill('-1');
+  await price.press('Tab');
+  await expect(page.getByText('The screen heard: refused')).toBeVisible();
+  await expect(notice(page, FAILED)).toHaveCount(0);
+
+  const gate = await hold(page, SAVE);
+  await price.fill('-2');
+  await price.press('Tab');
+  // By keyboard: a notice may lie over the test page's button.
+  await page.getByRole('button', { name: 'Leave this cake' }).press('Enter');
+  await expect(price).toHaveCount(0);
+  gate.open();
+  await expect(page.getByRole('alert')).toContainText(FAILED);
+});
+
+test('a waiting price does not overwrite a newer one, and she can still choose hers', async ({ her: { page, client } }) => {
+  await open(page, client);
+  const flour = (await loadWorkspace(client)).ingredients[0]!;
+  const price = async () => (await loadWorkspace(client)).ingredients.find((item) => item.id === flour.id)!.price;
+  await page.route(INGREDIENTS, abort);
+  expect(await page.evaluate((item) => window.fofa.save.ingredient(item).then((result) => result.kind),
+    { ...flour, price: 0.99 })).toBe('waiting');
+  expect((await client.from('ingredients').update({ price: 1.29 }).eq('id', flour.id)).error).toBeNull();
+  await page.unroute(INGREDIENTS);
+  await page.getByRole('button', { name: 'Try now' }).tap();
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText(`The price of ${flour.name} was changed on another device.`);
+  await expect(alert).toContainText(/Yours was 0,99\s€\./);
+  expect(await price()).toBe(1.29);
+  await alert.getByRole('button', { name: 'Use mine' }).tap();
+  await expect(alert).toHaveCount(0);
+  await expect.poll(price).toBe(0.99);
+});
+
+/** A price change that is only on the phone, and all tabs closed. */
+async function leftOnThePhone(page: Page, client: SupabaseClient) {
+  await open(page, client);
+  await page.route(SAVE, silence);
+  await change(page, { myPrice: 48 });
+  await expect.poll(async () => (await onDevice(page)).includes('"myPrice":48')).toBe(true);
+  await page.close();
+}
+
+test('two tabs send a change that was left on the phone once', async ({ her: { page, client }, context }) => {
+  await leftOnThePhone(page, client);
+  const before = await stored(client);
+  let sent = 0;
+  context.on('request', (request) => { if (request.url().includes('save_cake') && request.method() === 'POST') sent += 1; });
+  // Held until both tabs show the change, so that both have it to send.
+  const gate = await hold(context, SAVE);
+  const tabs = [await context.newPage(), await context.newPage()];
+  for (const tab of tabs) {
+    await ready(tab);
+    await expect(row(tab)).toContainText('48');
+  }
+  await expect.poll(() => sent).toBe(1);
+  gate.open();
+  for (const tab of tabs) await expect(row(tab)).toContainText(`version ${before.version + 1}`);
+  expect(sent).toBe(1);
+  expect(await stored(client)).toMatchObject({ myPrice: 48, version: before.version + 1 });
+});
+
+test('changes that can’t be read are said, count when signing out, and are sent once they can', async ({ her: { page, client }, context }) => {
+  await leftOnThePhone(page, client);
+  const next = await context.newPage();
+  await next.addInitScript(() => {
+    const { open } = IDBFactory.prototype;
+    // The database with her changes never answers, until the test says so.
+    IDBFactory.prototype.open = function (name, version) {
+      return name === 'fofa-outbox' && !('fixed' in window) ? ({} as IDBOpenDBRequest) : open.call(this, name, version);
+    };
+  });
+  await ready(next);
+  const unread = next.getByText('Couldn’t read the changes kept on this phone.');
+  await expect(unread).toBeVisible();
+  const sheet = await askToSignOut(next);
+  await expect(sheet).toContainText('You have unsaved changes to something this phone couldn’t read.');
+  await sheet.getByRole('button', { name: 'Stay' }).click();
+  await next.evaluate(() => { Object.assign(window, { fixed: true }); });
+  await next.getByRole('button', { name: 'Try now' }).click();
+  await expect(unread).toHaveCount(0);
+  await expect.poll(async () => (await stored(client)).myPrice).toBe(48);
+});
+
+test('the message about a problem fits the screen and passes the accessibility check', async ({ her: { page, client } }) => {
+  await open(page, client);
+  await change(page, { myPrice: -1 });
+  await outcome(page);
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText(FAILED);
+  const widths = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+  expect(widths[0]).toBeLessThanOrEqual(widths[1]!);
+  for (const name of ['Look at it', 'Close']) {
+    const box = (await alert.getByRole('button', { name }).boundingBox())!;
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  }
+  const { violations } = await new AxeBuilder({ page }).include('[role=alert]').withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(violations).toEqual([]);
 });
 
 test('a lost reply keeps the new value, and the next change is not refused', async ({ her: { page, client } }) => {
@@ -123,8 +263,10 @@ test('a lost reply keeps the new value, and the next change is not refused', asy
 test('a request that hangs is given up on, and sent again', async ({ her: { page, client } }) => {
   await open(page, client, '?limit=1500');
   await page.route(SAVE, silence, { times: 1 });
+  const cancelled = page.waitForEvent('requestfailed', (request) => request.url().includes('save_cake'));
   await change(page, { myPrice: 48 });
   expect(await outcome(page)).toBe('waiting');
+  expect((await cancelled).failure()?.errorText).toContain('ABORTED');
   await expect(row(page)).toContainText('48');
   await page.getByRole('button', { name: 'Try now' }).click();
   await expect(notice(page, WAITING)).toHaveCount(0);
@@ -258,8 +400,11 @@ test('offline nothing new is taken, and after reconnecting a save is made', asyn
   await context.setOffline(true);
   await expect(page.getByText('Read only')).toBeVisible();
   await change(page, { myPrice: 48 });
-  expect(await outcome(page)).toBe(LOST);
-  expect(await onDevice(page)).not.toContain('"myPrice":48');
+  // Not taken, but not lost either: it is a draft now.
+  expect(await outcome(page)).toBe('refused');
+  await expect(row(page)).not.toContainText('48');
+  expect(await onDevice(page)).toContain('"myPrice":48');
+  await page.getByRole('alert').getByRole('button', { name: 'Close' }).tap();
 
   await context.setOffline(false);
   await expect(page.getByText('Can save')).toBeVisible();

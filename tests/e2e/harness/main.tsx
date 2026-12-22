@@ -1,22 +1,25 @@
 // The app as it is, with a probe inside: the browser tests call the hooks
 // through `window.fofa`, so saving is tested before any screen uses it.
-// `?limit=` and `?every=` shorten the time limit and the pause between tries.
+// `?limit=` and `?every=` shorten the time limit and the pause between tries;
+// `?cake=` shows a price field and a switch for that cake; with `?takes` that
+// screen deals with its problems itself.
 import '@fontsource/dm-serif-display/400.css';
 import '@fontsource-variable/figtree/wght.css';
-import { StrictMode } from 'react';
+import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Router } from 'wouter';
 import '../../../src/ui/tokens.css';
 import '../../../src/ui/base.css';
 import { App } from '../../../src/app/App';
-import { explain, useAccount, useSave, useWorkspace } from '../../../src/data/store';
+import { useAccount, useSave, useWorkspace, type SaveProblem } from '../../../src/data/store';
+import type { ShownCake } from '../../../src/domain/types';
 import { useAppLocation } from '../../../src/ui/history';
+import { NumberField } from '../../../src/ui/NumberField';
 import { ToastProvider } from '../../../src/ui/Toast';
 
 export interface Harness {
   workspace: ReturnType<typeof useWorkspace>;
   save: ReturnType<typeof useSave>;
-  explain: typeof explain;
 }
 
 declare global {
@@ -29,7 +32,9 @@ function Probe() {
   const workspace = useWorkspace();
   const save = useSave();
   const { canSave } = useAccount();
-  window.fofa = { workspace, save, explain };
+  const [left, setLeft] = useState(false);
+  window.fofa = { workspace, save };
+  const chosen = workspace.cakes.find((cake) => cake.name === asked.get('cake'));
   return (
     <section aria-label="Probe">
       <p>{canSave ? 'Can save' : 'Read only'}</p>
@@ -40,7 +45,31 @@ function Probe() {
           </li>
         ))}
       </ul>
+      {chosen && !left && <PriceAndSwitch cake={chosen} />}
+      <button type="button" onClick={() => setLeft(true)}>Leave this cake</button>
     </section>
+  );
+}
+
+/** Used as a cake page would: the price is saved on leaving the field, the switch at once. */
+function PriceAndSwitch({ cake }: { cake: ShownCake }) {
+  const save = useSave();
+  const [price, setPrice] = useState(cake.myPrice);
+  const [problem, setProblem] = useState<SaveProblem | null>(null);
+  const onProblem = asked.has('takes') ? setProblem : undefined;
+  return (
+    <form onSubmit={(event) => event.preventDefault()}>
+      <NumberField
+        label="My price" value={price} onChange={setPrice}
+        onBlur={() => { if (price !== cake.myPrice) void save.cake({ ...cake, myPrice: price }, { onProblem }); }}
+      />
+      <button type="button" role="switch" aria-checked={cake.onMenu} style={{ height: 52 }}
+        onClick={() => void save.cake({ ...cake, onMenu: !cake.onMenu })}
+      >
+        On the menu
+      </button>
+      {problem && <p>The screen heard: {problem.kind}</p>}
+    </form>
   );
 }
 
