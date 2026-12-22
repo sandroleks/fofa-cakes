@@ -860,7 +860,9 @@ test.describe('a price is never lost, and never sent half typed', () => {
     await elsewhere(client, 70);
     await page.reload();
     await button(page, 'Use 80,00 €').tap();
-    // The second tap of a double tap would be ignored there: she hasn't read the question yet.
+    // The question comes a moment later, with its answer in the same place. Until she can have read
+    // it, a tap there counts as the second one of a double tap.
+    await expect(asks(page)).toBeVisible();
     await page.waitForTimeout(400);
     await button(page, 'My price: 80,00 €').tap();
     await expect.poll(() => price(client)).toBe(80);

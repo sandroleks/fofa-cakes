@@ -622,6 +622,23 @@ test.describe('posters', () => {
     expect(sent).toEqual([]);
   });
 
+  test('a double tap on “Make 1 poster” opens it, and doesn’t close or share it', async ({ her: { page, client } }) => {
+    await sharing(page, true);
+    await add(client, SIX);
+    await open(page);
+    const { x, y, width, height } = (await make(page).boundingBox())!;
+    for (const pause of [60, 150, 250]) {
+      await page.touchscreen.tap(x + width / 2, y + height / 2);
+      await page.waitForTimeout(pause);
+      await page.touchscreen.tap(x + width / 2, y + height / 2);
+      await page.waitForTimeout(500);
+      await expect(pictures(page)).toHaveCount(1);
+      await page.goBack();
+      await expect(posters(page)).toHaveCount(0);
+    }
+    expect(await shared(page)).toEqual([]);
+  });
+
   for (const [error, says] of [['AbortError', false], ['NotAllowedError', true]] as const) {
     test(`sharing ends with ${error}`, async ({ her: { page, client } }) => {
       await sharing(page, true, error);
@@ -674,8 +691,13 @@ test.describe('a ticket', () => {
     await set(client, { weight_label: '1,2 kg', description: 'Burnt top, creamy middle.' });
     await openCake(page);
     await expect(page.getByRole('link', { name: 'Edit recipe' })).toBeVisible();
+    const place = (await button(page, 'Ticket').boundingBox())!;
     await button(page, 'Ticket').tap();
+    // As soon as the picture is there, and with the finger where it was: "Share" lies there too.
     await button(page, 'Share').tap();
+    const share = (await button(page, 'Share').boundingBox())!;
+    expect(share.x).toBeLessThan(place.x + place.width);
+    expect(place.x).toBeLessThan(share.x + share.width);
     await expect.poll(async () => (await shared(page)).length).toBe(1);
     const [one] = await shared(page);
     expect(one!.names).toEqual(['fofa-basque-cheesecake.png']);

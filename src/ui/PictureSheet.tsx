@@ -28,17 +28,14 @@ export interface PictureSheetProps {
   note?: ReactNode;
 }
 
-export function PictureSheet({ open, title, onClose, ...rest }: PictureSheetProps) {
-  return (
-    <Sheet title={title} open={open} onClose={onClose}>
-      <Pictures {...rest} />
-    </Sheet>
-  );
+export function PictureSheet({ open, ...rest }: PictureSheetProps) {
+  // Mounted only while open, so it draws anew each time.
+  return open ? <Pictures {...rest} /> : null;
 }
 
 interface Picture { file: File; url: string; width: number; height: number }
 
-function Pictures({ draw, name, describe, low, note }: Omit<PictureSheetProps, 'open' | 'title' | 'onClose'>) {
+function Pictures({ title, onClose, draw, name, describe, low, note }: Omit<PictureSheetProps, 'open'>) {
   const toast = useToast();
   const [pictures, setPictures] = useState<Picture[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -69,7 +66,11 @@ function Pictures({ draw, name, describe, low, note }: Omit<PictureSheetProps, '
   }, []);
 
   if (failed) {
-    return <p role="alert" className={styles.failed}>Couldn’t draw the picture. Close this and try again.</p>;
+    return (
+      <Sheet title={title} open onClose={onClose}>
+        <p role="alert" className={styles.failed}>Couldn’t draw the picture. Close this and try again.</p>
+      </Sheet>
+    );
   }
 
   const count = pictures?.length ?? 0;
@@ -110,39 +111,44 @@ function Pictures({ draw, name, describe, low, note }: Omit<PictureSheetProps, '
     setAt(away.indexOf(Math.min(...away)));
   };
 
-  return (
-    <div className={low ? `${styles.pictures} ${styles.low}` : styles.pictures}>
-      <div className={styles.stage} aria-busy={pictures ? undefined : true}>
-        {pictures ? (
-          <div ref={strip} className={styles.strip} onScroll={look}
-            {...(count > 1 && { role: 'group', 'aria-label': 'Pictures', tabIndex: 0 })}>
-            {pictures.map(({ url, width, height }, index) => (
-              <img key={url} src={url} width={width} height={height} alt={describe(index, count)} draggable={false} />
-            ))}
-          </div>
-        ) : <p role="status" className={styles.drawing}>{slow && 'Drawing…'}</p>}
-      </div>
-      {count > 1 && (
-        <div className={styles.pages}>
-          <IconButton label="Previous picture" icon={ChevronLeft} disabled={at === 0} onClick={() => go(at - 1)} />
-          <span aria-live="polite">{at + 1} of {count}</span>
-          <IconButton label="Next picture" icon={ChevronRight} disabled={at === count - 1} onClick={() => go(at + 1)} />
-        </div>
-      )}
-      {note && <p className={styles.note}>{note}</p>}
-      <div className={styles.actions}>
-        {/* Quiet beside Share, and the main button where nothing can be shared. */}
-        <Button kind={shareable || !pictures ? 'quiet' : 'primary'} icon={shareable || !pictures ? undefined : Download}
-          disabled={!shown} onClick={() => save(shown!)}>
-          Save picture
+  // Neither can be used before the picture is there, so a tap on them is always meant.
+  const buttons = (
+    <>
+      {/* Quiet beside Share, and the main button where nothing can be shared. */}
+      <Button kind={shareable || !pictures ? 'quiet' : 'primary'} icon={shareable || !pictures ? undefined : Download}
+        className={shareable && styles.save} data-meant disabled={!shown} onClick={() => save(shown!)}>
+        Save picture
+      </Button>
+      {shareable && (
+        <Button icon={Share2} className={styles.share} data-meant disabled={sharing} onClick={() => void share(shareable)}>
+          {shareable.length > 1 ? `Share ${shareable.length} pictures` : 'Share'}
         </Button>
-        {shareable && (
-          <Button icon={Share2} disabled={sharing} onClick={() => void share(shareable)}>
-            {shareable.length > 1 ? `Share ${shareable.length} pictures` : 'Share'}
-          </Button>
+      )}
+    </>
+  );
+  return (
+    <Sheet title={title} open onClose={onClose} footer={buttons}>
+      <div className={low ? `${styles.pictures} ${styles.low}` : styles.pictures}>
+        <div className={styles.stage} aria-busy={pictures ? undefined : true}>
+          {pictures ? (
+            <div ref={strip} className={styles.strip} onScroll={look}
+              {...(count > 1 && { role: 'group', 'aria-label': 'Pictures', tabIndex: 0 })}>
+              {pictures.map(({ url, width, height }, index) => (
+                <img key={url} src={url} width={width} height={height} alt={describe(index, count)} draggable={false} />
+              ))}
+            </div>
+          ) : <p role="status" className={styles.drawing}>{slow && 'Drawing…'}</p>}
+        </div>
+        {count > 1 && (
+          <div className={styles.pages}>
+            <IconButton label="Previous picture" icon={ChevronLeft} disabled={at === 0} onClick={() => go(at - 1)} />
+            <span aria-live="polite">{at + 1} of {count}</span>
+            <IconButton label="Next picture" icon={ChevronRight} disabled={at === count - 1} onClick={() => go(at + 1)} />
+          </div>
         )}
+        {note && <p className={styles.note}>{note}</p>}
       </div>
-    </div>
+    </Sheet>
   );
 }
 

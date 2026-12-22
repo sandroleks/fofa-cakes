@@ -66,7 +66,12 @@ export function MenuDetails({ cake, start, locked, onType, onSave, onClose }: {
   });
 
   return (
-    <Sheet title={cake.name} open onClose={() => onClose(changed.length > 0 && !locked ? text : undefined)}>
+    <Sheet
+      title={cake.name} open onClose={() => onClose(changed.length > 0 && !locked ? text : undefined)}
+      footer={locked ? <p className={styles.locked}>{locked}</p>
+        // The field keeps the focus, so that the keyboard doesn't move the button away.
+        : <Button onMouseDown={(event) => event.preventDefault()} onClick={submit}>Save</Button>}
+    >
       <div className={styles.form} onKeyDown={onKeyDown}>
         <Field label="Weight" {...field('weightLabel')}>
           {(id, describedBy) => (
@@ -92,11 +97,6 @@ export function MenuDetails({ cake, start, locked, onType, onSave, onClose }: {
             />
           )}
         </Field>
-      </div>
-      <div className={styles.actions}>
-        {locked ? <p>{locked}</p>
-          // The field keeps the focus, so that the keyboard doesn't move the button away.
-          : <Button full onMouseDown={(event) => event.preventDefault()} onClick={submit}>Save</Button>}
       </div>
     </Sheet>
   );
