@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { newCake } from '../../src/domain/recipe';
 import { DEFAULT_SETTINGS, type Cake } from '../../src/domain/types';
-import { commonSizes, nameFor, scaledCake } from '../../src/screens/Cake/scaling';
+import { commonSizes, inRange, nameFor, scaledCake } from '../../src/screens/Cake/scaling';
 
 const cake: Cake = {
   ...newCake('c', DEFAULT_SETTINGS), name: 'Lemon cake', version: 3, myPrice: 48, onMenu: true, weightLabel: '1,2 kg', lines: [
@@ -23,6 +23,22 @@ describe('scaledCake', () => {
   it('needs a size above 0, and another one than now', () => {
     for (const tin of [null, 0, -1, Number.NaN, 18]) expect(scaledCake(cake, { tin })).toBeNull();
     for (const times of [null, 0, 1]) expect(scaledCake(cake, { times })).toBeNull();
+  });
+});
+
+describe('what can be a size', () => {
+  it('is a tin from 5 to 60 cm, or 0,1 to 20 times as much', () => {
+    for (const tin of [5, 22.5, 60]) expect(inRange({ tin })).toBe(true);
+    for (const tin of [null, Number.NaN, 0, 4.9, 60.1, 999999]) {
+      expect(inRange({ tin })).toBe(false);
+      expect(scaledCake(cake, { tin })).toBeNull();
+    }
+    for (const times of [0.1, 20]) expect(inRange({ times })).toBe(true);
+    for (const times of [0.09, 20.1]) expect(scaledCake(cake, { times })).toBeNull();
+  });
+  it('never makes an amount look like 0', () => {
+    const tiny = scaledCake({ ...cake, tinCm: 60, lines: [{ ingredientId: 'a', amount: 0.01, unit: 'g' }, { ingredientId: 'a', amount: null, unit: 'g' }] }, { tin: 5 })!;
+    expect(tiny.lines.map(({ amount }) => amount)).toEqual([0.001, null]);
   });
 });
 

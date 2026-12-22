@@ -1,0 +1,3 @@
+.question { padding: 4px 0 8px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.question > div { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 10px; }
+.problem { color: var(--lose); }

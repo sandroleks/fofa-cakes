@@ -7,13 +7,30 @@ import type { Cake } from '../../domain/types';
 /** Null while the field holds no number. */
 export type Scale = { tin: number | null } | { times: number | null };
 
-/** The cake with its new amounts and tin. Null when `to` isn't a size, or is the one it has. */
+/** What a home oven holds, and what one recipe can be multiplied by. */
+export const TIN_RANGE = [5, 60] as const;
+export const TIMES_RANGE = [0.1, 20] as const;
+
+const wantedOf = (to: Scale) => ('tin' in to ? to.tin : to.times);
+
+export function inRange(to: Scale): boolean {
+  const wanted = wantedOf(to);
+  const [least, most] = 'tin' in to ? TIN_RANGE : TIMES_RANGE;
+  return wanted !== null && wanted >= least && wanted <= most;
+}
+
+/** The least that still shows: "0,001". Less would look like nothing. */
+const LEAST = 0.001;
+
+/** The cake with its new amounts and tin. Null when `to` can't be a size, or is the one it has. */
 export function scaledCake<C extends Cake>(cake: C, to: Scale): C | null {
-  const wanted = 'tin' in to ? to.tin : to.times;
-  if (wanted === null || !Number.isFinite(wanted) || wanted <= 0) return null;
+  if (!inRange(to)) return null;
+  const wanted = wantedOf(to)!;
   const factor = 'tin' in to ? tinFactor(cake.tinCm!, wanted) : wanted;
   if (factor === 1) return null;
-  return { ...cake, tinCm: 'tin' in to ? wanted : cake.tinCm, lines: scaleLines(cake.lines, factor) };
+  const lines = scaleLines(cake.lines, factor)
+    .map((line) => (line.amount === null ? line : { ...line, amount: Math.max(line.amount, LEAST) }));
+  return { ...cake, tinCm: 'tin' in to ? wanted : cake.tinCm, lines };
 }
 
 /** "22 cm", or "× 1,5" */

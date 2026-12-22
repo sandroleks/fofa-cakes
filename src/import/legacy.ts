@@ -45,12 +45,15 @@ export interface ImportData {
   settings: Settings;
   ingredients: ImportIngredient[];
   cakes: ImportCake[];
+  /** Gaps it already had. */
   issues: ImportIssue[];
+  /** What the file didn't say clearly, and what stands there now. */
+  repairs: ImportIssue[];
 }
 
 type Raw = Record<string, unknown>;
 
-const isRaw = (value: unknown): value is Raw =>
+export const isRaw = (value: unknown): value is Raw =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const rows = (value: unknown): Raw[] => (Array.isArray(value) ? value.filter(isRaw) : []);
 /** Postgres refuses U+0000 and half an emoji, so neither gets past here. */
@@ -79,11 +82,27 @@ const aboveZero = (value: unknown): number | null => {
   return number !== null && number > 0 ? number : null;
 };
 
-function isDate(value: string): boolean {
+export function isDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
 }
+
+const listed = new Intl.ListFormat('en-GB', { type: 'conjunction' });
+const COSTS = { hourlyRate: 'hourly rate', box: 'box', energy: 'energy', delivery: 'delivery', labourHours: 'your hours', markup: 'markup' };
+
+/** Which of these costs a row doesn't say, for one message. Null when it says them all. */
+function unreadable(row: Raw, names: readonly (keyof typeof COSTS)[]): string | null {
+  const gone = names.filter((name) => (parseNumber(row[name]) ?? -1) < 0).map((name) => COSTS[name]);
+  if (gone.length === 0) return null;
+  const what = listed.format(gone);
+  return `${what.charAt(0).toUpperCase()}${what.slice(1)} couldn’t be read. ${gone.length === 1 ? 'It’s the usual one' : 'They are the usual ones'} now.`;
+}
+
+/** What isn't a row at all is left out, and counted. */
+const leftOut = (value: unknown) => (Array.isArray(value) ? value.length - rows(value).length : 0);
+const countText = (count: number, word: string) =>
+  `${count} ${word}${count === 1 ? '' : 's'} couldn’t be read, and ${count === 1 ? 'is' : 'are'} left out.`;
 
 /** Old ids were unique in practice. If a file breaks that, keep both rows. */
 function idMaker(prefix: string) {
@@ -112,11 +131,9 @@ export function parseLegacy(json: string): ImportData {
     throw new Error('This file has no cakes or ingredients.');
   }
 
-  // Fofa's own copy (backup.ts) says what she has, also where a unit doesn't fit yet: she is told to
-  // check it. Repaired, that cake would get a price that is a guess.
-  const isCopy = raw.app === 'Fofa';
-
   const issues: ImportIssue[] = [];
+  const repairs: ImportIssue[] = [];
+  const repaired = (where: string, message: string | null | false) => { if (message) repairs.push({ where, message }); };
   const rawSettings = isRaw(raw.settings) ? raw.settings : {};
   const settings: Settings = {
     hourlyRate: atLeastZero(rawSettings.hourlyRate, DEFAULT_SETTINGS.hourlyRate),
@@ -127,9 +144,13 @@ export function parseLegacy(json: string): ImportData {
     menuTitle: cut(text(rawSettings.menuTitle).trim(), 40) || DEFAULT_SETTINGS.menuTitle,
   };
 
+  repaired('Your usual costs', unreadable(rawSettings, ['hourlyRate', 'box', 'energy', 'delivery', 'markup']));
+
   const ingredientId = idMaker('ingredient');
   const ingredients = rows(raw.ingredients).map((row, index): ImportIngredient => {
     const name = text(row.name).trim() || 'Unnamed ingredient';
+    repaired(name, text(row.name).trim() === '' && 'There was no name.');
+    repaired(name, !isUnit(row.unit) && 'The unit couldn’t be read. It’s g now.');
     // Costs stay as they were: an unusable price counts as 0, but it is reported.
     const price = parseNumber(row.price);
     if (price === null || price < 0) issues.push({ where: name, message: 'Enter the package price.' });
@@ -151,19 +172,26 @@ export function parseLegacy(json: string): ImportData {
       checkedOn,
     };
   });
+  repaired('Your pantry', leftOut(raw.ingredients) > 0 && countText(leftOut(raw.ingredients), 'ingredient'));
   const byId = new Map(ingredients.map((item) => [item.legacyId, item]));
 
   const cakeId = idMaker('cake');
   const cakes = rows(raw.recipes).map((row, index): ImportCake => {
     const name = text(row.name).trim() || 'Untitled cake';
+    repaired(name, text(row.name).trim() === '' && 'There was no name.');
+    repaired(name, row.type !== 'cheesecake' && row.type !== 'dessert' && row.type !== 'cake' && 'The type couldn’t be read. It’s a cake now.');
+    repaired(name, parseNumber(row.tinCm) === null && 'There was no tin size. It’s 18 cm now.');
+    repaired(name, [...text(row.description)].length > 160 && 'The description was too long, and is cut.');
+    repaired(name, [...text(row.weightLabel)].length > 40 && 'The weight was too long, and is cut.');
 
     const lines = rows(row.lines).map((line): ImportLine => {
       const ingredient = byId.get(text(line.ingredientId));
       const amount = aboveZero(line.amount);
       let unit: Unit = isUnit(line.unit) ? line.unit : 'g';
       // Early versions stored every line in grams. Same repair as the old app.
-      if (ingredient && (!isUnit(line.unit) || (!isCopy && !compatible(unit, ingredient.unit)))) {
+      if (ingredient && (!isUnit(line.unit) || !compatible(unit, ingredient.unit))) {
         unit = ingredient.unit;
+        repaired(name, `The unit of ${ingredient.name} didn’t fit. It’s ${unit} now.`);
       }
       if (!ingredient) {
         issues.push({ where: name, message: 'An ingredient is missing. Choose one.' });
@@ -172,6 +200,10 @@ export function parseLegacy(json: string): ImportData {
       }
       return { ingredientLegacyId: ingredient?.legacyId ?? null, amount, unit };
     });
+
+    repaired(name, leftOut(row.lines) > 0 && countText(leftOut(row.lines), 'ingredient'));
+    repaired(name, !Array.isArray(row.lines) && 'The recipe couldn’t be read.');
+    repaired(name, unreadable(row, ['box', 'energy', 'delivery', 'labourHours', 'markup']));
 
     const myPrice = aboveZero(row.myPrice);
     const priceTyped = row.myPrice !== null && row.myPrice !== undefined && row.myPrice !== '';
@@ -197,5 +229,7 @@ export function parseLegacy(json: string): ImportData {
     };
   });
 
-  return { settings, ingredients, cakes, issues };
+  repaired('Your cakes', leftOut(raw.recipes) > 0 && countText(leftOut(raw.recipes), 'cake'));
+
+  return { settings, ingredients, cakes, issues, repairs };
 }

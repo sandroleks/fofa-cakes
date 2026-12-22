@@ -48,7 +48,7 @@ interface Queue {
 
 const kind = (item: ToastOptions) => (item.tone === 'problem' ? 'problem' : item.undo ? 'undo' : 'plain');
 
-type Change = { add: Item } | { done: number } | { over: number } | 'news read';
+type Change = { add: Item } | { done: number } | { over: number } | { withdraw: number } | 'news read';
 
 function change(queue: Queue, action: Change): Queue {
   if (action === 'news read') {
@@ -57,6 +57,12 @@ function change(queue: Queue, action: Change): Queue {
   }
   if ('over' in action) {
     return queue.shown?.id === action.over ? { ...queue, shown: { ...queue.shown, over: true } } : queue;
+  }
+  if ('withdraw' in action) {
+    const { shown, undo, plain } = queue;
+    const isIt = (item: Item | null) => item?.id === action.withdraw;
+    if (isIt(shown)) return change(queue, { done: action.withdraw });
+    return isIt(undo) || isIt(plain) ? { shown, undo: isIt(undo) ? null : undo, plain: isIt(plain) ? null : plain } : queue;
   }
   if ('done' in action) {
     if (queue.shown?.id !== action.done) return queue;
@@ -84,7 +90,8 @@ function change(queue: Queue, action: Change): Queue {
   }
 }
 
-type Show = (options: ToastOptions) => void;
+/** Returns a function that takes the message away again: what it says turned out not to be true. */
+type Show = (options: ToastOptions) => () => void;
 
 interface Places {
   /** The topmost open sheet, or null. The toast shows there. */
@@ -123,7 +130,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const show = useCallback<Show>((options) => {
     count += 1;
-    dispatch({ add: { ...options, id: count, left: lasts(options) } });
+    const id = count;
+    dispatch({ add: { ...options, id, left: lasts(options) } });
+    return () => dispatch({ withdraw: id });
   }, []);
   const read = useCallback(() => dispatch('news read'), []);
   const add = useCallback((place: string) => {

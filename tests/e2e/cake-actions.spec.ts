@@ -125,7 +125,6 @@ test.describe('what she can do with a cake', () => {
     await expect(dialog(page)).toContainText(eur(cost.suggestedPrice));
     await expect(dialog(page)).toContainText(eur(cost.total));
 
-    await expect(dialog(page)).toContainText(SCALED);
     await button(page, 'Save as a new cake').tap();
     await expect(h1(page, SCALED)).toBeVisible();
     await expect(main(page)).toContainText('Cheesecake, 22 cm tin');
@@ -175,6 +174,9 @@ test.describe('what she can do with a cake', () => {
     await open(page, client, { tin_cm: null });
     await choose(page, 'Scale');
     await expect(tin(page)).toHaveCount(0);
+    await page.getByLabel('Multiply every amount by').fill('21');
+    await page.getByLabel('Multiply every amount by').blur();
+    await expect(dialog(page)).toContainText('Enter a number from 0,1 to 20.');
     await page.getByLabel('Multiply every amount by').fill('1,5');
     await expect(amounts(page).first()).toContainText('600 g → 900 g');
     await button(page, 'Save as a new cake').tap();
@@ -203,14 +205,19 @@ test.describe('what she can do with a cake', () => {
     await open(page, client);
     await choose(page, 'Scale');
     await button(page, 'Save as a new cake').tap();
-    await expect(dialog(page)).toContainText('Enter a tin size, like 22.');
+    await expect(dialog(page)).toContainText('Enter a size from 5 to 60 cm.');
     await expect(tin(page)).toBeFocused();
     await tin(page).fill('18');
     await button(page, 'Change this cake').tap();
     await expect(dialog(page)).toContainText('It’s 18 cm already. Enter another size.');
-    await tin(page).fill('0');
-    await button(page, 'Save as a new cake').tap();
-    await expect(dialog(page)).toContainText('Enter a tin size, like 22.');
+    for (const size of ['0', '4,9', '61', '999999', '22cm']) {
+      await tin(page).fill(size);
+      // As soon as she leaves the field, and without a price or amounts for it.
+      await tin(page).blur();
+      await expect(dialog(page)).toContainText('Enter a size from 5 to 60 cm.');
+      await expect(dialog(page)).not.toContainText('→');
+      await button(page, 'Save as a new cake').tap();
+    }
     expect(await cakes(client)).toHaveLength(1);
   });
 
@@ -308,7 +315,16 @@ test.describe('what she can do with a cake', () => {
     await page.route('**/rest/v1/cakes*', (route) => (route.request().method() === 'PATCH'
       ? route.fulfill({ status: 403, json: { code: '42501', message: 'no' } }) : route.continue()));
     await choose(page, 'Delete');
+    // What is on the screen: not a message that it was deleted.
     await expect(page.getByText(`Couldn’t delete ${CAKE}.`)).toBeVisible();
+    await expect(page.getByText(`${CAKE} deleted`)).toHaveCount(0, { timeout: 1000 });
+    await expect(button(page, 'Undo')).toHaveCount(0);
+    const covered = await page.getByText(`Couldn’t delete ${CAKE}.`).evaluate((element) => {
+      const { left, top, width, height } = element.getBoundingClientRect();
+      const front = document.elementFromPoint(left + width / 2, top + height / 2);
+      return front !== element && !element.contains(front);
+    });
+    expect(covered).toBe(false);
     await expect(row(page)).toContainText('Unsaved changes');
   });
 
@@ -364,6 +380,78 @@ test.describe('what she can do with a cake', () => {
     for (const name of [/^Scale/, /^Duplicate/, /^Delete/]) await expect(dialog(page).getByRole('button', { name })).toBeDisabled();
     await context.setOffline(false);
     await expect(dialog(page).getByRole('button', { name: /^Delete/ })).toBeEnabled();
+  });
+
+  test('a new cake that is refused: she stays where she was, with the reason, and can try again', async ({ her: { page, client } }) => {
+    await open(page, client);
+    await page.route(SAVE, (route) => route.fulfill({ status: 403, json: { code: '42501', message: 'no' } }));
+    await choose(page, 'Scale');
+    await tin(page).fill('22');
+    await button(page, 'Save as a new cake').tap();
+    await expect(dialog(page).getByRole('alert')).toContainText(`Couldn’t save ${SCALED}. Nothing was changed.`);
+    await expect(h1(page, CAKE)).toHaveCount(1);
+    await expect(page.locator('[data-line]')).toHaveCount(0);
+    await page.unroute(SAVE);
+    await button(page, 'Try again').tap();
+    await expect(h1(page, SCALED)).toBeVisible();
+    await expect.poll(() => amountsOf(client, SCALED)).toEqual([896, 224, 4.5, 373, 30]);
+    expect(await cakes(client)).toHaveLength(2);
+  });
+
+  test('a refused new cake that she gives up leaves nothing behind', async ({ her: { page, client } }) => {
+    await open(page, client);
+    await page.route(SAVE, (route) => route.fulfill({ status: 403, json: { code: '42501', message: 'no' } }));
+    await choose(page, 'Scale');
+    await tin(page).fill('22');
+    await button(page, 'Save as a new cake').tap();
+    await expect(dialog(page).getByRole('alert')).toBeVisible();
+    await button(page, 'Close').tap();
+    await settle(page);
+    await expect(page.locator('[data-line]')).toHaveCount(0);
+    await page.goBack();
+    await expect(main(page).getByRole('listitem')).toHaveCount(1);
+    await page.reload();
+    await expect(row(page)).toBeVisible();
+    await expect(main(page).getByRole('listitem')).toHaveCount(1);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+
+  test('without an answer the new cake is kept, and shown', async ({ her: { page, client } }) => {
+    await open(page, client);
+    await page.route(SAVE, (route) => route.abort());
+    await choose(page, 'Scale');
+    await tin(page).fill('22');
+    await button(page, 'Save as a new cake').tap();
+    await expect(h1(page, SCALED)).toBeVisible();
+    await page.unroute(SAVE);
+    await expect.poll(() => amountsOf(client, SCALED), { timeout: 25_000 }).toEqual([896, 224, 4.5, 373, 30]);
+  });
+
+  test('the price is quiet until something changes, and then large', async ({ her: { page, client } }) => {
+    await open(page, client);
+    await choose(page, 'Scale');
+    const size = (text: RegExp) => dialog(page).locator('[data-suggested]').filter({ hasText: text })
+      .evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
+    expect(await size(/64,89/)).toBeLessThanOrEqual(17);
+    const before = (await amounts(page).first().boundingBox())!.y;
+    await dialog(page).getByRole('button', { name: '22 cm', exact: true }).tap();
+    expect(await size(/71,41/)).toBeGreaterThanOrEqual(26);
+    // Nothing below moves.
+    expect((await amounts(page).first().boundingBox())!.y).toBe(before);
+  });
+
+  test('a small phone shows both buttons side by side, and four amounts', async ({ her: { page, client } }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await open(page, client);
+    await choose(page, 'Scale');
+    await dialog(page).getByRole('button', { name: '22 cm', exact: true }).tap();
+    const [change, save] = await Promise.all(['Change this cake', 'Save as a new cake'].map(async (name) => (await button(page, name).boundingBox())!));
+    expect(change!.y).toBe(save!.y);
+    await expect(dialog(page).getByText('New cake:')).toBeHidden();
+    const line = await dialog(page).locator('[data-actions]').evaluate((element) => element.getBoundingClientRect().top);
+    const seen = await amounts(page).evaluateAll((rows, end) => rows.filter((row) => row.getBoundingClientRect().bottom <= end + 1).length, line);
+    expect(seen).toBeGreaterThanOrEqual(4);
+    await checkPage(page);
   });
 
   test('a refused scaling is told, and the old amounts are back', async ({ her: { page, client } }) => {
