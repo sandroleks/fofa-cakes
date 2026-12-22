@@ -1,0 +1,64 @@
+.size { container-type: inline-size; display: flex; flex-direction: column; gap: 10px; }
+.size input { font-size: 22px; font-weight: 700; scroll-margin-top: 44px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips > * { flex: 1 0 auto; padding-inline: 10px; }
+
+/* The answer: the price stands out, the cost beside it is quieter. */
+.result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin: 4px 0 0;
+  padding: 14px 18px 12px;
+  border-radius: 20px;
+  background: var(--pink);
+}
+.result dt { font-size: 15px; line-height: 1.3; }
+.result dd { margin: 0; font-size: 17px; font-weight: 600; line-height: 34px; white-space: nowrap; }
+.price { margin-left: auto; text-align: right; }
+.price dd { font-size: 28px; font-weight: 800; }
+.before { color: var(--muted); font-weight: 400; }
+.note { color: var(--muted); font-size: 16px; }
+.note p + p { margin-top: 4px; }
+
+.amounts { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 4px; padding: 0; list-style: none; }
+.amounts li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
+.name { flex: 1 1 120px; min-width: 0; line-height: 1.25; overflow-wrap: anywhere; }
+.amount { margin-left: auto; white-space: nowrap; }
+.amount strong { font-size: 18px; font-weight: 800; }
+
+/* Stays at the bottom of the panel, so that she can save without scrolling through a long recipe. */
+.actions {
+  position: sticky;
+  z-index: 1;
+  bottom: calc(-1 * (var(--gutter) + env(safe-area-inset-bottom)));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 calc(-1 * var(--gutter)) calc(-1 * (var(--gutter) + env(safe-area-inset-bottom)));
+  padding: 8px var(--gutter) calc(14px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--page);
+  /* Nothing of the list shows under it. */
+  box-shadow: 0 var(--gutter) 0 var(--page);
+}
+/* With the keyboard open, what she types and its result need the room. */
+.actions[data-typing] { position: static; }
+/* A long name is cut, but never its size. */
+.newName { display: flex; color: var(--muted); font-size: 16px; white-space: pre; }
+.newName b { color: var(--text); font-weight: 600; }
+.newName .bare { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
+.unfinished { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+.unfinished p { font-size: 16px; line-height: 1.35; }
+
+@media (max-width: 260px) {
+  .actions { position: static; }
+  .newName { display: block; white-space: normal; }
+}
+@media (min-width: 700px) {
+  .actions { flex-flow: row wrap; border-radius: 0 0 var(--radius) var(--radius); }
+  .actions > * { flex: 1 1 180px; }
+  .actions > .newName, .actions > .unfinished { flex-basis: 100%; min-width: 0; }
+}

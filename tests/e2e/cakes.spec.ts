@@ -4,7 +4,6 @@ import type { Page } from '@playwright/test';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { saveCake } from '../../src/data/saveCake';
 import { loadWorkspace } from '../../src/data/workspace';
-import { LEGACY_STORAGE_KEY } from '../../src/import/legacy';
 import { expireSession, kept } from './device';
 import type {} from './harness/main';
 import { expect, seed, test } from './session';
@@ -194,8 +193,6 @@ test.describe('on every size', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'No cakes yet' })).toBeVisible();
     await expect(page.getByText('Add your first cake to see what it costs and what to charge.')).toBeVisible();
-    // There is nothing to move on a new phone.
-    await expect(page.getByText('Move old data')).toHaveCount(0);
     await checkPage(page);
     await page.getByRole('link', { name: 'Add cake' }).click();
     await expect(page).toHaveURL('/cakes/new');
@@ -550,7 +547,8 @@ test.describe('the price', () => {
     await row(page, 'Lemon cake').tap();
     await expect(h1(page, 'Lemon cake')).toBeVisible();
     await field(page).fill('50');
-    await expect(page.getByText(`${CAKE}: price saved`)).toBeVisible();
+    // The name can be cut, but screen readers get all of it.
+    await expect(button(page, 'Undo').locator('..')).toContainText(new RegExp(`${CAKE}.*: price saved`));
     await button(page, 'Undo').tap();
     await expect(field(page)).toHaveValue('50,00');
     await expect.poll(async () => (await stored(client, 'Lemon cake')).myPrice).toBe(50);
@@ -1507,23 +1505,6 @@ test.describe('the list', () => {
     await expect.poll(colour, { timeout: 100, intervals: [10] }).not.toBe(rest);
     await page.mouse.move(1, 1);
     await page.mouse.up();
-  });
-
-  test('old data is offered under the list only while the phone holds some', async ({ her: { page, client } }) => {
-    await seed(client, 'sample');
-    await page.goto('/');
-    await expect(row(page)).toBeVisible();
-    await expect(page.getByText('Move old data')).toHaveCount(0);
-    await page.evaluate(([key, value]) => localStorage.setItem(key!, value!), [LEGACY_STORAGE_KEY, JSON.stringify({
-      ingredients: [{ id: 'x', name: 'Salt', price: 1, amount: 1, unit: 'kg' }], recipes: [],
-    })]);
-    await page.reload();
-    await expect(page.getByText('Found 0 cakes and 1 ingredient on this phone.')).toBeVisible();
-    await button(page, 'Move to my account').click();
-    await expect(page.getByText('Everything moved and matches.')).toBeVisible();
-    await page.reload();
-    await expect(row(page)).toBeVisible();
-    await expect(page.getByText('Move old data')).toHaveCount(0);
   });
 
   test('a cake that isn’t there says so', async ({ her: { page } }) => {

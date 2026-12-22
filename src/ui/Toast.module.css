@@ -40,6 +40,8 @@ body:has([data-cover]) .place:not(.inSheet) .text {
 }
 /* Zoomed to twice the size: the words and Undo share what is left of the bar. */
 @media (max-width: 260px) {
+  /* There is no room beside the button at the right as well: for once it lies under the message. */
+  body:has([data-cover='beside']) .place:not(.inSheet) { right: 12px; }
   body:has([data-cover]) .place:not(.inSheet) .toast { padding-left: 12px; }
   body:has([data-cover]) .place:not(.inSheet) .undo { padding: 0 8px; }
   body:has([data-cover]) .place:not(.inSheet) .text { -webkit-line-clamp: 3; }
