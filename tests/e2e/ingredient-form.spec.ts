@@ -187,6 +187,38 @@ test.describe('the form', () => {
     await expect(field(page, 'Package amount')).toHaveValue('2500');
   });
 
+  test('a package from the name goes when the name means something else', async ({ her: { page, client } }) => {
+    await open(page, client, 'New');
+    await field(page, 'Name').fill('Farinha 1 kg');
+    await field(page, 'What did you pay?').focus();
+    await expect(unit(page, 'kg')).toBeChecked();
+    await field(page, 'Name').fill('Farinha');
+    await field(page, 'What did you pay?').focus();
+    await expect(field(page, 'Package amount')).toHaveValue('1');
+    await field(page, 'Name').fill('Fermento');
+    await field(page, 'What did you pay?').focus();
+    await expect(field(page, 'Package amount')).toHaveValue('');
+    await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+  });
+
+  test('what isn’t certain is left to her', async ({ her: { page, client } }) => {
+    await open(page, client, 'New');
+    await field(page, 'What did you pay?').fill('5,34');
+    for (const name of ['Leite pack6 1L', 'Copos 200ml', 'Mel 1kg500', 'Fermipan 5saq 11g', 'Leite 1L cx6']) {
+      await field(page, 'Name').fill(name);
+      await field(page, 'Shop or brand').focus();
+      await expect(field(page, 'Package amount')).toHaveValue('');
+    }
+    await field(page, 'Name').fill('Forminhas cupcake');
+    await field(page, 'Package amount').fill('100');
+    await expect(unit(page, 'pieces')).toBeChecked();
+    await field(page, 'What did you pay?').fill('1,00');
+    await expect(result(page)).toHaveText('0,01 € per piece. Is that right?');
+    await field(page, 'Name').fill('Baunilha');
+    await field(page, 'Package amount').fill('1');
+    await expect(result(page)).toHaveText('Choose a unit.');
+  });
+
   test('says when she has it already, and lets her go on', async ({ her: { page, client } }) => {
     await open(page, client, 'New');
     await field(page, 'Name').fill('FLÓUR t55 1 KG');
@@ -274,6 +306,7 @@ test.describe('the form', () => {
     await open(page, client, 'New');
     await field(page, 'Name').fill('Garden lemons');
     await field(page, 'Package amount').fill('1');
+    await unit(page, 'kg').check();
     await field(page, 'What did you pay?').fill('free');
     // Not while she types.
     await expect(page.getByText('Enter what you paid.')).toHaveCount(0);

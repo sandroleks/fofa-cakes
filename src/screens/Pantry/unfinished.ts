@@ -1,101 +1,80 @@
-// The ingredient form she has open, on this phone with every letter, so that a reload or a closed
-// app loses nothing. It goes when she saves or closes the form, and at sign-out.
-//
-// A screen that shows the form calls `useReopened`, and gives the form its `recipe`.
-import { useEffect } from 'react';
-import { isObject } from '../../data/shape';
-import { shelf } from '../../data/shelf';
-import { useAccount, useWorkspace } from '../../data/store';
-import { isUnit } from '../../domain/units';
+// The ingredient form that was open when the app went away, for the screen it belongs to.
+// data/forms.ts keeps it; the form itself puts every letter there.
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import { forgetDamaged, readForms, type KeptForm } from '../../data/forms';
+import { useAccount } from '../../data/store';
 import type { Ingredient } from '../../domain/types';
 import { useToast } from '../../ui/Toast';
 import { readUnfinished } from '../EditCake/useDraft';
-import { KEYS, type Content, type Typed } from './rules';
 
-export interface Unfinished {
-  /** Of the ingredient: one she has, or the one she is adding. */
-  id: string;
-  /** What it is called in messages. */
-  name: string;
-  typed: Typed;
-  /** She is adding several. */
-  another: boolean;
-  /** The cake whose recipe it was opened from. */
-  recipe?: string;
-  at: string;
-}
+const lockOf = (accountId: string, id: string) => `fofa-form/${accountId}/${id}`;
 
-const place = (accountId: string) => shelf(`fofa-ingredient/${accountId}/`);
-
-export function keepUnfinished(accountId: string, form: Omit<Unfinished, 'at'>): void {
-  place(accountId).put(form.id, { ...form, at: new Date().toISOString() });
-}
-
-export const dropUnfinished = (accountId: string, id: string): void => place(accountId).drop(id);
-
-/** Newest first. What can't be read is left out. */
-export const unfinished = (accountId: string): Unfinished[] =>
-  place(accountId).all().flatMap(({ id, value }) => read(id, value) ?? []).sort((a, b) => b.at.localeCompare(a.at));
-
-export const unfinishedOf = (accountId: string, id: string): Unfinished | undefined =>
-  read(id, place(accountId).get(id)) ?? undefined;
-
-/**
- * Once, when a screen appears: the form that was open there when the app went away, for `open`.
- * `recipe`: the cake she edits there. `open` shows an IngredientForm with this `start` (it finds
- * what she typed by the id) and the same `another`.
- */
-export function useReopened(recipe: string | undefined, open: (start: Partial<Ingredient>, another: boolean) => void): void {
-  const { account } = useAccount();
-  const { ingredient } = useWorkspace();
-  const toast = useToast();
-  useEffect(() => {
-    let gone = false;
-    const show = (kept: Unfinished | undefined) => {
-      if (gone || !kept) return;
-      open({ id: kept.id }, kept.another);
-      toast({ text: `You were ${ingredient(kept.id) ? 'changing' : 'adding'} ${kept.name}.` });
-    };
-    const kept = unfinished(account.id);
-    if (recipe !== undefined) show(kept.find((form) => form.recipe === recipe));
-    // The pantry has all others, and those whose recipe is gone. The rest wait for their recipe.
-    else if (kept.length > 0) {
-      void readUnfinished(account.id).then((drafts) =>
-        show(kept.find((form) => !drafts.some(({ cake }) => cake.id === form.recipe))));
-    }
-    return () => { gone = true; };
-  }, []);
-}
-
-/** For signing out: what it would lose, by name. */
-export const unfinishedNames = (accountId: string): string[] => unfinished(accountId).map(({ name }) => name);
-
-export const dropAllUnfinished = (accountId: string): void => place(accountId).clear();
-
-function read(id: string, value: unknown): Unfinished | null {
-  if (!isObject(value) || !isObject(value.typed) || typeof value.at !== 'string' || typeof value.name !== 'string') return null;
-  const { typed, recipe } = value;
-  return {
-    id, at: value.at, name: value.name, another: value.another === true, recipe: typeof recipe === 'string' ? recipe : undefined,
-    typed: {
-      mine: contentOf(typed.mine), before: contentOf(typed.before),
-      // Text that wasn't a number isn't kept, so its field is empty now.
-      wrong: {},
-      fromName: typed.fromName === true, dotted: typeof typed.dotted === 'string' ? typed.dotted : '',
-    },
+/** While a form is open here, no other tab offers it. Returns the function that ends this. */
+export function holdForm(accountId: string, id: string): () => void {
+  const asking = new AbortController();
+  let release = () => {};
+  const closed = new Promise<void>((done) => { release = done; });
+  navigator.locks?.request(lockOf(accountId, id), { signal: asking.signal }, () => closed).catch(() => {});
+  return () => {
+    asking.abort();
+    release();
   };
 }
 
-const isNumber = (value: unknown) => typeof value === 'number' && Number.isFinite(value);
-const isText = (value: unknown) => typeof value === 'string';
-const FITS: Record<keyof Content, (value: unknown) => boolean> = {
-  name: isText, note: isText, unit: isUnit,
-  price: (value) => value === null || isNumber(value),
-  amount: (value) => value === null || isNumber(value),
-  checkedOn: (value) => value === null || isText(value),
-};
+async function isOpenElsewhere(accountId: string, id: string): Promise<boolean> {
+  const isHeld = async () => (await navigator.locks?.query())?.held?.some(({ name }) => name === lockOf(accountId, id)) ?? false;
+  if (!(await isHeld())) return false;
+  // After a reload the old page may still be on its way out.
+  await new Promise((done) => { setTimeout(done, 300); });
+  return isHeld();
+}
 
-function contentOf(value: unknown): Partial<Content> {
-  if (!isObject(value)) return {};
-  return Object.fromEntries(KEYS.filter((key) => key in value && FITS[key](value[key])).map((key) => [key, value[key]]));
+/** What was offered since the app was opened. A reload is no new start, unless she has typed since. */
+const OFFERED = 'fofa-forms-offered';
+function offered(): Record<string, string> {
+  try {
+    return JSON.parse(sessionStorage.getItem(OFFERED) ?? '{}') as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+function noteOffered({ id, at }: KeptForm) {
+  try {
+    sessionStorage.setItem(OFFERED, JSON.stringify({ ...offered(), [id]: at }));
+  } catch {
+    // Then it is offered once more.
+  }
+}
+
+/**
+ * Once, when a screen appears: shows the form she had open there. `recipe`: the cake she edits;
+ * without one, this is the pantry. `open` shows an IngredientForm with this `start`: it finds what
+ * she typed by the id. It returns false when another form is open already.
+ */
+export function useReopened(recipe: string | undefined, open: (start: Partial<Ingredient>, form: KeptForm) => boolean | void): void {
+  const { account } = useAccount();
+  const toast = useToast();
+  const show = useRef(open);
+  useLayoutEffect(() => { show.current = open; });
+  useEffect(() => {
+    let gone = false;
+    const look = async () => {
+      const [{ found, damaged }, drafts] = await Promise.all([
+        readForms(account.id), recipe === undefined ? readUnfinished(account.id) : [],
+      ]);
+      if (gone) return;
+      if (damaged > 0 && recipe === undefined) {
+        toast({ text: 'Couldn’t read an ingredient you were entering.', tone: 'problem' });
+        forgetDamaged(account.id);
+      }
+      const before = offered();
+      const [form] = found.filter((one) => before[one.id] !== one.at && (recipe === undefined
+        // One that belongs to an unfinished recipe waits there.
+        ? !drafts.some(({ cake }) => cake.id === one.recipe) : one.recipe === recipe));
+      if (!form || await isOpenElsewhere(account.id, form.id) || gone) return;
+      if (show.current({ id: form.id }, form) !== false) noteOffered(form);
+    };
+    void look();
+    return () => { gone = true; };
+  }, []);
 }

@@ -10,8 +10,11 @@
 // elsewhere, do so in an effect of what `onSaved` adds.
 import { Trash2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useLocation } from 'wouter';
+import { dropForm, keepForm, knownForm } from '../../data/forms';
 import { useAccount, useSave, useWorkspace, type SaveOutcome } from '../../data/store';
 import { unitPriceText, unitText } from '../../domain/format';
+import { kindOf } from '../../domain/kinds';
 import { inPantry, plain } from '../../domain/search';
 import type { Ingredient, Unit } from '../../domain/types';
 import { compatible } from '../../domain/units';
@@ -23,10 +26,10 @@ import { Sheet } from '../../ui/Sheet';
 import styles from './IngredientForm.module.css';
 import { IngredientPicture } from './IngredientPicture';
 import {
-  begin, begunFrom, change, chooseUnit, errorsOf, isOddPrice, isUnsaved, KEYS, kindOf, NOTHING, todayHere, typeAmount, valuesOf,
+  begin, begunFrom, change, chooseUnit, errorsOf, isOddPrice, isUnsaved, KEYS, NOTHING, todayHere, typeAmount, valuesOf,
   withPackage, type Content, type Errors, type Typed,
 } from './rules';
-import { dropUnfinished, keepUnfinished, unfinishedOf } from './unfinished';
+import { holdForm } from './unfinished';
 
 export interface IngredientFormProps {
   /**
@@ -59,8 +62,16 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
   const save = useSave();
   const [id, setId] = useState(() => start.id ?? crypto.randomUUID());
   const stored = workspace.ingredient(id);
-  // What was left open the last time goes on, with what it knows about the other device.
-  const [typed, setTyped] = useState(() => unfinishedOf(account.id, id)?.typed ?? begin(start, stored));
+  // What was left open the last time goes on, with what it knows about the other device. Text that
+  // wasn't a number isn't kept, so its field is empty now.
+  const [reopened, setReopened] = useState(() => {
+    const kept = knownForm(account.id, id);
+    return kept ? { typed: { ...kept.typed, wrong: {} }, name: kept.name } : null;
+  });
+  const [typed, setTyped] = useState<Typed>(() => reopened?.typed ?? begin(start, stored));
+  /** False when this phone can't keep what she types. */
+  const [kept, setKept] = useState(true);
+  const [location] = useLocation();
   /** Goes up each time the form is emptied for the next one. */
   const [round, setRound] = useState(0);
   /** The fields that may show what is wrong: she has left them, or tried to save. */
@@ -87,10 +98,16 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
 
   // With every letter, before the page can go away.
   useEffect(() => {
-    if (locked) return;
-    if (unsaved) keepUnfinished(account.id, { id, name: stored?.name ?? (typed.mine.name?.trim() || 'an ingredient'), typed, another: Boolean(another), recipe });
-    else dropUnfinished(account.id, id);
+    // As it was reopened it is there already.
+    if (locked || typed === reopened?.typed) return;
+    if (unsaved) {
+      const { wrong: _wrong, ...content } = typed;
+      const name = stored?.name ?? (typed.mine.name?.trim() || 'an ingredient');
+      void keepForm(account.id, { id, name, typed: content, another: Boolean(another), recipe }).then(setKept);
+    } else void dropForm(account.id, id);
   }, [typed, id, stored?.name, unsaved, locked, account.id, another, recipe]);
+
+  useEffect(() => holdForm(account.id, id), [account.id, id]);
 
   const [first] = useState<Fields>(() => (name === '' ? 'name' : price !== null && amount === null ? 'amount' : 'price'));
 
@@ -103,7 +120,7 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
 
   const close = () => {
     if (locked) return onClose();
-    dropUnfinished(account.id, id);
+    void dropForm(account.id, id);
     if (!unsaved) return onClose();
     const kept = Object.fromEntries(Object.entries(typed.mine).filter(([, value]) => value !== null));
     onClose({ ...kept, ...(stored && { id }) } as Partial<Ingredient>);
@@ -142,7 +159,7 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
     // If another device changed the same thing meanwhile, the app asks.
     if (!from || KEYS.some((key) => item[key] !== from[key])) onSaved(item, save.ingredient(item, from));
     // Only now: the change itself is safe on the phone.
-    dropUnfinished(account.id, id);
+    void dropForm(account.id, id);
     if (!more) {
       onClose();
       return;
@@ -152,6 +169,7 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
     setId(crypto.randomUUID());
     setTyped({ ...NOTHING, mine: { note: item.note } });
     setLeft({});
+    setReopened(null);
     setRound(round + 1);
   };
 
@@ -196,6 +214,10 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
     'data-autofocus': !locked && field === first ? true : undefined,
   });
 
+  /** In the pantry, the recipe she was in: the ingredient still goes there. */
+  const goesTo = recipe !== undefined && location === '/pantry'
+    ? ` to ${workspace.cakes.find((cake) => cake.id === recipe)?.name ?? 'a new cake'}` : '';
+  const kind = kindOf(name);
   const perUnit = unit && unitPriceText({ price: price ?? NaN, amount, unit })?.split('/')[0];
   const twin = left.name && name.trim() !== '' && inPantry(workspace.ingredients).find((item) => item.id !== id && plain(item.name) === plain(name));
   const uses = unit ? usesInOtherUnits(id, unit) : { cakes: 0, units: [] };
@@ -215,7 +237,9 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
       )}
     >
       <div className={styles.form}>
+        {reopened && <p className={styles.reopened}>You were {stored ? 'changing' : 'adding'} {reopened.name}{goesTo}.</p>}
         <div role="status" className={styles.deleted}>
+          {!kept && <p>This phone can’t keep what you type. Save before you close Fofa.</p>}
           {deleted && <p>{wasDeleted ? 'Not in your pantry.' : 'Deleted on another device.'} Save brings it back.</p>}
         </div>
         <div className={styles.named}>
@@ -258,13 +282,13 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
           />
         </div>
         <p id={`${labels}-result`} data-result role={shown('unit') ? 'alert' : undefined}
-          className={shown('unit') ? `${styles.result} ${styles.ask}` : styles.result}
-          style={{ background: perUnit && !shown('unit') ? ingredientTint({ name }) : undefined }}>
+          className={errors.unit ? `${styles.result} ${styles.ask}` : styles.result}
+          style={{ background: perUnit ? ingredientTint({ name }) : undefined }}>
           {errors.unit ? <span>{errors.unit}</span>
             : perUnit && isOddPrice(content) ? <span><strong>{perUnit}</strong> per {PER[unit!]}. Is that right?</span>
-              : <><span>Price per {unit ? PER[unit] : kindOf(name) === 'volume' ? 'litre' : 'kg'}</span><strong>{perUnit ?? '–'}</strong></>}
+              : <><span>Price per {unit ? PER[unit] : kind?.by === 'volume' ? 'litre' : 'kg'}</span><strong>{perUnit ?? '–'}</strong></>}
         </p>
-        <fieldset ref={units} className={styles.units} disabled={Boolean(locked)} aria-describedby={`${labels}-result`}>
+        <fieldset ref={units} className={styles.units} data-ask={errors.unit ? true : undefined} disabled={Boolean(locked)} aria-describedby={`${labels}-result`}>
           <legend>Unit</legend>
           {UNITS.map(([value, text]) => (
             <label key={value}>

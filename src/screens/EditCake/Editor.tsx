@@ -114,7 +114,10 @@ export function Editor({ start }: { start: Start }) {
   // What she took back with Undo is a draft again.
   useEffect(() => { if (start.unsaved) draft.keep(start.cake, source); }, []);
   // An ingredient she was adding when the app went away comes after its recipe.
-  useReopened(id, setForm);
+  useReopened(id, (start) => {
+    if (form) return false;
+    setForm(start);
+  });
   useEffect(() => { if (isNew && !start.unsaved) nameField.current?.focus({ preventScroll: true }); }, []);
 
   const show = (part: Part) => setShown((now) => (now.has(part) ? now : new Set([...now, part])));

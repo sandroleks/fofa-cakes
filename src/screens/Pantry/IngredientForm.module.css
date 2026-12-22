@@ -1,8 +1,18 @@
-.form { container-type: inline-size; display: flex; flex-direction: column; gap: 10px; }
-/* What gets the focus shows its label too. */
-.form :is(input, textarea) { scroll-margin: 36px 0 12px; }
+.form {
+  /* 3:1 on white, so that a field can be told from the page. */
+  --soft: color-mix(in srgb, var(--muted) 66%, var(--page));
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+/* All fields look the same. The strong colour belongs to the one in use. */
+.form :is(input, textarea) { scroll-margin: 36px 0 12px; border: 2px solid var(--soft); border-radius: 16px; background: var(--ground); }
+.form :is(input, textarea):focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; background: var(--page); }
+.form :is(input, textarea)[aria-invalid] { border-color: var(--lose); }
 .form :is(input, textarea):read-only { border-color: var(--line); background: var(--pale); }
 
+.reopened { color: var(--muted); }
 .deleted { color: var(--lose); font-weight: 600; }
 .deleted:empty { margin-bottom: -10px; }
 
@@ -25,13 +35,13 @@
 /* One line, and as many more as a long name needs, up to three. */
 .named .name { display: block; max-height: 98px; padding-block: 12px; line-height: 1.4; field-sizing: content; resize: none; }
 
-/* What she types all evening: large, in the look of the price on a cake's page. */
+/* What she types all evening: large. */
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
-.pair div:has(> input) { border: 2px solid var(--accent); border-radius: 16px; background: var(--ground); }
-.pair div:has(> input:focus) { outline-offset: -2px; background: var(--page); }
+.pair div:has(> input) { border: 2px solid var(--soft); border-radius: 16px; background: var(--ground); }
+.pair div:has(> input:focus) { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; background: var(--page); }
 .pair div:has(> input[aria-invalid]) { border-color: var(--lose); }
 .pair div:has(> input:read-only) { border-color: var(--line); background: var(--pale); }
-.pair div > input[type] { font-size: 22px; font-weight: 700; }
+.pair div > input[type] { border: 0; outline: 0; background: none; font-size: 22px; font-weight: 700; }
 /* The keyboard leaves room for the price per kilo and the units under them. */
 .pair input { scroll-margin-bottom: 116px; }
 
@@ -50,7 +60,7 @@
 }
 .result strong { font-size: 22px; font-weight: 800; line-height: 1.2; }
 .result > strong { margin-left: auto; }
-.ask { background: var(--page); box-shadow: inset 0 0 0 2px var(--lose); color: var(--lose); font-weight: 600; }
+.ask { background: var(--tint-raspberry); font-weight: 600; }
 
 .units { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(max-content, 1.3fr); gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .units legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -68,6 +78,7 @@
   font-weight: 600;
   transition: background-color 120ms, color 120ms;
 }
+.units[data-ask] span { border-color: var(--accent); }
 .units input:checked + span { border-color: var(--text); background: var(--text); color: var(--page); }
 .units input:active:not(:disabled) + span { filter: brightness(0.88); transform: scale(0.97); }
 .units input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }

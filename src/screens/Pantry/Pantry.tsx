@@ -4,6 +4,7 @@ import { useConnection, useAccount, useSave, useWorkspace, type SaveOutcome } fr
 import { cakesUsing, effectsOf, type Effects } from '../../domain/effects';
 import { amountText, eur, unitPriceText } from '../../domain/format';
 import { together } from '../../domain/package';
+import { newCake } from '../../domain/recipe';
 import { findIn, inPantry, searchByName } from '../../domain/search';
 import type { Ingredient, ShownCake } from '../../domain/types';
 import { ingredientTint } from '../../drawings/choose';
@@ -13,6 +14,8 @@ import { Page } from '../../ui/Page';
 import { SearchField } from '../../ui/SearchField';
 import { Sheet } from '../../ui/Sheet';
 import { useToast } from '../../ui/Toast';
+import { startUnit } from '../EditCake/editing';
+import { reopen } from '../EditCake/opening';
 import { IngredientForm } from './IngredientForm';
 import { IngredientPicture } from './IngredientPicture';
 import styles from './Pantry.module.css';
@@ -25,6 +28,8 @@ const FEW = 8;
 interface OpenForm {
   start: Partial<Ingredient>;
   another?: boolean;
+  /** It was opened from this cake's recipe. */
+  recipe?: string;
   /** Opened without a connection: only for looking, until it is back. */
   looking: boolean;
 }
@@ -47,7 +52,10 @@ export function Pantry() {
   const [removing, setRemoving] = useState<Ingredient | null>(null);
   const [changed, setChanged] = useState<Changed | null>(null);
 
-  useReopened(undefined, (start, another) => setForm((now) => now ?? { start, another, looking: false }));
+  useReopened(undefined, (start, { another, recipe }) => {
+    if (form || changed || removing) return false;
+    setForm({ start, another, recipe, looking: false });
+  });
 
   /** While the app is starting there is no notice yet, and what she does is taken. */
   const offline = !canSave && notice !== null;
@@ -61,11 +69,18 @@ export function Pantry() {
 
   // From what she saved: what another device changed since is asked about, not overwritten.
   const undo = (item: Ingredient, before: Ingredient) => void save.ingredient(before, item);
+  /** Back to the recipe she was in, with the ingredient. */
+  const goOnWith = (recipe: string, item: Ingredient) => {
+    const cake = workspace.cakes.find(({ id }) => id === recipe) ?? newCake(crypto.randomUUID(), workspace.settings);
+    reopen({ ...cake, lines: [...cake.lines, { ingredientId: item.id, amount: null, unit: startUnit(item, workspace.cakes) }] });
+  };
   // `workspace` is still the one from before the change.
   const saved = async (item: Ingredient, outcome: Promise<SaveOutcome>) => {
     const before = workspace.ingredient(item.id);
     if (!before) {
       toast({ text: `${item.name} saved` });
+      // Once the form is closed.
+      if (form?.recipe !== undefined) setTimeout(goOnWith, 0, form.recipe, item);
       return;
     }
     const effects = effectsOf(workspace.cakes, workspace.ingredients, item, workspace.settings);
@@ -76,13 +91,13 @@ export function Pantry() {
     else if (!some) toast({ text: `${item.name} saved`, about: item.id, undo: () => undo(item, before) });
   };
   const close = (unsaved?: Partial<Ingredient>) => {
-    const { another } = form!;
+    const { another, recipe } = form!;
     setForm(null);
     if (!unsaved) return;
     const name = (unsaved.id && workspace.ingredient(unsaved.id)?.name) || unsaved.name?.trim();
     toast({
       text: unsaved.id ? `Your change to ${name} wasn’t saved` : `${name || 'The ingredient'} wasn’t saved`,
-      undo: () => setForm({ start: unsaved, another, looking: false }),
+      undo: () => setForm({ start: unsaved, another, recipe, looking: false }),
     });
   };
   const remove = (item: Ingredient) => {
@@ -127,6 +142,7 @@ export function Pantry() {
         <IngredientForm
           start={form.start}
           another={form.another}
+          recipe={form.recipe}
           onSaved={saved}
           onClose={close}
           onDelete={opened && (() => askToRemove(opened))}
@@ -178,11 +194,12 @@ function Row({ item, query, onOpen }: { item: Ingredient; query: string; onOpen:
           <span className={styles.name} data-name><Name name={together(item.name)} query={query} /></span>{' '}
           <span className={styles.facts}>
             <span className={styles.paid}>
-              <span>{paid}</span>{item.note && <> <span>{item.note}</span></>}
+              <span>{paid}</span>
               {price === undefined && <strong>Needs a package amount</strong>}
             </span>{' '}
             {price !== undefined && <span className={styles.price} data-unit-price>{price}<small>/{per}</small></span>}
-          </span>
+          </span>{' '}
+          {item.note && <span className={styles.shop}>{item.note}</span>}
         </span>
       </CardButton>
     </li>

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Ingredient } from '../../src/domain/types';
 import {
-  begin, begunFrom, change, chooseUnit, errorsOf, isOddPrice, isUnsaved, kindOf, typeAmount, valuesOf, withPackage, type Typed,
+  begin, begunFrom, change, chooseUnit, errorsOf, isOddPrice, isUnsaved, typeAmount, valuesOf, withPackage, type Typed,
 } from '../../src/screens/Pantry/rules';
 
 const TODAY = '2026-12-22';
@@ -11,17 +11,6 @@ const flour: Ingredient = {
 };
 const typed = (start: Partial<Ingredient>, stored?: Ingredient) => begin(start, stored);
 const values = (now: Typed, stored?: Ingredient) => valuesOf(now, stored, TODAY);
-
-describe('kindOf', () => {
-  it('goes by the drawing', () => {
-    expect(['Leite', 'Natas', 'Azeite', 'Ovos', 'Caixa para bolo', 'Farinha'].map(kindOf))
-      .toEqual(['volume', 'volume', 'volume', 'count', 'count', 'weight']);
-  });
-  it('weighs what is a powder', () => {
-    expect(['Leite em pó', 'Milk powder', 'Молоко сухе', 'Вершки порошок', 'Dried milk'].map(kindOf))
-      .toEqual(['weight', 'weight', 'weight', 'weight', 'weight']);
-  });
-});
 
 describe('a new ingredient', () => {
   it('takes the package from the name it starts with', () => {
@@ -46,12 +35,27 @@ describe('a new ingredient', () => {
     const unit = change(chooseUnit(typed({}), undefined, 'kg'), undefined, { name: 'Sugar 500 g' });
     expect(values(withPackage(unit, undefined))).toMatchObject({ amount: null, unit: 'kg' });
   });
-  it('corrects what it filled in, and takes it back when the name is no longer clear', () => {
+  const rename = (now: Typed, name: string) => withPackage(change(now, undefined, { name }), undefined);
+  it('corrects what it filled in, and takes it back when the name means something else', () => {
     const first = typed({ name: 'Leite 1 L' });
-    const rename = (name: string) => values(withPackage(change(first, undefined, { name }), undefined));
-    expect(rename('Leite 1 L x 6')).toMatchObject({ amount: 6, unit: 'L' });
-    expect(rename('Leite 1 L 6')).toMatchObject({ amount: null, unit: null });
-    expect(rename('Leite')).toMatchObject({ amount: 1, unit: 'L' });
+    expect(values(rename(first, 'Leite 1 L x 6'))).toMatchObject({ amount: 6, unit: 'L' });
+    expect(values(rename(first, 'Leite 1 L 6'))).toMatchObject({ amount: null, unit: null });
+    expect(values(rename(first, 'Fermento'))).toMatchObject({ amount: null, unit: null });
+    expect(values(rename(first, 'Leite de coco'))).toMatchObject({ amount: null, unit: null });
+    // The same milk, with a shorter name.
+    const shorter = rename(first, 'Leite');
+    expect(values(shorter)).toMatchObject({ amount: 1, unit: 'L' });
+    expect(values(rename(shorter, 'Fermento'))).toMatchObject({ amount: null, unit: null });
+    // Straight on to a name with a package of its own.
+    expect(values(rename(first, 'Fermento 500 g'))).toMatchObject({ amount: 500, unit: 'g' });
+  });
+  it('takes back only its own part', () => {
+    const amount = typeAmount(typed({ name: 'Farinha 1 kg' }), undefined, 5, true, '5');
+    expect(values(amount)).toMatchObject({ amount: 5, unit: 'kg' });
+    expect(values(rename(amount, 'Fermento'))).toMatchObject({ amount: 5, unit: null });
+    expect(values(rename(amount, 'Fermento 11 g'))).toMatchObject({ amount: 5, unit: null });
+    const unit = chooseUnit(typed({ name: 'Farinha 1 kg' }), undefined, 'g');
+    expect(values(rename(unit, 'Fermento'))).toMatchObject({ amount: null, unit: 'g' });
   });
   it('is nothing to lose with only the shop from the one before', () => {
     expect(isUnsaved(typed({ note: 'Lidl' }), undefined)).toBe(false);
@@ -75,7 +79,7 @@ describe('“1.000”', () => {
     expect(values(typeAmount(grams, undefined, 0.25, true, '0.250')).amount).toBe(0.25);
     expect(values(typeAmount(grams, undefined, 1, true, '1,000')).amount).toBe(1);
   });
-  it('counts pieces too', () => expect(values(dotted({ name: 'Caixas' }))).toMatchObject({ amount: 1000, unit: 'piece' }));
+  it('counts pieces too', () => expect(values(dotted({ name: 'Caixas para bolo' }))).toMatchObject({ amount: 1000, unit: 'piece' }));
 });
 
 describe('isOddPrice', () => {
@@ -88,8 +92,13 @@ describe('isOddPrice', () => {
     expect(odd(300, 1000, 'ml')).toBe(false);
     expect(odd(0.45, 50, 'g')).toBe(false);
   });
-  it('has no opinion about pieces, or while something is missing', () => {
-    expect(odd(0.01, 1, 'piece')).toBe(false);
+  it('looks at a piece', () => {
+    expect(odd(1, 100, 'piece')).toBe(true);
+    expect(odd(2, 100, 'piece')).toBe(false);
+    expect(odd(20, 1, 'piece')).toBe(false);
+    expect(odd(21, 1, 'piece')).toBe(true);
+  });
+  it('has no opinion while something is missing', () => {
     expect(isOddPrice({ price: null, amount: 1, unit: 'kg' })).toBe(false);
     expect(isOddPrice({ price: 1, amount: null, unit: 'kg' })).toBe(false);
     expect(isOddPrice({ price: 1, amount: 1, unit: null })).toBe(false);

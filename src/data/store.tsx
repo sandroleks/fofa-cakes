@@ -14,6 +14,7 @@ import type { Cake, Ingredient, ShownCake } from '../domain/types';
 import { forget, remember, remembered, whoIsHere, type Account, type Who } from './account';
 import { cachePersister, closeCache, ownsCache, purgeCaches } from './cache';
 import { dropStoredSession, forgetRefreshFailure, storedUserId, supabase } from './client';
+import { clearForms, readForms } from './forms';
 import { dropAllDrafts, dropDraft, dropIfSame, isUnsaved, keepDraft, readDrafts } from './drafts';
 import { withLimit } from './limit';
 import { deviceOutbox } from './outbox';
@@ -343,11 +344,13 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
     // She has confirmed that waiting changes are lost.
     await saver.discard();
     await dropAllTyped(account.id);
+    await clearForms(account.id);
     await who.leave();
     // Another tab may have stored something before it heard about this.
     await saver.discard();
     await dropAllDrafts(account.id);
     await dropAllTyped(account.id);
+    await clearForms(account.id);
   }, [client, saver, who, account.id]);
 
   const [typing] = useState(() => createTyping(account.id));
@@ -534,13 +537,16 @@ export function useSignOut() {
   const { account, saver, signOut } = useStore();
   /** What signing out would lose: drafts, and changes that aren't saved. */
   const unsaved = useCallback(async () => {
-    const [stored, { typed, damaged }] = await Promise.all([readDrafts(account.id), readTyped(account.id), saver.start()]);
+    const [stored, { typed, damaged }, forms] = await Promise.all([
+      readDrafts(account.id), readTyped(account.id), readForms(account.id), saver.start(),
+    ]);
     const now = saver.view();
     const drafts = stored.drafts.filter(({ cake }) => !now || isUnsaved(cake, now.cakes, now.settings));
     const names = [
       ...[...drafts, ...typed].map(({ cake }) => cake.name.trim() || 'a new cake'),
       ...[...stored.damaged, ...damaged].map(({ name }) => name?.trim() || UNREADABLE),
-      ...(stored.unreadable ? [UNREADABLE] : []),
+      ...forms.found.map(({ name }) => name),
+      ...(stored.unreadable || forms.damaged > 0 ? [UNREADABLE] : []),
       ...saver.unsaved(),
     ];
     return [...new Set(names)];

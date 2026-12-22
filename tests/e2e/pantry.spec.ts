@@ -7,6 +7,7 @@ import { costCake } from '../../src/domain/cost';
 import { eur } from '../../src/domain/format';
 import { shownKeep } from '../../src/domain/price';
 import type { Ingredient } from '../../src/domain/types';
+import { inDatabase, killable } from './browser';
 import { kept } from './device';
 import { expect, seed, test } from './session';
 
@@ -58,8 +59,8 @@ async function checkPage(page: Page) {
 test.describe('on every size', () => {
   test('shows what she paid, where, and the price per kilo', async ({ her: { page, client } }) => {
     await open(page, client);
-    await expect(row(page, CHEESE)).toHaveText(new RegExp(`${CHEESE.replaceAll(' ', '\\s')}\\s*3,19\\s€ for 300 g\\s*Pingo Doce\\s*10,63\\s€/kg`));
-    await expect(row(page, 'Eggs')).toContainText(/for 12 pc\s*Mercado do Bolhão\s*0,20\s€\/pc/);
+    await expect(row(page, CHEESE)).toHaveText(new RegExp(`${CHEESE.replaceAll(' ', '\\s')}\\s*3,19\\s€ for 300 g\\s*10,63\\s€/kg\\s*Pingo Doce`));
+    await expect(row(page, 'Eggs')).toContainText(/for 12 pc\s*0,20\s€\/pc\s*Mercado do Bolhão/);
     await expect(row(page, CHEESE).locator('svg')).toBeVisible();
     await expect(rows(page)).toHaveCount(8);
     await expect(find(page)).toHaveCount(0);
@@ -443,6 +444,184 @@ test.describe('the pantry', () => {
     await expect(row(next, BUTTER)).toContainText('2,49 €');
     await next.waitForTimeout(500);
     await expect(next.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('an open form survives when the whole browser is killed', async ({ her: { page, client } }, info) => {
+    await open(page, client);
+    const home = new URL(page.url()).origin;
+    const start = await killable(page, info.outputPath('browser'));
+    const first = await start();
+    try {
+      await first.page.goto(`${home}/pantry`);
+      await button(first.page, 'Add ingredient').click();
+      await field(first.page, 'Name').fill('Cocoa 200 g');
+      // Nothing may depend on a pause after the last letter.
+      await first.page.evaluate(() => { Object.assign(window, { setTimeout: () => 0 }); });
+      await field(first.page, 'What did you pay?').pressSequentially('3,99');
+      await expect.poll(() => inDatabase(first.page, 'fofa-forms', 'forms')).toContain('"price":3.99');
+    } finally {
+      await first.kill();
+    }
+    const second = await start();
+    try {
+      await second.page.goto(`${home}/pantry`);
+      await expect(second.page.getByText('You were adding Cocoa 200 g.')).toBeVisible();
+      await expect(field(second.page, 'Name')).toHaveValue('Cocoa 200 g');
+      await expect(field(second.page, 'What did you pay?')).toHaveValue('3,99');
+      await button(second.page, 'Save').click();
+      await expect(row(second.page, 'Cocoa')).toBeVisible();
+      await expect.poll(async () => stored(client, 'Cocoa 200 g')).toMatchObject({ price: 3.99, amount: 200, unit: 'g' });
+    } finally {
+      await second.kill();
+    }
+  });
+
+  test('nothing on the page moves when the form comes back, and it never replaces one she has just opened', async ({ her: { page, client } }) => {
+    await open(page, client);
+    await button(page, 'Add ingredient').tap();
+    await field(page, 'Name').fill('Cocoa');
+    // Every place of every card and of the page, at each drawing from the start.
+    await page.addInitScript(() => {
+      const seen = new Set<string>();
+      Object.assign(window, { seen });
+      const look = () => {
+        const cards = [...document.querySelectorAll('main li')].map((card) => {
+          const { top, left, width, height } = card.getBoundingClientRect();
+          return [top, left, width, height].map(Math.round).join(' ');
+        });
+        if (cards.length > 0) seen.add(`${window.scrollY} ${cards.join(', ')}`);
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    await page.reload();
+    await expect(field(page, 'Name')).toHaveValue('Cocoa');
+    await page.waitForTimeout(400);
+    const seen = await page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen].map((places) => places.split(/[ ,]+/).map(Number)));
+    // A font that arrives may shift it by a fraction, which rounds to 1 px.
+    expect(Math.max(...seen.flatMap((places) => places.map((value, index) => Math.abs(value - seen[0]![index]!))))).toBeLessThanOrEqual(1);
+    expect(new Set(seen.map((places) => places.length)).size).toBe(1);
+
+    // This phone is slow to read. Meanwhile she opens the butter. (As if the app was opened anew.)
+    await page.evaluate(() => sessionStorage.removeItem('fofa-forms-offered'));
+    await page.addInitScript(() => {
+      const openDatabase = indexedDB.open.bind(indexedDB);
+      indexedDB.open = (name: string, version?: number) => {
+        if (name !== 'fofa-forms') return openDatabase(name, version);
+        const request = {} as IDBOpenDBRequest;
+        setTimeout(() => {
+          const real = openDatabase(name, version);
+          for (const event of ['onupgradeneeded', 'onsuccess', 'onerror'] as const) {
+            Object.defineProperty(request, 'result', { configurable: true, get: () => real.result });
+            real[event] = (happened: Event) => (request[event] as ((happened: Event) => void) | null)?.(happened);
+          }
+        }, 1500);
+        return request;
+      };
+    });
+    await page.reload();
+    await row(page, BUTTER).tap();
+    await expect(field(page, 'Name')).toHaveValue(BUTTER);
+    await page.waitForTimeout(2500);
+    await expect(field(page, 'Name')).toHaveValue(BUTTER);
+    await expect(page.getByText(/^You were/)).toHaveCount(0);
+    // The other one waits for her next visit.
+    await page.goBack();
+    await page.getByRole('link', { name: 'Menu' }).tap();
+    await page.getByRole('link', { name: 'Pantry' }).tap();
+    await expect(field(page, 'Name')).toHaveValue('Cocoa');
+  });
+
+  test('an open form is offered once after a start, and again when she has typed', async ({ her: { page, client } }) => {
+    await open(page, client);
+    await button(page, 'Add ingredient').tap();
+    await field(page, 'Name').fill('Canela');
+    await page.reload();
+    await expect(page.getByText('You were adding Canela.')).toBeVisible();
+    await expect(field(page, 'Name')).toHaveValue('Canela');
+    // She leaves it at that.
+    await page.reload();
+    await expect(row(page, BUTTER)).toBeVisible();
+    await page.waitForTimeout(700);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    // It isn't lost: the next start offers it.
+    const next = await page.context().newPage();
+    await page.close();
+    await next.goto('/pantry');
+    await expect(field(next, 'Name')).toHaveValue('Canela');
+    await field(next, 'What did you pay?').fill('2');
+    await next.reload();
+    await expect(field(next, 'What did you pay?')).toHaveValue('2,00');
+    // The line belongs to the form, and goes with it.
+    await next.waitForTimeout(400);
+    await button(next, 'Close').tap();
+    await expect(next.getByText('You were adding Canela.')).toHaveCount(0);
+    // The panel's step in the history goes first.
+    await next.waitForTimeout(400);
+    await next.reload();
+    await next.waitForTimeout(700);
+    await expect(next.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('a form she is typing in is not offered in a second tab', async ({ her: { page, client } }) => {
+    await open(page, client);
+    await button(page, 'Add ingredient').tap();
+    await field(page, 'Name').fill('Canela');
+    const second = await page.context().newPage();
+    await second.goto('/pantry');
+    await expect(row(second, BUTTER)).toBeVisible();
+    await second.waitForTimeout(1000);
+    await expect(second.getByRole('dialog')).toHaveCount(0);
+    // Closed without a word, the first one leaves it to the next.
+    await page.close();
+    await second.reload();
+    await expect(field(second, 'Name')).toHaveValue('Canela');
+  });
+
+  test('an ingredient from a recipe still goes there when the pantry reopens it', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    const { cakes } = await loadWorkspace(client);
+    await page.goto(`/cakes/${cakes[0]!.id}/edit`);
+    await page.getByRole('combobox', { name: 'Add an ingredient' }).fill('Canela');
+    await page.getByRole('option', { name: /^Add/ }).tap();
+    await field(page, 'What did you pay?').fill('2');
+    // She has changed nothing else in the recipe, so nothing of it waits.
+    for (const visit of [1, 2]) {
+      const next = await page.context().newPage();
+      await page.close();
+      page = next;
+      await page.goto('/pantry');
+      await expect(page.getByText(`You were adding Canela to ${CAKE}.`), `visit ${visit}`).toBeVisible();
+    }
+    await field(page, 'Package amount').fill('40');
+    await page.getByRole('radio', { name: 'g', exact: true }).check();
+    await button(page, 'Save').tap();
+    await expect(page).toHaveURL(/\/cakes\/[\w-]+\/edit$/);
+    const recipe = page.getByRole('list', { name: 'Recipe' }).getByRole('listitem');
+    await expect(recipe).toHaveCount(6);
+    await expect(recipe.last()).toContainText('Canela');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect.poll(async () => stored(client, 'Canela')).toMatchObject({ price: 2, amount: 40, unit: 'g' });
+  });
+
+  test('a phone that can’t keep the form says so', async ({ her: { page, client } }) => {
+    await page.addInitScript(() => {
+      const put = Storage.prototype.setItem;
+      Storage.prototype.setItem = function setItem(key, value) {
+        if (key.startsWith('fofa-forms/')) throw new Error('full');
+        put.call(this, key, value);
+      };
+      const openDatabase = indexedDB.open.bind(indexedDB);
+      indexedDB.open = (name, version) => {
+        if (name === 'fofa-forms') throw new Error('refused');
+        return openDatabase(name, version);
+      };
+    });
+    await open(page, client, 'nothing');
+    await button(page, 'Add ingredient').tap();
+    await expect(page.getByText('This phone can’t keep what you type.')).toHaveCount(0);
+    await field(page, 'Name').fill('Cocoa');
+    await expect(form(page)).toContainText('This phone can’t keep what you type. Save before you close Fofa.');
   });
 
   test('a change on another device while the app was closed is still asked about', async ({ her: { page, client } }) => {
