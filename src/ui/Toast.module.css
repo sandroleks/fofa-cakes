@@ -27,7 +27,9 @@ body:has([data-cover]) .place:not(.inSheet) {
 /* The app's own line waits under a message. */
 body:has(.place:not(.inSheet) .toast) [data-line] { visibility: hidden; }
 body:has([data-cover='beside']) .place:not(.inSheet) { right: 64px; }
-body:has([data-cover]) .place:not(.inSheet) .toast { padding: 3px 2px 3px 16px; border-radius: 26px; }
+/* Undo has air of its own, so the words come close to it: an ordinary name fits at 390 px. */
+body:has([data-cover]) .place:not(.inSheet) .toast { gap: 2px; padding: 3px 4px 3px 14px; border-radius: 26px; }
+body:has([data-cover]) .place:not(.inSheet) .undo { padding: 0 9px; }
 body:has([data-cover]) .place:not(.inSheet) .text { padding: 0; font-size: 16px; line-height: 1.2; text-wrap: balance; }
 /* Any other long message: two lines are what the bar has room for. */
 body:has([data-cover]) .place:not(.inSheet) .text {
@@ -38,7 +40,7 @@ body:has([data-cover]) .place:not(.inSheet) .text {
 }
 /* Zoomed to twice the size: the words and Undo share what is left of the bar. */
 @media (max-width: 260px) {
-  body:has([data-cover]) .place:not(.inSheet) .toast { gap: 2px; padding-left: 12px; }
+  body:has([data-cover]) .place:not(.inSheet) .toast { padding-left: 12px; }
   body:has([data-cover]) .place:not(.inSheet) .undo { padding: 0 8px; }
   body:has([data-cover]) .place:not(.inSheet) .text { -webkit-line-clamp: 3; }
 }
