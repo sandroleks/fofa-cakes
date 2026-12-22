@@ -3,6 +3,7 @@
 import { ReceiptText } from 'lucide-react';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useLocation } from 'wouter';
 import { drawTicket, fileName, type TicketContent } from '../../artwork/ticket';
 import { useWorkspace } from '../../data/store';
 import { eur, numberText } from '../../domain/format';
@@ -12,22 +13,33 @@ import { PictureSheet } from '../../ui/PictureSheet';
 import { useToast } from '../../ui/Toast';
 import { dayText } from '../Menu/day';
 
-export function TicketButton({ cake }: { cake: Cake }) {
+/** `stop`: something on the page has to be put right first. It then shows her what, and says true. */
+export function TicketButton({ cake, stop }: { cake: Cake; stop?: () => boolean }) {
   const { costOf } = useWorkspace();
   const toast = useToast();
-  /** As the cake was when she asked for it. */
-  const [ticket, setTicket] = useState<TicketContent | null>(null);
+  const [, navigate] = useLocation();
+  /** The day she asked for it, while it is open. */
+  const [day, setDay] = useState<string | null>(null);
   const { problems, price } = costOf(cake);
 
+  // Nothing is sold for 0,00 €.
+  const possible = problems.length === 0 && price > 0;
+  if (day !== null && !possible) setDay(null);
+  /** As the cake is now, also when that changes while she looks at it. */
+  const ticket: TicketContent = {
+    name: cake.name, tin: cake.tinCm === null ? null : `${numberText(cake.tinCm)} cm tin`,
+    weight: cake.weightLabel, description: cake.description, date: day ?? '', price: eur(price),
+  };
+
   const make = () => {
-    if (problems.length > 0) {
-      toast({ text: 'Finish the recipe first.' });
-      return;
+    if (stop?.()) return;
+    if (possible) setDay(dayText());
+    else {
+      toast({
+        text: 'Finish the recipe first.', ahead: true,
+        next: { text: 'Edit recipe', on: '', run: () => navigate(`/cakes/${cake.id}/edit`) },
+      });
     }
-    setTicket({
-      name: cake.name, tin: cake.tinCm === null ? null : `${numberText(cake.tinCm)} cm tin`,
-      weight: cake.weightLabel, description: cake.description, date: dayText(), price: eur(price),
-    });
   };
   return (
     <>
@@ -35,10 +47,10 @@ export function TicketButton({ cake }: { cake: Cake }) {
       {/* Outside the bar of buttons, which gives a shape to everything in it. */}
       {createPortal(
         <PictureSheet
-          title="Ticket" low open={ticket !== null} onClose={() => setTicket(null)}
-          draw={async () => [await drawTicket(ticket!)]}
-          name={() => fileName('ticket', ticket!.name)}
-          describe={() => `Ticket for ${ticket!.name}, ${ticket!.price}`}
+          title="Ticket" low open={day !== null} onClose={() => setDay(null)} of={JSON.stringify(ticket)}
+          draw={async () => [await drawTicket(ticket)]}
+          name={() => fileName('ticket', ticket.name)}
+          describe={() => `Ticket for ${ticket.name}, ${ticket.price}`}
         />,
         document.body,
       )}

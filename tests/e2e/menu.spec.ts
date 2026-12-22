@@ -5,6 +5,7 @@ import type { Page } from '@playwright/test';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { saveCake } from '../../src/data/saveCake';
 import { loadWorkspace } from '../../src/data/workspace';
+import { inDatabase, killable } from './browser';
 import { kept } from './device';
 import { expect, seed, test } from './session';
 
@@ -27,7 +28,7 @@ const plain = (text: string) => text.replaceAll('\u00a0', ' ');
 const stored = async (client: SupabaseClient, name = CAKE) =>
   (await loadWorkspace(client)).cakes.find((cake) => cake.name === name)!;
 
-interface Row { name: string; type?: string; on_menu?: boolean; weight_label?: string; description?: string; my_price?: number; labour_hours?: number }
+interface Row { name: string; type?: string; on_menu?: boolean; weight_label?: string; description?: string; my_price?: number; labour_hours?: number; box?: number; energy?: number }
 async function add(client: SupabaseClient, cakes: Row[]) {
   const { error } = await client.from('cakes').insert(cakes.map((cake, index) => ({
     type: 'cake', box: 1.5, energy: 0.8, delivery: 0, labour_hours: 2, markup: 60, on_menu: false,
@@ -91,6 +92,24 @@ const seen = (page: Page) => pictures(page).evaluateAll((images) => Promise.all(
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data))).join();
 })));
 
+/** Drawings stay unfinished until the returned function is called. */
+async function holdPictures(page: Page) {
+  await page.evaluate(() => {
+    const before = HTMLCanvasElement.prototype.toBlob;
+    const waiting: (() => void)[] = [];
+    HTMLCanvasElement.prototype.toBlob = function toBlob(...args) { waiting.push(() => before.apply(this, args)); };
+    Object.assign(window, { release: () => { HTMLCanvasElement.prototype.toBlob = before; waiting.forEach((go) => go()); } });
+  });
+  return () => page.evaluate(() => (window as unknown as { release: () => void }).release());
+}
+
+/** She looks at the app again, and it reads everything anew. */
+async function refresh(page: Page) {
+  const read = page.waitForResponse('**/rest/v1/cakes*');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+  await read;
+}
+
 async function checkPage(page: Page) {
   const widths = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
   expect(widths[0]).toBeLessThanOrEqual(widths[1]!);
@@ -135,9 +154,38 @@ test.describe('on every size', () => {
     await expect(details(page, 'Lemon cake')).toBeVisible();
     // A calm form: two fields and Save.
     await expect(details(page, 'Lemon cake').getByRole('textbox')).toHaveCount(2);
-    await expect(details(page, 'Lemon cake')).toHaveText(/^Lemon cakeWeightDescriptionFresh and light\.16 of 160Save$/);
+    await expect(details(page, 'Lemon cake')).toHaveText(/^Lemon cakeWeightDescriptionFresh and light\.16 of 140Save$/);
     await oneMainButton(page, 'dialog');
     await checkPage(page);
+  });
+
+  test('before any cake has a text, one line says where it goes, and an ordinary name stays whole', async ({ her: { page, client } }, info) => {
+    await seed(client, 'sample');
+    await set(client, { on_menu: true, weight_label: '', description: '' });
+    await open(page);
+    const hint = page.getByText('Tap a cake to add its weight.');
+    await expect(hint).toBeVisible();
+    await expect(card(page)).toHaveAccessibleDescription('Weight and description');
+    if (info.project.name !== 'small') {
+      const lines = await cards(page).locator('[data-name]').evaluate((name) => Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight)));
+      expect(lines).toBe(1);
+    }
+    await checkPage(page);
+    await card(page).click();
+    await page.getByLabel('Description').fill('Creamy');
+    await button(page, 'Save').click();
+    await expect(hint).toHaveCount(0);
+  });
+
+  test('a cake that is off keeps its colours', async ({ her: { page, client } }) => {
+    await add(client, SIX.map((cake, index) => ({ ...cake, on_menu: index === 0 })));
+    await open(page);
+    const looks = await cards(page).evaluateAll((items) => items.slice(0, 2).map((item) => {
+      const picture = item.querySelector('[data-look]')!;
+      const { filter, opacity } = getComputedStyle(picture);
+      return { filter, paler: Number(opacity) < 1 };
+    }));
+    expect(looks).toEqual([{ filter: 'none', paler: false }, { filter: 'none', paler: true }]);
   });
 
   test('forty cakes with long names stay in line, and each switch has room', async ({ her: { page, client } }) => {
@@ -272,9 +320,9 @@ test.describe('the menu', () => {
     await card(page).tap();
     await page.getByLabel('Weight').fill('1,2 kg');
     await page.getByLabel('Description').fill('Burnt top, creamy middle.');
-    await expect(details(page).getByText('25 of 160')).toBeVisible();
+    await expect(details(page).getByText('25 of 140')).toBeVisible();
     // Said only when there is little left.
-    await expect(details(page).getByText('of 40')).toHaveCount(0);
+    await expect(details(page).getByText('of 34')).toHaveCount(0);
     await button(page, 'Save').tap();
     await expect(details(page)).toHaveCount(0);
     await expect(card(page)).toContainText('1,2 kg');
@@ -293,24 +341,39 @@ test.describe('the menu', () => {
     await expect.poll(async () => (await stored(client)).weightLabel).toBe('');
   });
 
-  test('text that is too long says so, and can’t be saved', async ({ her: { page, client } }) => {
+  test('text that is too long for a poster says so, and can’t be saved', async ({ her: { page, client } }) => {
     await seed(client, 'sample');
     await open(page);
     await card(page).tap();
-    await page.getByLabel('Weight').fill('x'.repeat(41));
-    await expect(details(page).getByText('41 of 40')).toBeVisible();
-    // Counted as the database does: this is one sign.
-    await page.getByLabel('Description').fill('🍋'.repeat(161));
+    await page.getByLabel('Weight').fill('x'.repeat(35));
+    await expect(details(page).getByText('35 of 34')).toBeVisible();
+    // Two lines of 70 signs. What a long word leaves empty on the first one is used up too.
+    const long = `${'Creamy and light. '.repeat(3)}${'a'.repeat(30)} ${'b'.repeat(62)}`;
+    await page.getByLabel('Description').fill(long);
+    await expect(details(page).getByText('202 of 140')).toBeVisible();
     await button(page, 'Save').tap();
-    await expect(details(page)).toContainText('Keep the weight to 40 characters.');
-    await expect(details(page)).toContainText('Keep the description to 160 characters.');
+    await expect(details(page)).toContainText('Keep it to 34 characters, so that the price fits beside it.');
+    await expect(details(page)).toContainText('Too long for a poster. It has room for two lines.');
     await expect(page.getByLabel('Weight')).toBeFocused();
     await checkPage(page);
-    await page.getByLabel('Weight').fill('x'.repeat(40));
-    await page.getByLabel('Description').fill('🍋'.repeat(160));
+    await page.getByLabel('Weight').fill('x'.repeat(34));
+    await page.getByLabel('Description').fill(`${'a'.repeat(70)} ${'b'.repeat(69)}`);
     await button(page, 'Save').tap();
-    await expect.poll(async () => (await stored(client)).description).toBe('🍋'.repeat(160));
+    await expect.poll(async () => (await stored(client)).weightLabel).toBe('x'.repeat(34));
     await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+
+  test('an old text that is too long doesn’t stop her from changing the other one', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    const weight = 'about 3,5 kg, enough for 24 slices ok';
+    await set(client, { weight_label: weight, description: '' });
+    await open(page);
+    await card(page).tap();
+    await expect(details(page)).toContainText('Posters show only the beginning.');
+    await page.getByLabel('Description').fill('Creamy');
+    await button(page, 'Save').tap();
+    await expect.poll(async () => (await stored(client)).description).toBe('Creamy');
+    expect((await stored(client)).weightLabel).toBe(weight);
   });
 
   test('what she typed is not lost: closed by accident, or a reload', async ({ her: { page, client } }) => {
@@ -333,6 +396,75 @@ test.describe('the menu', () => {
     await expect(details(page)).toHaveCount(0);
   });
 
+  test('Undo from another page goes back to the panel, with what she typed', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await open(page);
+    await card(page).tap();
+    await page.getByLabel('Weight').fill('2 kg');
+    await page.goBack();
+    await page.getByRole('link', { name: 'Pantry' }).tap();
+    await expect(page.getByRole('heading', { level: 1, name: 'Pantry' })).toBeVisible();
+    await button(page, 'Undo').tap();
+    await expect(page).toHaveURL('/menu');
+    await expect(page.getByLabel('Weight')).toHaveValue('2 kg');
+    await button(page, 'Save').tap();
+    await expect.poll(async () => (await stored(client)).weightLabel).toBe('2 kg');
+  });
+
+  test('a cake deleted elsewhere while its panel is open: she is told, and keeps her text', async ({ her: { page, client }, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await seed(client, 'sample');
+    await add(client, SIX.slice(0, 2));
+    await open(page);
+    // Nothing typed: only told.
+    await card(page, 'Napoleon').tap();
+    await set(client, { deleted_at: new Date().toISOString() }, 'Napoleon');
+    await refresh(page);
+    await expect(page.getByRole('alert')).toContainText('Napoleon was deleted on another device.');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    await card(page).tap();
+    await page.getByLabel('Weight').fill('2 kg');
+    await page.getByLabel('Description').fill('Baked this morning');
+    await set(client, { deleted_at: new Date().toISOString() });
+    await refresh(page);
+    const gone = page.getByRole('dialog', { name: 'Basque cheesecake was deleted on another device' });
+    await expect(gone).toContainText('2 kg');
+    await expect(gone).toContainText('Baked this morning');
+    await checkPage(page);
+    await button(page, 'Copy my text').tap();
+    await expect(button(page, 'Copied')).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('2 kg\nBaked this morning');
+    await button(page, 'Close').tap();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('what she types survives a killed browser, and goes when she signs out', async ({ her: { page, client, account } }, info) => {
+    await seed(client, 'sample');
+    await set(client, { weight_label: '' });
+    await open(page);
+    const start = await killable(page, info.outputPath('browser'));
+    const first = await start();
+    await first.page.goto(`${info.project.use.baseURL}/menu`);
+    await card(first.page).click();
+    await first.page.getByLabel('Description').fill('Half a sent');
+    await expect.poll(() => inDatabase(first.page, 'fofa-menu-text', 'texts')).toContain('Half a sent');
+    await first.kill();
+    const second = await start();
+    await second.page.goto(`${info.project.use.baseURL}/menu`);
+    await expect(second.page.getByLabel('Description')).toHaveValue('Half a sent');
+    // Signing out names it, and leaves nothing.
+    await second.page.goto(`${info.project.use.baseURL}/settings`);
+    await second.page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(second.page.getByRole('dialog', { name: 'Unsaved changes' })).toContainText(CAKE);
+    await second.page.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click();
+    await expect(second.page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
+    expect(await inDatabase(second.page, 'fofa-menu-text', 'texts')).not.toContain('Half a sent');
+    expect(await second.page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain('Half a sent');
+    expect(account.id).toBeTruthy();
+    await second.kill();
+  });
+
   test('nothing chosen: it says what to do', async ({ her: { page, client } }) => {
     await seed(client, 'sample');
     await set(client, { on_menu: false });
@@ -341,6 +473,9 @@ test.describe('the menu', () => {
     await make(page).tap();
     await expect(page.getByText('Choose at least one cake.')).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
+    // She has: nothing contradicts her.
+    await toggle(page).tap();
+    await expect(page.getByText('Choose at least one cake.')).toHaveCount(0);
   });
 
   test('a cake without a price can’t go on a poster, and she is told', async ({ her: { page, client } }) => {
@@ -411,6 +546,25 @@ test.describe('the menu', () => {
     await expect(page.getByText('Unsaved changes')).toHaveCount(0);
   });
 
+  test('“Text not saved” goes away when she puts the old text back', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await set(client, { weight_label: '900 g' });
+    await open(page);
+    await page.route(SAVE, (route) => route.fulfill({ status: 400, json: { code: '23514', message: 'no' } }));
+    await card(page).tap();
+    await page.getByLabel('Weight').fill('1,2 kg');
+    await button(page, 'Save').tap();
+    await expect(card(page)).toContainText('Text not saved');
+    await card(page).tap();
+    await page.getByLabel('Weight').fill('900 g');
+    await button(page, 'Save').tap();
+    await expect(card(page)).not.toContainText('Text not saved');
+    await page.getByRole('link', { name: 'Cakes' }).tap();
+    await expect(main(page).getByRole('link').filter({ hasText: CAKE })).toBeVisible();
+    await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+    await expect(page.getByText(/^Couldn’t save your change/)).toHaveCount(0);
+  });
+
   test('changed on another device: what she didn’t touch stays, and nothing is asked', async ({ her: { page, client } }) => {
     await seed(client, 'sample');
     await set(client, { on_menu: false, weight_label: '900 g' });
@@ -437,7 +591,7 @@ test.describe('the menu', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
-  for (const [answer, weight] of [['Mine: 1,2 kg', '1,2 kg'], ['Other device: 1 kg', '1 kg']] as const) {
+  for (const [answer, weight] of [['Use mine', '1,2 kg'], ['Use the other', '1 kg']] as const) {
     test(`the same text changed on both devices: ${answer}`, async ({ her: { page, client } }) => {
       await seed(client, 'sample');
       await set(client, { weight_label: '900 g', description: '' });
@@ -449,6 +603,10 @@ test.describe('the menu', () => {
       await button(page, 'Save').tap();
       const question = page.getByRole('dialog', { name: 'Which one is right?' });
       await expect(question).toBeVisible();
+      // Both in full, to read before she chooses.
+      await expect(question).toContainText('Yours');
+      await expect(question.getByText('1,2 kg', { exact: true })).toBeVisible();
+      await expect(question.getByText('1 kg', { exact: true })).toBeVisible();
       expect((await stored(client)).weightLabel).toBe('1 kg');
       await checkPage(page);
       await button(page, answer).tap();
@@ -577,6 +735,98 @@ test.describe('posters', () => {
     expect(await page.evaluate(() => (window as unknown as { count: { taps: number } }).count.taps)).toBe(6);
   });
 
+  for (const price of [9, 148, 1234.5, 9999.99, 12345.67]) {
+    test(`a price of ${price} is whole on the poster, whatever the weight`, async ({ her: { page, client } }) => {
+      await watchDrawing(page);
+      const words = 'about 2,5 kg, enough for 16 to 20 slices';
+      await add(client, [...[0, 5, 28, 31, 32, 33, 34, 35, 36, 40].map((length) => ({ name: `L${length}`, on_menu: true, my_price: price, weight_label: words.slice(0, length) })),
+        // Wider than other signs.
+        { name: 'Wide', on_menu: true, my_price: price, weight_label: '🍰'.repeat(40) }]);
+      await open(page);
+      await make(page).tap();
+      await expect(pictures(page)).toHaveCount(3);
+      const lines = (await drawn(page)).split('\n');
+      const priced = lines.filter((line) => line.includes('  ·  ') || /^[\d ]+,\d\d €$/.test(line));
+      expect(priced).toHaveLength(11);
+      const whole = new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR' }).format(price).replaceAll('\u00a0', ' ');
+      expect(priced.filter((line) => !line.endsWith(whole))).toEqual([]);
+      // One that fits is left alone, and she is told about the others.
+      expect(priced.some((line) => line.startsWith(`${words.slice(0, 28).trimEnd()}  `) || line.startsWith(words.slice(0, 28)))).toBe(true);
+      await expect(posters(page).getByText(/shortened to fit/)).toBeInViewport({ ratio: 0.99 });
+      await expect(posters(page)).toContainText(/The text of (L40 and Wide|\d cakes) is shortened to fit/);
+    });
+  }
+
+  test('a cake without costs and without a price isn’t sold for 0,00 €', async ({ her: { page, client } }) => {
+    await add(client, [{ name: 'Nothing yet', on_menu: true, box: 0, energy: 0, labour_hours: 0 }, SIX[0]!]);
+    await open(page);
+    await expect(card(page, 'Nothing yet')).toContainText('Finish the recipe first.');
+    await expect(card(page, 'Nothing yet')).not.toContainText('€');
+    await make(page).tap();
+    await expect(posters(page)).toContainText('Nothing yet isn’t on it.');
+  });
+
+  test('the posters are drawn again when something changes, and Share waits for it', async ({ her: { page, client } }) => {
+    await watchDrawing(page);
+    await sharing(page, true);
+    await add(client, SIX);
+    await open(page);
+    await make(page).tap();
+    await expect(button(page, 'Share')).toBeEnabled();
+    const before = await seen(page);
+    const release = await holdPictures(page);
+    await set(client, { my_price: 55 }, 'Lemon cake');
+    await refresh(page);
+    await expect(button(page, 'Share')).toBeDisabled();
+    await expect(button(page, 'Save picture')).toBeDisabled();
+    await release();
+    await expect(button(page, 'Share')).toBeEnabled();
+    expect(await seen(page)).not.toEqual(before);
+    expect(await drawn(page)).toContain('55,00 €');
+    await button(page, 'Share').tap();
+    await expect.poll(async () => (await shared(page)).length).toBe(1);
+    expect((await shared(page))[0]!.bytes).toEqual(await seen(page));
+  });
+
+  test('a tap shows a poster as wide as the screen, with what is true by then', async ({ her: { page, client } }) => {
+    await add(client, [...SIX, { name: 'Sixth', on_menu: true }]);
+    await open(page);
+    await make(page).tap();
+    await expect(pictures(page)).toHaveCount(2);
+    await button(page, 'Look closer').first().tap();
+    const large = page.getByRole('dialog', { name: 'Menu poster 1 of 2' });
+    await expect(large).toBeVisible();
+    const { width } = (await large.getByRole('img').boundingBox())!;
+    expect(width).toBeGreaterThanOrEqual(389);
+    await checkPage(page);
+    // It scrolls, and two fingers may make it larger still.
+    expect(await large.evaluate((dialog) => {
+      const scroller = dialog.querySelector('[data-scroll]')!;
+      return [scroller.scrollHeight > 844 || scroller.scrollHeight >= 690, getComputedStyle(scroller).touchAction];
+    })).toEqual([true, 'auto']);
+    const address = await large.getByRole('img').getAttribute('src');
+    await set(client, { my_price: 77 }, 'Lemon cake');
+    await refresh(page);
+    await expect.poll(() => large.getByRole('img').getAttribute('src')).not.toBe(address);
+    // Back goes to the panel, not away from it.
+    await page.goBack();
+    await expect(large).toHaveCount(0);
+    await expect(posters(page)).toBeVisible();
+    await page.goBack();
+    await expect(posters(page)).toHaveCount(0);
+  });
+
+  test('Share comes back when the phone never answers', async ({ her: { page, client } }) => {
+    await sharing(page, true);
+    await page.addInitScript(() => Object.defineProperty(navigator, 'share', { configurable: true, value: () => new Promise(() => {}) }));
+    await add(client, SIX);
+    await open(page);
+    await make(page).tap();
+    await button(page, 'Share').tap();
+    await expect(button(page, 'Share')).toBeDisabled();
+    await expect(button(page, 'Share')).toBeEnabled({ timeout: 6000 });
+  });
+
   test('swiping shows the next one', async ({ her: { page, client } }) => {
     await add(client, [...SIX, { name: 'Sixth', on_menu: true }]);
     await open(page);
@@ -620,6 +870,23 @@ test.describe('posters', () => {
     // Only pictures: some apps would post a title as text.
     expect(one!.keys).toEqual(['files']);
     expect(sent).toEqual([]);
+  });
+
+  test('a double tap on “Make 1 poster” opens it, and doesn’t close or share it', async ({ her: { page, client } }) => {
+    await sharing(page, true);
+    await add(client, SIX);
+    await open(page);
+    const { x, y, width, height } = (await make(page).boundingBox())!;
+    for (const pause of [60, 150, 250]) {
+      await page.touchscreen.tap(x + width / 2, y + height / 2);
+      await page.waitForTimeout(pause);
+      await page.touchscreen.tap(x + width / 2, y + height / 2);
+      await page.waitForTimeout(500);
+      await expect(pictures(page)).toHaveCount(1);
+      await page.goBack();
+      await expect(posters(page)).toHaveCount(0);
+    }
+    expect(await shared(page)).toEqual([]);
   });
 
   for (const [error, says] of [['AbortError', false], ['NotAllowedError', true]] as const) {
@@ -674,8 +941,13 @@ test.describe('a ticket', () => {
     await set(client, { weight_label: '1,2 kg', description: 'Burnt top, creamy middle.' });
     await openCake(page);
     await expect(page.getByRole('link', { name: 'Edit recipe' })).toBeVisible();
+    const place = (await button(page, 'Ticket').boundingBox())!;
     await button(page, 'Ticket').tap();
+    // As soon as the picture is there, and with the finger where it was: "Share" lies there too.
     await button(page, 'Share').tap();
+    const share = (await button(page, 'Share').boundingBox())!;
+    expect(share.x).toBeLessThan(place.x + place.width);
+    expect(place.x).toBeLessThan(share.x + share.width);
     await expect.poll(async () => (await shared(page)).length).toBe(1);
     const [one] = await shared(page);
     expect(one!.names).toEqual(['fofa-basque-cheesecake.png']);
@@ -707,6 +979,59 @@ test.describe('a ticket', () => {
     await expect.poll(async () => (await stored(client)).myPrice).toBe(72);
   });
 
+  for (const wrong of ['0', '12abc', '-5']) {
+    test(`none while the price field holds ${wrong}: the field says what to do`, async ({ her: { page, client } }) => {
+      await seed(client, 'sample');
+      await openCake(page);
+      const field = page.getByLabel('What will you charge?');
+      await field.fill(wrong);
+      await button(page, 'Ticket').tap();
+      await expect(field).toBeFocused();
+      await expect(main(page).getByText(/^Enter a price/)).toBeVisible();
+      await expect(ticket(page)).toHaveCount(0);
+      // Put right, it works.
+      await field.fill('72');
+      await button(page, 'Ticket').tap();
+      await expect(ticket(page)).toBeVisible();
+    });
+  }
+
+  test('an open ticket follows the price', async ({ her: { page, client } }) => {
+    await watchDrawing(page);
+    await sharing(page, true);
+    await seed(client, 'sample');
+    await openCake(page);
+    await button(page, 'Ticket').tap();
+    await expect(button(page, 'Share')).toBeEnabled();
+    const release = await holdPictures(page);
+    await set(client, { my_price: 80 });
+    await refresh(page);
+    await expect(button(page, 'Share')).toBeDisabled();
+    await release();
+    await expect(button(page, 'Share')).toBeEnabled();
+    expect(await drawn(page)).toContain('80,00 €');
+    await button(page, 'Share').tap();
+    await expect.poll(async () => (await shared(page)).length).toBe(1);
+    expect((await shared(page))[0]!.bytes).toEqual(await seen(page));
+  });
+
+  test('a refused price doesn’t stay on an open ticket', async ({ her: { page, client } }) => {
+    await watchDrawing(page);
+    await seed(client, 'sample');
+    await openCake(page);
+    let refuse = () => {};
+    const waits = new Promise<void>((done) => { refuse = done; });
+    await page.route(SAVE, async (route) => { await waits; await route.fulfill({ status: 400, json: { code: '23514', message: 'no' } }); });
+    await page.getByLabel('What will you charge?').fill('72');
+    await button(page, 'Ticket').tap();
+    await expect(pictures(page)).toHaveCount(1);
+    expect(await drawn(page)).toContain('72,00 €');
+    const old = await seen(page);
+    refuse();
+    await expect.poll(async () => (await seen(page))[0]).not.toBe(old[0]);
+    expect((await drawn(page)).split('\n').findLast((line) => line.endsWith('€'))).toBe('64,89 €');
+  });
+
   test('a cake with problems can’t make one', async ({ her: { page, client } }) => {
     await seed(client, 'sample');
     const cake = await stored(client);
@@ -716,6 +1041,8 @@ test.describe('a ticket', () => {
     await expect(page.getByText('Finish the recipe first.')).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await checkPage(page);
+    await button(page, 'Edit recipe').tap();
+    await expect(page).toHaveURL(`/cakes/${cake.id}/edit`);
   });
 });
 

@@ -1,5 +1,6 @@
 /* Closer to the title than a field would be. */
 .count { margin-top: -10px; color: var(--muted); font-weight: 500; }
+.count p + p { margin-top: 2px; font-size: 15px; font-weight: 400; }
 @media (max-width: 385px) { .make { padding: 4px 14px; } }
 /* Zoomed to twice the size: in two lines, so that it fits beside Settings in the top bar. */
 @media (max-width: 260px) {
@@ -8,9 +9,14 @@
 }
 .search { padding: 0 var(--gutter); }
 
-/* On the menu: in full colour. Off: pale, and the switch says it too. */
-.picture { display: block; transition: opacity 150ms ease-out, filter 150ms ease-out; }
-.faded { opacity: 0.55; filter: grayscale(0.7); }
+/* A little smaller than on the cakes' own page: beside the switch, "Basque cheesecake" then stays on one line. */
+@media (min-width: 261px) {
+  .cards li > div > button:first-child { grid-template-columns: clamp(68px, 53.3cqi - 111px, 80px) minmax(0, 1fr); gap: 12px; padding-right: 8px; }
+}
+
+/* On the menu: in full colour. Off: the same colours, only paler, and the switch says it too. */
+.picture { display: block; transition: opacity 150ms ease-out; }
+.faded { opacity: 0.5; }
 .cards li:has([role='switch'][aria-checked='false']) :is([data-name], .price) { color: var(--muted); }
 .price { font-size: 22px; font-weight: 800; line-height: 1.3; white-space: nowrap; }
 .missing { color: var(--muted); font-weight: 500; line-height: 1.3; }
@@ -53,4 +59,6 @@
 .empty h2 { font-size: 22px; font-weight: 700; }
 .empty p { margin-bottom: 12px; color: var(--muted); text-wrap: balance; }
 
-.answers { display: flex; flex-direction: column; gap: 10px; overflow-wrap: anywhere; }
+.block { padding: 12px 16px; border-radius: var(--radius-field); background: var(--field); overflow-wrap: anywhere; }
+.block h3 { margin-bottom: 2px; color: var(--muted); font-size: 15px; font-weight: 600; }
+.block p + p { margin-top: 6px; }

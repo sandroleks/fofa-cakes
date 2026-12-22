@@ -11,6 +11,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { useLocation } from 'wouter';
+import { forgetTap } from './doubleTap';
 
 interface Entry {
   /** There is an earlier screen of this app to go back to. */
@@ -108,6 +109,7 @@ window.addEventListener('popstate', (event) => {
     // Forward, onto the step of a sheet that is gone.
     travelBack(depth() - layers.length);
   } else {
+    forgetTap();
     closeSheets(depth());
   }
   // Android's and iOS's back gestures may have animated the change themselves.

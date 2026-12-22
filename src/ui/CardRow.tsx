@@ -31,6 +31,8 @@ export type CardRowProps = {
   footer?: ReactNode;
   /** A control of its own at the right, such as a switch. A tap there doesn't open the card. */
   side?: ReactNode;
+  /** What a tap opens, for screen readers, when the name doesn't say it. */
+  describe?: string;
   /** From `useOpened`, when the card opens a CoverPage. */
   moves?: Moves;
 } & (
@@ -41,7 +43,7 @@ export type CardRowProps = {
 );
 
 export function CardRow({
-  name, shownName, tint, picture, note, value, footer, side, moves, href, onOpen, onClick,
+  name, shownName, tint, picture, note, value, footer, side, describe, moves, href, onOpen, onClick,
 }: CardRowProps) {
   const content = (
     <>
@@ -66,8 +68,8 @@ export function CardRow({
     <li className={styles.item}>
       <div className={styles.card}>
         {href !== undefined
-          ? <Link href={href} onClick={onOpen} className={styles.main}>{content}</Link>
-          : <button type="button" onClick={onClick} className={styles.main}>{content}</button>}
+          ? <Link href={href} onClick={onOpen} className={styles.main} aria-description={describe}>{content}</Link>
+          : <button type="button" onClick={onClick} className={styles.main} aria-description={describe}>{content}</button>}
         {side && <div className={styles.side}>{side}</div>}
       </div>
     </li>

@@ -3,7 +3,8 @@
 // card of the page behind.
 //
 // Only taps in the same place are ignored. A quick tap somewhere else is meant, so
-// "Save" and then "Add ingredient" works as fast as she is.
+// "Save" and then "Add ingredient" works as fast as she is. What stands inside `data-meant` is
+// never ignored: buttons that can only be used once she sees what they are about.
 
 /** For this long after a panel has opened or closed, in ms. */
 const WAIT = 350;
@@ -27,6 +28,7 @@ function ignore(event: MouseEvent) {
   }
   // Without a pointer: Enter, a screen reader, or code.
   if (event.type === 'click' && event.detail === 0) return;
+  if (event.target instanceof Element && event.target.closest('[data-meant]')) return;
   if (Math.hypot(event.clientX - guard.x, event.clientY - guard.y) > NEAR) return;
   event.preventDefault();
   event.stopImmediatePropagation();
@@ -38,6 +40,11 @@ window.addEventListener('mousedown', ignore, true);
 window.addEventListener('click', ignore, true);
 window.addEventListener('pointerdown', onDown, true);
 window.addEventListener('keydown', () => { last = null; }, true);
+
+/** She went back with the phone's own button or gesture. The next tap is a new one, wherever it is. */
+export function forgetTap(): void {
+  last = null;
+}
 
 /** Call it when a panel opens or closes. After a tap, more taps in that place are ignored for a moment. */
 export function ignoreDoubleTap(): void {

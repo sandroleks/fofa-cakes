@@ -149,7 +149,15 @@ export function useMenuChange() {
     else if (keysOf(fields).length > 0) void change(theirs.id, fields);
   };
 
-  return { change, clash, answer, refused };
+  /** She keeps the stored text after all. */
+  const giveUp = (id: string) => {
+    const mine = refused.get(id);
+    if (!mine) return;
+    forgetRefused(id);
+    void save.giveUp(mine);
+  };
+
+  return { change, clash, answer, refused, giveUp };
 }
 
 /** What she changed and another device changed too, to something else. */
