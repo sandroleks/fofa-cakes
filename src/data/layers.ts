@@ -24,7 +24,7 @@ export type Change =
    */
   | { type: 'restore'; kind: Kind; id: string; cake?: ShownCake; index?: number; over?: boolean };
 
-/** How a change to an ingredient or her usual costs is compared, part by part (conflicts.ts). */
+/** How a change to an ingredient or her usual costs is compared, part by part (rows.ts). */
 interface Compared {
   /** It only ever goes over `from`, also the first time. */
   compares?: boolean;
