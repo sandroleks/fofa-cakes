@@ -209,6 +209,12 @@ test.describe('the form', () => {
     await button(page, 'Save').click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByLabel(`Amount of ${FLOUR}`)).toHaveCount(0);
+
+    // The focus goes back to the button, and the same Enter must not press it.
+    await button(page, 'Change flour').click();
+    await page.keyboard.press('Enter');
+    await expect(button(page, 'Change flour')).toBeFocused();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
   test('warns before a unit that her cakes can’t use', async ({ her: { page, client } }) => {

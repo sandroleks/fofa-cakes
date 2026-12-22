@@ -9,7 +9,7 @@
 // shell tells her. When the panel closes the focus goes back to what opened it: to put it
 // elsewhere, do so in an effect of what `onSaved` adds.
 import { Trash2 } from 'lucide-react';
-import { useId, useRef, useState, type RefObject } from 'react';
+import { useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { useSave, useWorkspace } from '../../data/store';
 import { amountText, eur, unitPriceText, unitText } from '../../domain/format';
 import { packageIn, usualUnit } from '../../domain/package';
@@ -192,13 +192,6 @@ export function IngredientForm({ start, onSaved, onClose, another, onDelete, loc
     const empty = { name: name.trim() === '', price: price === null, amount: amount === null, note: !stored && note.trim() === '' };
     return order.slice(order.indexOf(field) + 1).find((other) => empty[other]);
   };
-  const keys = (field: Fields) => ({
-    ref: refs[field],
-    readOnly: Boolean(locked),
-    enterKeyHint: following(field) ? 'next' as const : 'done' as const,
-    onBlur: () => leave(field),
-    'data-autofocus': locked ? undefined : focusFirst(field),
-  });
   const enter = (field: Fields) => {
     if (locked) return;
     // The name may fill in the package, which is then not empty.
@@ -206,7 +199,19 @@ export function IngredientForm({ start, onSaved, onClose, another, onDelete, loc
     if (next) refs[next].current?.focus();
     else submit(Boolean(another));
   };
-
+  const keys = (field: Fields) => ({
+    ref: refs[field],
+    readOnly: Boolean(locked),
+    enterKeyHint: following(field) ? 'next' as const : 'done' as const,
+    onBlur: () => leave(field),
+    onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
+      if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+      // Or the same key would also press the button that gets the focus back.
+      event.preventDefault();
+      enter(field);
+    },
+    'data-autofocus': locked ? undefined : focusFirst(field),
+  });
   const perUnit = unitPriceText({ price: price ?? NaN, amount, unit });
   const uses = usesInOtherUnits(id, unit);
   const both = question?.about === 'both' && stored ? bothChanged(typed, stored) : [];
@@ -224,7 +229,6 @@ export function IngredientForm({ start, onSaved, onClose, another, onDelete, loc
                 {...keys('name')} id={fieldId} aria-describedby={describedBy} aria-invalid={shown('name') ? true : undefined}
                 type="text" autoComplete="off" autoCapitalize="sentences" spellCheck={false}
                 value={name} onChange={(event) => change({ name: event.target.value })}
-                onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) enter('name'); }}
               />
             )}
           </Field>
@@ -232,12 +236,12 @@ export function IngredientForm({ start, onSaved, onClose, another, onDelete, loc
         <div className={styles.pair}>
           <NumberField
             {...keys('price')} label="What did you pay?" format="price" unit="€" resetKey={round}
-            value={price} error={shown('price')} onEnter={() => enter('price')}
+            value={price} error={shown('price')}
             onChange={(value, valid) => change({ price: value }, { price: !valid })}
           />
           <NumberField
             {...keys('amount')} label="Package amount" unit={unitText(unit)} resetKey={round}
-            value={amount} error={shown('amount')} onEnter={() => enter('amount')}
+            value={amount} error={shown('amount')}
             onChange={(value, valid) => change({ amount: value }, { amount: !valid })}
           />
         </div>
@@ -264,7 +268,6 @@ export function IngredientForm({ start, onSaved, onClose, another, onDelete, loc
               {...keys('note')} id={fieldId} type="text" list={shops} autoComplete="off" autoCapitalize="words" spellCheck={false}
               value={note} onChange={(event) => change({ note: event.target.value })}
               onFocus={(event) => event.target.select()}
-              onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) enter('note'); }}
             />
           )}
         </Field>
