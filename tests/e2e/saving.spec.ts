@@ -6,6 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadWorkspace } from '../../src/data/workspace';
 import { newCake } from '../../src/domain/recipe';
 import { DEFAULT_SETTINGS, type Ingredient, type ShownCake } from '../../src/domain/types';
+import { ownBrowser } from './browser';
 import { api, cutOff, onDevice, reconnect, sessionFor } from './device';
 import type {} from './harness/main';
 import { expect, seed, test } from './session';
@@ -597,6 +598,82 @@ test.describe('a price', () => {
       await expect(unfinished(next)).toHaveCount(0);
     });
   }
+
+  test('half typed survives when the whole browser is killed', async ({ her: { page, client } }, info) => {
+    await openPrice(page, client);
+    const session = await page.evaluate(() => Object.entries(localStorage).find(([key]) => key.endsWith('-auth-token'))!);
+    const folder = info.outputPath('browser');
+    /** A browser with a folder of its own, that can be killed as a phone does it. */
+    const start = async () => {
+      const browser = await ownBrowser(folder);
+      const own = await browser.context.newPage();
+      await own.addInitScript(([key, value]) => localStorage.setItem(key, value), session);
+      await ready(own, FIELD);
+      return { ...browser, page: own };
+    };
+    const first = await start();
+    try {
+      await first.page.getByLabel('Her price').fill('');
+      await first.page.getByLabel('Her price').pressSequentially('75');
+      // As soon as IndexedDB has the last key. localStorage is then not on the disk yet.
+      await expect.poll(() => first.page.evaluate(() => new Promise<unknown>((resolve) => {
+        const open = indexedDB.open('fofa-typed');
+        open.onsuccess = () => {
+          const rows = open.result.transaction('typed').objectStore('typed').getAll();
+          rows.onsuccess = () => { open.result.close(); resolve(rows.result.map((row: { price?: number }) => row.price)); };
+        };
+      }))).toEqual([75]);
+    } finally {
+      await first.kill();
+    }
+    const second = await start();
+    try {
+      await expect(unfinished(second.page)).toContainText(`Use 75 for ${CAKE}`);
+      expect((await stored(client)).myPrice).toBe(65);
+    } finally {
+      await second.kill();
+    }
+  });
+
+  test('going to another page of Fofa finishes it, once, without a question', async ({ her: { page, client } }) => {
+    const version = await openPrice(page, client);
+    await type(page, '75');
+    await page.getByRole('button', { name: 'Leave this cake' }).evaluate((button: HTMLElement) => button.click());
+    await expect(field(page)).toHaveCount(0);
+    await expect(unfinished(page)).toHaveCount(0);
+    await expect.poll(async () => stored(client)).toMatchObject({ myPrice: 75, version: version + 1 });
+    await expect(row(page)).toContainText(`version ${version + 1}`);
+    await expect(unfinished(page)).toHaveCount(0);
+  });
+
+  test('what can’t be read any more is said at the start, once', async ({ her: { page, client, account } }) => {
+    await openPrice(page, client);
+    await page.evaluate((id) => localStorage.setItem(`fofa-typed/${id}/x`, '{"cake":'), account.id);
+    await page.reload();
+    const alert = page.getByRole('alert');
+    await expect(alert).toContainText('Couldn’t read a price you were typing.');
+    await alert.getByRole('button', { name: 'Close' }).tap();
+    await expect(alert).toHaveCount(0);
+    await page.reload();
+    await expect(field(page)).toHaveValue('65');
+    await expect(alert).toHaveCount(0);
+  });
+
+  test('on a phone that refuses all storage, typing says to keep Fofa open', async ({ her: { page, client } }) => {
+    await page.addInitScript(() => {
+      indexedDB.open = () => { throw new Error('No storage here.'); };
+      const { setItem } = Storage.prototype;
+      Storage.prototype.setItem = function (key, value) {
+        if (key.startsWith('fofa-') && this === localStorage) throw new Error('No storage here.');
+        setItem.call(this, key, value);
+      };
+    });
+    await openPrice(page, client);
+    // This notice lies over the field of the test page.
+    await page.getByRole('status').getByRole('button', { name: 'Close' }).tap();
+    await type(page, '7');
+    await expect(page.getByText('Keep Fofa open until you’re done.')).toBeVisible();
+  });
 
   test('half typed is dropped, or used, when she says so', async ({ her: { page, client } }) => {
     await openPrice(page, client);
