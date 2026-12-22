@@ -16,7 +16,6 @@ import { EditCake } from '../screens/EditCake/EditCake';
 import { showDraft } from '../screens/EditCake/opening';
 import { dropLastLetters } from '../screens/EditCake/useDraft';
 import { eur } from '../domain/format';
-import { sameCake } from '../domain/recipe';
 import type { ShownCake } from '../domain/types';
 import { Button, IconButton } from '../ui/Button';
 import { Nav } from '../ui/Nav';
@@ -226,12 +225,11 @@ function useFailure(report: Report | undefined): {
     return () => { left = true; };
   }, [account.id, id, cakeId]);
 
-  if (!found || found.id !== id) return null;
+  if (!report || !found || found.id !== id) return null;
   const { mine } = found;
   const stored = cakes.find((cake) => cake.id === mine.id);
-  // Only the price is hers: then that is all there is to say, and to try again.
-  if (stored && stored.myPrice !== mine.myPrice && sameCake({ ...mine, myPrice: stored.myPrice }, stored)
-    && costOf(stored).problems.length === 0) {
+  // The price goes on the cake as it is now, whatever another device changed about it since.
+  if (report.what === 'price' && stored && costOf(stored).problems.length === 0) {
     const hers = costOf({ ...stored, myPrice: mine.myPrice }).price;
     return {
       text: `Your price of ${eur(hers)} wasn’t saved. It’s still ${eur(costOf(stored).price)}.`,

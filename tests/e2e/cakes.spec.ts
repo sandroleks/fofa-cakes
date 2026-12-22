@@ -1227,6 +1227,26 @@ test.describe('the app’s notices on a cake’s page', () => {
     await expect(line(page)).toHaveCount(0);
   });
 
+  test('a refused price stays about the price when the recipe was changed elsewhere since', async ({ her: { page, client } }, info) => {
+    test.skip(info.project.name !== 'phone', 'no layout involved');
+    await open(page, client, 65);
+    await page.route(SAVE, (route) => route.fulfill({ status: 400, json: { code: '23514', message: 'refused' } }));
+    await field(page).fill('75');
+    await field(page).press('Enter');
+    await expect(line(page)).toHaveText('Not saved. See why');
+    expect((await client.from('cakes').update({ labour_hours: 3 }).eq('name', CAKE)).error).toBeNull();
+    await refresh(page);
+    await expect(main(page)).toContainText('Your time, 3 h');
+    await page.unroute(SAVE);
+    await line(page).click();
+    const sheet = page.getByRole('dialog', { name: 'Not saved' });
+    await expect(sheet).toContainText('Your price of 75,00 € wasn’t saved. It’s still 65,00 €.');
+    await sheet.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(() => price(client)).toBe(75);
+    expect(await stored(client)).toMatchObject({ myPrice: 75, labourHours: 3 });
+    await expect(line(page)).toHaveCount(0);
+  });
+
   test('a message with a very long name stays one line, and off the price', async ({ her: { page, client } }, info) => {
     const long = 'Three layer wedding cake with white chocolate, raspberries and pistachio cream';
     if (info.project.name === 'small') await page.setViewportSize({ width: 360, height: 640 });

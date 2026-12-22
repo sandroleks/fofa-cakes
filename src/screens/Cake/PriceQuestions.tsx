@@ -116,14 +116,8 @@ export function PriceQuestions() {
   return null;
 }
 
-/**
- * Whether a report says that this very cake couldn't be brought back. It doesn't name the cake by
- * its id, so the whole sentence has to be the same (reports.ts, where a long name is cut).
- */
-function isAboutBringingBack(report: Report, { name }: Cake): boolean {
-  const known = name.trim();
-  return report.text === `Couldn’t bring back ${known.length > 40 ? `${known.slice(0, 39)}…` : known}.`;
-}
+/** Whether a report says that this very cake couldn't be brought back. */
+const isAboutBringingBack = ({ what, about }: Report, cake: Cake) => what === 'restore' && about === cake.id;
 
 /** How long after she has left a field, or lifted her finger, a tap can still be on its way, in ms. */
 const TAP = 300;
