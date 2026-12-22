@@ -1,0 +1,34 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: var(--button);
+  padding: 0 20px;
+  border: 1.5px solid transparent;
+  border-radius: 999px;
+  font-size: 17px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.button:disabled { opacity: 0.6; }
+.primary { background: var(--accent); color: var(--on-accent); }
+.outline { border-color: var(--accent); background: var(--page); color: var(--accent); }
+.danger { border-color: var(--lose); background: var(--page); color: var(--lose); }
+.quiet { height: var(--tap); padding: 0 12px; background: transparent; color: var(--accent); }
+.full { width: 100%; }
+
+.icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--tap);
+  height: var(--tap);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+}
+.icon:disabled { opacity: 0.6; }

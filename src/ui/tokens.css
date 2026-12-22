@@ -1,0 +1,28 @@
+:root {
+  --page: #ffffff;
+  --pink: #ffe6ec;        /* headers and the selected tab */
+  --pale: #fff2f5;        /* fills */
+  --line: #f3dfe4;
+  --cost: #ffb3c4;        /* the cost part of the price bar */
+  --text: #3a0f22;
+  --muted: #704a59;
+  --accent: #b5174b;      /* buttons and links */
+  --on-accent: #ffffff;
+  --keep: #2a6b3a;
+  --lose: #963403;        /* losses and errors */
+  --backdrop: rgb(58 15 34 / 0.45);              /* behind a sheet */
+  --shadow: 0 6px 24px rgb(58 15 34 / 0.22);     /* under a toast */
+
+  --title: 'DM Serif Display', Georgia, serif;
+  --body: 'Figtree Variable', system-ui, sans-serif;
+
+  --radius: 18px;
+  --radius-small: 12px;
+  --gutter: 20px;
+  --tap: 44px;
+  --button: 52px;
+
+  --nav-height: 87px;     /* the bottom navigation, without the safe area */
+  --side: 200px;          /* the navigation column from 1024 px */
+  --column: 720px;        /* the widest a page's content gets */
+}

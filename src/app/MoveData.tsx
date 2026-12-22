@@ -3,6 +3,8 @@ import { supabase } from '../data/client';
 import type { Workspace } from '../data/workspace';
 import { isUntouchedSample, LEGACY_STORAGE_KEY, parseLegacy, type ImportData } from '../import/legacy';
 import { moveToAccount, type MoveReport } from '../import/move';
+import { Button } from '../ui/Button';
+import styles from './MoveData.module.css';
 
 type Phone = { data: ImportData } | 'unreadable' | null;
 
@@ -92,34 +94,32 @@ export function MoveData({ workspace, onMoved }: { workspace: Workspace; onMoved
   };
 
   return (
-    <section>
+    <section className={styles.section}>
       <h2>Move old data</h2>
       {phone === 'unreadable' && (
-        <p role="alert">Couldn’t read the old data on this phone. Choose a backup file instead.</p>
+        <p role="alert" className={styles.problem}>Couldn’t read the old data on this phone. Choose a backup file instead.</p>
       )}
       {offered && !report && (
         <>
           <p>Found {count(offered.data)} {offered.where}.</p>
-          <button type="button" disabled={busy} onClick={() => move(offered.data)}>
-            {busy ? 'Moving…' : 'Move to my account'}
-          </button>
+          <Button busy={busy && 'Moving…'} onClick={() => move(offered.data)}>Move to my account</Button>
         </>
       )}
       {report && report.problems.length === 0 && <p role="status">{successText(report.cakes)}</p>}
       {report && report.problems.length > 0 && (
         <div role="alert">
           <p>Some things need checking:</p>
-          <ul>{report.problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>
+          <ul className={styles.list}>{report.problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>
         </div>
       )}
       {report && report.issues.length > 0 && (
         <>
           <p>These were already incomplete:</p>
-          <ul>{report.issues.map((issue, index) => <li key={index}>{issue.where}: {issue.message}</li>)}</ul>
+          <ul className={styles.list}>{report.issues.map((issue, index) => <li key={index}>{issue.where}: {issue.message}</li>)}</ul>
         </>
       )}
-      <label>Or choose a backup file<input type="file" accept=".json,application/json" disabled={busy} onChange={chooseFile} /></label>
-      {error && <p role="alert">{error}</p>}
+      <label className={styles.file}>Or choose a backup file<input type="file" accept=".json,application/json" disabled={busy} onChange={chooseFile} /></label>
+      {error && <p role="alert" className={styles.problem}>{error}</p>}
     </section>
   );
 }

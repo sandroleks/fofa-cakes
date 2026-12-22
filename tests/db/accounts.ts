@@ -1,24 +1,13 @@
-import { randomUUID } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import pg from 'pg';
 import { inject } from 'vitest';
+import { connect, createAccount } from '../helpers/accounts';
 
 const api = inject('api');
 const options = { auth: { persistSession: false, autoRefreshToken: false } };
 
-async function connect<T>(work: (db: pg.Client) => Promise<T>): Promise<T> {
-  const db = new pg.Client({ connectionString: api.dbUrl });
-  await db.connect();
-  try {
-    return await work(db);
-  } finally {
-    await db.end();
-  }
-}
-
 /** Runs SQL over the direct connection, where the access rules don't apply. */
 export function direct(text: string, values: unknown[] = []) {
-  return connect((db) => db.query(text, values));
+  return connect(api, (db) => db.query(text, values));
 }
 
 /**
@@ -27,7 +16,7 @@ export function direct(text: string, values: unknown[] = []) {
  * one, this reaches the change rules on their own.
  */
 export function asUser(id: string, text: string, values: unknown[] = []) {
-  return connect(async (db) => {
+  return connect(api, async (db) => {
     await db.query('begin');
     try {
       await db.query("select set_config('request.jwt.claims', $1, true)",
@@ -48,18 +37,7 @@ export async function userOf(client: SupabaseClient) {
 
 /** A brand-new signed-in account. Only members may use Fofa. */
 export async function newAccount({ member }: { member: boolean }): Promise<SupabaseClient> {
-  const email = `${randomUUID()}@example.com`;
-  const password = randomUUID();
-  const admin = createClient(api.url, api.adminKey, options);
-  const created = await admin.auth.admin.createUser({ email, password, email_confirm: true });
-  if (created.error) throw created.error;
-
-  if (member) await direct('insert into private.members (email) values ($1)', [email]);
-
-  const client = createClient(api.url, api.publicKey, options);
-  const signedIn = await client.auth.signInWithPassword({ email, password });
-  if (signedIn.error) throw signedIn.error;
-  return client;
+  return (await createAccount(api, { member })).client;
 }
 
 export function anonymous(): SupabaseClient {

@@ -1,0 +1,68 @@
+import { test as base, expect, type Page } from '@playwright/test';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { parseLegacy } from '../../src/import/legacy';
+import { moveToAccount } from '../../src/import/move';
+import { SAMPLE } from '../../src/import/sample';
+import { createAccount, localApi } from '../helpers/accounts';
+
+export interface Her {
+  page: Page;
+  client: SupabaseClient;
+  account: { id: string; email: string };
+}
+
+const LOCAL_HOSTS = ['localhost', '127.0.0.1'];
+const isElsewhere = (url: URL) =>
+  ['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol) && !LOCAL_HOSTS.includes(url.hostname);
+
+export const test = base.extend<{ her: Her }>({
+  // Every test: nothing may leave this computer.
+  context: async ({ context }, use) => {
+    const elsewhere: string[] = [];
+    await context.route(isElsewhere, (route) => route.abort());
+    context.on('request', (request) => {
+      const url = new URL(request.url());
+      if (isElsewhere(url)) elsewhere.push(url.host);
+    });
+    context.on('page', (page) => page.on('websocket', (socket) => {
+      const url = new URL(socket.url());
+      if (isElsewhere(url)) elsewhere.push(url.host);
+    }));
+    await use(context);
+    expect(elsewhere, 'requests to other computers').toEqual([]);
+  },
+
+  // A new member, already signed in when the app loads.
+  her: async ({ page }, use) => {
+    const stored: [string, string][] = [];
+    const { client, id, email } = await createAccount(localApi(), { member: true }, {
+      auth: {
+        autoRefreshToken: false,
+        // supabase-js chooses the key and the shape; this only catches them.
+        storage: {
+          getItem: (key) => stored.find(([name]) => name === key)?.[1] ?? null,
+          setItem: (key, value) => { stored.push([key, value]); },
+          removeItem: () => {},
+        },
+      },
+    });
+    const session = stored.findLast(([key]) => key.endsWith('-auth-token'));
+    if (!session) throw new Error('supabase-js stored no session');
+    await page.addInitScript(([key, value]) => {
+      // Once per tab, so that signing out stays signed out after a reload.
+      if (sessionStorage.getItem('fofa-test-signed-in')) return;
+      sessionStorage.setItem('fofa-test-signed-in', 'yes');
+      localStorage.setItem(key, value);
+    }, session);
+    await use({ page, client, account: { id, email } });
+  },
+});
+
+export { expect };
+
+/** Fills her account with the old app's example data. */
+export async function seed(client: SupabaseClient, what: 'sample'): Promise<void> {
+  if (what !== 'sample') throw new Error(`Unknown seed: ${what}`);
+  const report = await moveToAccount(client, parseLegacy(JSON.stringify(SAMPLE)));
+  if (report.problems.length > 0) throw new Error(report.problems.join(' '));
+}

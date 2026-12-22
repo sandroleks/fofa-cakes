@@ -1,0 +1,14 @@
+.field { display: flex; flex-direction: column; gap: 6px; }
+.label { font-weight: 600; }
+.field :where(input:not([type='file'], [type='checkbox'], [type='radio']), select, textarea) {
+  width: 100%;
+  min-height: var(--button);
+  padding: 10px 14px;
+  border: 1.5px solid var(--muted);
+  border-radius: var(--radius-small);
+  background: var(--page);
+  font-size: 17px;
+}
+.invalid :where(input, select, textarea) { border-color: var(--lose); }
+.hint { color: var(--muted); font-size: 15px; }
+.error { color: var(--lose); font-size: 15px; font-weight: 600; }
