@@ -1,3 +1,5 @@
+// LOCAL development only. Hosted sign-in settings are managed only in the
+// Supabase dashboard. Never run `supabase config push` for this project.
 {
   "$schema": "https://supabase.com/schemas/config/v1.json",
   // For detailed configuration reference documentation, visit:
@@ -76,7 +78,7 @@
 
     "seed": {
       // If enabled, seeds the database after migrations during a db reset.
-      "enabled": true,
+      "enabled": false,
       // Specifies an ordered list of seed files to load during db reset.
       // Supports glob patterns relative to supabase directory: "./seeds/*.sql"
       "sql_paths": ["./seed.sql"]
@@ -258,7 +260,7 @@
       // addresses. If disabled, only the new email is required to confirm.
       "double_confirm_changes": true,
       // If enabled, users need to confirm their email address before signing in.
-      "enable_confirmations": false,
+      "enable_confirmations": true,
       // If enabled, users will need to reauthenticate or have logged in recently to change their password.
       "secure_password_change": false,
       // If enabled, users will need to provide their current password to change their password, unless
