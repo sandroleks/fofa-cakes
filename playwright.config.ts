@@ -10,7 +10,8 @@ const parts = `http://localhost:${port + 1}`;
 // The test page with the save hooks (tests/e2e/harness), served on a port of its own.
 const harness = port + 10;
 // Kept out of dist/, so a build that points at this computer is never deployed by mistake.
-const out = 'node_modules/.fofa-e2e';
+// One folder per port, so that two runs side by side don't overwrite each other's.
+const out = `node_modules/.fofa-e2e-${port}`;
 
 export default defineConfig({
   testDir: 'tests/e2e',
