@@ -1,0 +1,83 @@
+.form { container-type: inline-size; display: flex; flex-direction: column; gap: 10px; }
+/* What gets the focus stays clear of the buttons below. */
+.form input { scroll-margin: 8px 0 92px; }
+.form input:read-only { border-color: var(--line); background: var(--pale); }
+
+/* The drawing has its place from the start, so nothing moves when it comes. */
+.named { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 10px; align-items: start; }
+.tile {
+  display: grid;
+  place-items: center;
+  width: 82px;
+  height: 82px;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--pale);
+  transition: background-color 200ms ease-out;
+}
+.tile svg { width: 90%; animation: come 200ms ease-out; }
+@keyframes come { from { opacity: 0; transform: scale(0.85); } }
+
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+
+.units { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(max-content, 1.3fr); gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.units legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.units label { position: relative; display: grid; }
+.units input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.units span {
+  display: grid;
+  place-items: center;
+  min-height: var(--tap);
+  padding: 0 10px;
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  background: var(--page);
+  font-size: 16px;
+  font-weight: 600;
+  transition: background-color 120ms, color 120ms;
+}
+.units input:checked + span { border-color: var(--text); background: var(--text); color: var(--page); }
+.units input:active:not(:disabled) + span { filter: brightness(0.88); transform: scale(0.97); }
+.units input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
+.units:disabled span { opacity: 0.6; }
+
+/* Always there, so the field below never moves. */
+.result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 4px 16px;
+  border-radius: 16px;
+  background: var(--pale);
+  transition: background-color 200ms ease-out;
+}
+.result strong { font-size: 22px; font-weight: 800; line-height: 1.2; }
+
+.remove { align-self: center; color: var(--lose); }
+
+/* Stays at the bottom of the panel, above the phone's keyboard. */
+.actions {
+  position: sticky;
+  z-index: 1;
+  bottom: calc(-1 * (var(--gutter) + env(safe-area-inset-bottom)));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 calc(-1 * var(--gutter)) calc(-1 * (var(--gutter) + env(safe-area-inset-bottom)));
+  padding: 8px var(--gutter) calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--page);
+}
+.actions > :last-child:not(:first-child) { flex: 1; }
+.actions p { color: var(--muted); }
+
+.answers { display: flex; flex-direction: column; gap: 10px; }
+
+/* Very large text, or a very narrow screen. */
+@container (max-width: 15em) {
+  .pair { grid-template-columns: minmax(0, 1fr); }
+  .named { grid-template-columns: minmax(0, 1fr); }
+  .units { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
