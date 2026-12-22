@@ -140,3 +140,23 @@ test('a failed refresh after moving keeps the cakes and says so', async ({ her: 
     .toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Basque cheesecake')).toBeVisible();
 });
+
+test('a move carries on, and keeps its result, while she looks at another page', async ({ her: { page } }) => {
+  let finish = () => {};
+  const held = new Promise<void>((done) => { finish = done; });
+  await page.route('**/rest/v1/rpc/import_legacy', async (route) => { await held; await route.continue(); });
+  await page.goto('/');
+  await page.getByLabel('Or choose a backup file').setInputFiles({
+    name: 'backup.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ingredients: [{ id: 'x', name: 'Salt', price: 1, amount: 1, unit: 'kg' }], recipes: [] })),
+  });
+  await page.getByRole('button', { name: 'Move to my account' }).click();
+  await tab(page, 'Pantry').click();
+  await tab(page, 'Cakes').click();
+  await expect(page.getByRole('button', { name: 'Moving…' })).toBeDisabled();
+  finish();
+  await expect(page.getByText('Everything moved and matches.')).toBeVisible();
+  await tab(page, 'Menu').click();
+  await tab(page, 'Cakes').click();
+  await expect(page.getByText('Everything moved and matches.')).toBeVisible();
+});

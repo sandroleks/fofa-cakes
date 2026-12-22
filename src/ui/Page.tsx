@@ -53,5 +53,5 @@ function Brand() {
 
 function Back({ href }: { href: string }) {
   const back = useBack(href);
-  return <IconButton className={styles.back} label="Back" icon={ChevronLeft} onClick={back} />;
+  return <IconButton label="Back" icon={ChevronLeft} onClick={back} />;
 }

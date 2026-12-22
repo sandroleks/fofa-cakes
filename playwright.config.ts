@@ -10,16 +10,25 @@ const out = 'node_modules/.fofa-e2e';
 export default defineConfig({
   testDir: 'tests/e2e',
   workers: 1,
-  use: { baseURL: origin },
+  // No service worker may answer in place of the server or the test.
+  use: { baseURL: origin, serviceWorkers: 'block' },
   projects: [
     { name: 'phone', use: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } },
-    { name: 'small', use: { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true } },
-    { name: 'computer', use: { viewport: { width: 1280, height: 800 } } },
+    { name: 'small', testIgnore: 'parts.spec.ts', use: { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true } },
+    { name: 'computer', testIgnore: 'parts.spec.ts', use: { viewport: { width: 1280, height: 800 } } },
   ],
-  webServer: {
-    command: `npx vite build --outDir ${out} && npx vite preview --outDir ${out} --port 5174 --strictPort`,
-    url: origin,
-    reuseExistingServer: false,
-    env: { VITE_SUPABASE_URL: api.url, VITE_SUPABASE_PUBLISHABLE_KEY: api.publicKey },
-  },
+  webServer: [
+    {
+      command: `npx vite build --outDir ${out} && npx vite preview --outDir ${out} --port 5174 --strictPort`,
+      url: origin,
+      reuseExistingServer: false,
+      env: { VITE_SUPABASE_URL: api.url, VITE_SUPABASE_PUBLISHABLE_KEY: api.publicKey },
+    },
+    // The shared parts on a page of their own. Never built, so never deployed.
+    {
+      command: 'npx vite tests/parts --config vite.config.ts --port 5175 --strictPort',
+      url: 'http://localhost:5175',
+      reuseExistingServer: false,
+    },
+  ],
 });

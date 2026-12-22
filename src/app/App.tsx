@@ -9,7 +9,7 @@ import { Button } from '../ui/Button';
 import { Nav } from '../ui/Nav';
 import { Page } from '../ui/Page';
 import styles from './App.module.css';
-import { MoveData } from './MoveData';
+import { MoveData, useMoveData } from './MoveData';
 import { hasSignInError, removeSignInError } from './signInError';
 
 export function App() {
@@ -63,6 +63,8 @@ type State =
 function Account({ email }: { email: string }) {
   const [state, setState] = useState<State>({ kind: 'loading' });
   const [trying, setTrying] = useState(false);
+  // Held here, so that a move carries on while she looks at another page.
+  const moving = useMoveData();
 
   const load = useCallback(async () => {
     try {
@@ -115,7 +117,7 @@ function Account({ email }: { email: string }) {
                 </div>
               )}
               <CakeList workspace={state.workspace} />
-              <MoveData workspace={state.workspace} onMoved={load} />
+              <MoveData workspace={state.workspace} onMoved={load} state={moving} />
             </div>
           </Page>
         </Route>

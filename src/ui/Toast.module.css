@@ -41,3 +41,6 @@
 @media (min-width: 1024px) {
   .place { bottom: 24px; left: calc(var(--side) + 12px); }
 }
+
+/* Over a sheet it sits at the top of the screen, above the panel. */
+.place.inSheet { top: calc(env(safe-area-inset-top) + 8px); bottom: auto; left: 12px; }

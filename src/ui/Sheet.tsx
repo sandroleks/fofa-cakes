@@ -1,8 +1,9 @@
 import { X } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { IconButton } from './Button';
-import { holdEntry } from './history';
+import { holdStep } from './history';
 import styles from './Sheet.module.css';
+import { ToastSlot } from './Toast';
 
 export interface SheetProps {
   title: string;
@@ -21,8 +22,6 @@ export function Sheet({ open, ...props }: SheetProps) {
 function OpenSheet({ title, onClose, children }: Omit<SheetProps, 'open'>) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  // Random, so that it never matches an entry left from before a reload.
-  const [entryId] = useState(() => Math.random().toString(36).slice(2));
   const close = useRef(onClose);
   const pressedOutside = useRef(false);
 
@@ -32,28 +31,33 @@ function OpenSheet({ title, onClose, children }: Omit<SheetProps, 'open'>) {
     const element = dialog.current!;
     const opener = document.activeElement;
     element.showModal();
-    const release = holdEntry(entryId, () => close.current());
+    element.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+    const release = holdStep(() => close.current());
     return () => {
       release();
       element.close();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
-  }, [entryId]);
+  }, []);
 
   return (
     <dialog
       ref={dialog}
       className={styles.sheet}
       aria-labelledby={titleId}
+      // A sheet inside this one sends its events up here too: only its own count.
       onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         close.current();
       }}
       // The browser may close it without asking. A late event from a reopen is ignored.
-      onClose={() => { if (!dialog.current?.open) close.current(); }}
+      onClose={(event) => {
+        if (event.target === event.currentTarget && !event.currentTarget.open) close.current();
+      }}
       onPointerDown={(event) => { pressedOutside.current = event.target === event.currentTarget; }}
       onClick={(event) => {
-        // The panel fills the dialog, so only the backdrop has the dialog as target.
+        // The dialog fills the screen around the panel, so it is "outside".
         if (pressedOutside.current && event.target === event.currentTarget) close.current();
       }}
     >
@@ -62,8 +66,9 @@ function OpenSheet({ title, onClose, children }: Omit<SheetProps, 'open'>) {
           <h2 id={titleId} className={styles.title}>{title}</h2>
           <IconButton label="Close" icon={X} onClick={() => close.current()} />
         </div>
-        {children}
+        <div className={styles.body}>{children}</div>
       </div>
+      <ToastSlot />
     </dialog>
   );
 }

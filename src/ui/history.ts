@@ -1,71 +1,162 @@
 // The app's use of the browser's history, so that Android's back button always
 // goes to the previous screen, and closes an open sheet first.
-import { useCallback } from 'react';
+//
+// Each screen is one history entry, and each open sheet one more on top of it.
+// The entry says how many sheet steps deep it is; this module keeps that equal
+// to the number of sheets that are open. Which screen is drawn is kept here too.
+import { useCallback, useSyncExternalStore } from 'react';
 import { useLocation } from 'wouter';
-import { useBrowserLocation } from 'wouter/use-browser-location';
 
 interface Entry {
   /** There is an earlier screen of this app to go back to. */
   inApp?: boolean;
-  /** This entry only holds an open sheet. Its address is the screen under it. */
-  sheet?: string;
+  /** Tells screens apart, also two with the same address. */
+  key?: string;
+  /** Sheet steps above the screen's own entry. */
+  depth?: number;
+}
+
+interface Layer {
+  close: () => void;
 }
 
 const entry = (): Entry => (history.state as Entry | null) ?? {};
+const depth = () => entry().depth ?? 0;
+const screenKey = () => entry().key ?? 'first';
+const newKey = () => Math.random().toString(36).slice(2);
 
-/** wouter's browser location, marking entries and never leaving a sheet's entry behind. */
-export function useAppLocation(...args: Parameters<typeof useBrowserLocation>) {
-  const [location, navigate] = useBrowserLocation(...args);
-  const go = useCallback((to: string | URL, options?: { replace?: boolean; state?: unknown }) => {
-    const { sheet, ...current } = entry();
-    // From a sheet, the new screen takes the sheet's place.
-    const replace = Boolean(options?.replace) || sheet !== undefined;
-    const newScreen = sheet !== undefined || !replace;
-    navigate(to, { replace, state: newScreen ? { inApp: true } : current });
-    if (newScreen) window.scrollTo(0, 0);
-  }, [navigate]);
-  return [location, go] as [string, typeof go];
+/** The open sheets, the lowest first. */
+const layers: Layer[] = [];
+
+function closeSheets(from: number) {
+  layers.splice(from).reverse().forEach((layer) => layer.close());
 }
 
-/** Goes to the previous screen. A screen opened directly goes to `fallback` instead. */
-export function useBack(fallback: string): () => void {
-  const [, navigate] = useLocation();
-  return useCallback(() => {
-    if (entry().inApp) history.back();
-    else navigate(fallback, { replace: true });
-  }, [fallback, navigate]);
+// Going back takes a moment. Whatever comes meanwhile waits its turn.
+let travelling = false;
+const waiting: (() => void)[] = [];
+
+function whenArrived(task: () => void) {
+  if (travelling) waiting.push(task);
+  else task();
 }
 
-const releasing = new Map<string, number>();
+function travelBack(steps: number) {
+  travelling = true;
+  history.go(-steps);
+}
+
+let drawnPath = window.location.pathname;
+let drawnScreen = screenKey();
+const listeners = new Set<() => void>();
+
+/** Draws the screen the history now points at. */
+function draw() {
+  const path = window.location.pathname;
+  const screen = screenKey();
+  if (path === drawnPath && screen === drawnScreen) return;
+  drawnPath = path;
+  drawnScreen = screen;
+  listeners.forEach((listener) => listener());
+}
+
+window.addEventListener('popstate', () => {
+  if (travelling) {
+    travelling = false;
+  } else if (depth() > layers.length) {
+    // Forward, onto the step of a sheet that is gone.
+    travelBack(depth() - layers.length);
+  } else {
+    closeSheets(depth());
+  }
+  draw();
+  while (!travelling && waiting.length > 0) waiting.shift()!();
+});
+
+// A sheet's step left from before a reload: there is no sheet for it any more.
+if (depth() > 0) travelBack(depth());
+
+export interface NavigateOptions {
+  replace?: boolean;
+}
+
+/** Opens a screen. Open sheets close, and leave no step behind. */
+export function navigate(to: string | URL, { replace = false }: NavigateOptions = {}): void {
+  whenArrived(() => {
+    // The new screen may take the lowest sheet's step; a replaced one may not.
+    const extra = replace ? depth() : depth() - 1;
+    closeSheets(0);
+    const write = () => {
+      const { inApp, key } = entry();
+      if (replace) history.replaceState({ inApp, key }, '', to);
+      else if (depth() > 0) history.replaceState({ inApp: true, key: newKey() }, '', to);
+      else history.pushState({ inApp: true, key: newKey() }, '', to);
+      draw();
+      if (!replace) window.scrollTo(0, 0);
+    };
+    if (extra > 0) {
+      waiting.unshift(write);
+      travelBack(extra);
+    } else {
+      write();
+    }
+  });
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+/** wouter's location hook, set on <Router>. */
+export function useAppLocation(): [string, typeof navigate] {
+  const path = useSyncExternalStore(subscribe, () => drawnPath);
+  return [path, navigate];
+}
 
 /**
- * Gives an open sheet its own history entry and calls `onBack` when she goes back
- * past it. Returns the function that gives the entry up again.
+ * Goes to the previous screen, past any open sheets. A screen opened directly
+ * goes to `fallback` instead.
  */
-export function holdEntry(id: string, onBack: () => void): () => void {
-  const current = entry();
-  if (current.sheet === id) {
-    // Opened again at once (React does this in development): keep the entry.
-    window.clearTimeout(releasing.get(id));
-    releasing.delete(id);
-  } else if (current.sheet !== undefined && releasing.has(current.sheet)) {
-    // One sheet replacing another.
-    history.replaceState({ ...current, sheet: id }, '');
-  } else {
-    history.pushState({ ...current, sheet: id }, '');
-  }
+export function useBack(fallback: string): () => void {
+  const [, go] = useLocation();
+  return useCallback(() => {
+    whenArrived(() => {
+      const sheets = depth();
+      closeSheets(0);
+      if (entry().inApp) {
+        travelBack(sheets + 1);
+      } else if (sheets > 0) {
+        waiting.unshift(() => go(fallback, { replace: true }));
+        travelBack(sheets);
+      } else {
+        go(fallback, { replace: true });
+      }
+    });
+  }, [fallback, go]);
+}
 
-  const popped = () => {
-    if (entry().sheet !== id) onBack();
-  };
-  window.addEventListener('popstate', popped);
+/** Adds or removes sheet steps until they match the open sheets. */
+function addSteps() {
+  while (depth() < layers.length) history.pushState({ ...entry(), depth: depth() + 1 }, '');
+}
 
+function removeSteps() {
+  if (depth() > layers.length) travelBack(depth() - layers.length);
+}
+
+/**
+ * Gives an open sheet its own history step and calls `close` when she goes back
+ * past it, or leaves the screen. Returns the function that gives the step up.
+ */
+export function holdStep(close: () => void): () => void {
+  const layer = { close };
+  layers.push(layer);
+  whenArrived(addSteps);
   return () => {
-    window.removeEventListener('popstate', popped);
-    // Later, so that another sheet or screen can take the entry first.
-    releasing.set(id, window.setTimeout(() => {
-      releasing.delete(id);
-      if (entry().sheet === id) history.back();
-    }, 0));
+    const at = layers.indexOf(layer);
+    if (at >= 0) layers.splice(at, 1);
+    // Later, so that a sheet closing or opening at the same moment counts too.
+    window.setTimeout(() => whenArrived(removeSteps), 0);
   };
 }

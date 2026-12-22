@@ -43,12 +43,22 @@ function successText(cakes: number): string {
   return `All ${cakes} cakes moved, and everything matches.`;
 }
 
-export function MoveData({ workspace, onMoved }: { workspace: Workspace; onMoved: () => Promise<void> }) {
+/** What the move is doing and what it found. Lives longer than the section that shows it. */
+export function useMoveData() {
   const [phone] = useState(readPhone);
   const [chosen, setChosen] = useState<{ data: ImportData; where: string } | null>(null);
   const [report, setReport] = useState<MoveReport | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  return { phone, chosen, setChosen, report, setReport, error, setError, busy, setBusy };
+}
+
+export function MoveData({ workspace, onMoved, state }: {
+  workspace: Workspace;
+  onMoved: () => Promise<void>;
+  state: ReturnType<typeof useMoveData>;
+}) {
+  const { phone, chosen, setChosen, report, setReport, error, setError, busy, setBusy } = state;
 
   const offered = chosen ?? (phone && phone !== 'unreadable' && !alreadyInAccount(phone.data, workspace)
     ? { data: phone.data, where: 'on this phone' }
