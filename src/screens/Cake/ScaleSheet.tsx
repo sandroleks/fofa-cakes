@@ -1,8 +1,8 @@
 // The recipe for another tin, or more or less of everything. She sees every amount, the cost and
 // the price before she decides, worked out from just the amounts that will be saved.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
-import { useSave, useWorkspace, type SaveOutcome } from '../../data/store';
+import { useSave, useWorkspace, type SaveOutcome, type SaveProblem } from '../../data/store';
 import { amountText, eur, numberText } from '../../domain/format';
 import { together } from '../../domain/package';
 import { duplicateCake } from '../../domain/recipe';
@@ -17,7 +17,7 @@ import { About, useToast } from '../../ui/Toast';
 import { useTyping } from '../../ui/typing';
 import { showDraft } from '../EditCake/opening';
 import { useUnfinished } from '../EditCake/useDraft';
-import { COMMON_TIMES, commonSizes, nameFor, scaledCake, sizeText, type Scale } from './scaling';
+import { COMMON_TIMES, commonSizes, inRange, nameFor, scaledCake, sizeText, TIMES_RANGE, TIN_RANGE, type Scale } from './scaling';
 import styles from './ScaleSheet.module.css';
 
 const arrived = ({ kind }: SaveOutcome) => kind === 'saved' || kind === 'waiting';
@@ -41,8 +41,17 @@ export function ScaleSheet({ cake, onClose }: { cake: ShownCake; onClose: () => 
   const unfinished = useUnfinished();
   const field = useRef<HTMLInputElement>(null);
   const [number, setNumber] = useState<number | null>(null);
-  /** She has tried to go on without a size. */
+  /** She has left the field with something in it, or tried to go on. */
   const [tried, setTried] = useState(false);
+  /** The name of the new cake that is on its way. */
+  const [saving, setSaving] = useState<string | null>(null);
+  /** The new cake that couldn't be saved. She is still here, and can try again. */
+  const [failed, setFailed] = useState<{ name: string; problem: SaveProblem } | null>(null);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
 
   const { tinCm } = cake;
   const to: Scale = tinCm === null ? { times: number } : { tin: number };
@@ -50,14 +59,14 @@ export function ScaleSheet({ cake, onClose }: { cake: ShownCake; onClose: () => 
   const now = costOf(cake);
   const next = scaled && costOf({ ...scaled, myPrice: null });
   const known = now.problems.length === 0;
-
-  const newName = nameFor(cake, to, cakes.map(({ name }) => name));
+  // On its way it is in her list already, and must not count as another one.
+  const newName = saving ?? nameFor(cake, to, cakes.map(({ name }) => name));
   const sizeAt = newName.lastIndexOf(' (');
 
-  const same = number !== null && number === (tinCm ?? 1);
-  const wrong = same
-    ? tinCm === null ? 'That’s what it is now. Enter another number.' : `It’s ${numberText(tinCm)} cm already. Enter another size.`
-    : tinCm === null ? 'Enter a number, like 1,5.' : 'Enter a tin size, like 22.';
+  const [least, most] = (tinCm === null ? TIMES_RANGE : TIN_RANGE).map(numberText);
+  const wrong = !inRange(to)
+    ? tinCm === null ? `Enter a number from ${least} to ${most}.` : `Enter a size from ${least} to ${most} cm.`
+    : tinCm === null ? 'That’s what it is now. Enter another number.' : `It’s ${numberText(tinCm)} cm already. Enter another size.`;
   const options = tinCm === null
     ? COMMON_TIMES.map((value) => ({ value, text: `× ${numberText(value)}` }))
     : commonSizes(tinCm).map((value) => ({ value, text: `${value} cm` }));
@@ -71,22 +80,38 @@ export function ScaleSheet({ cake, onClose }: { cake: ShownCake; onClose: () => 
     field.current?.focus();
   };
 
-  const saveNew = orSay((result) => {
+  /** The one that failed is dealt with: nobody has to tell her about it again. */
+  const settleFailed = () => {
+    const mine = failed?.problem.mine;
+    if (mine) void save.giveUp(mine);
+    setFailed(null);
+  };
+  const close = () => {
+    settleFailed();
+    onClose();
+  };
+
+  const saveNew = orSay(async (result) => {
+    if (saving) return;
+    settleFailed();
     const made: Cake = {
       ...duplicateCake(result, crypto.randomUUID(), []),
       name: newName,
       // Both were chosen for the other size.
       myPrice: null, weightLabel: '',
     };
-    void save.cake(made).then((outcome) => {
-      if (outcome.kind === 'saved') toast({ text: <Saved cake={made} /> });
-    });
+    setSaving(made.name);
+    // She goes on to the new cake only when there is one, or when it is kept until there is.
+    const outcome = await save.cake(made, { onProblem: (problem) => setFailed({ name: made.name, problem }) });
+    setSaving(null);
+    if (!arrived(outcome)) return;
+    if (outcome.kind === 'saved') toast({ text: <Saved cake={made} /> });
     // The panel closes along with it.
-    navigate(`/cakes/${made.id}`);
+    if (here.current) navigate(`/cakes/${made.id}`);
   });
 
   const change = orSay(async (result) => {
-    onClose();
+    close();
     const outcome = await save.cake(result);
     if (!arrived(outcome)) return; // the app says so
     const { cake: saved } = outcome as { cake: ShownCake };
@@ -99,18 +124,24 @@ export function ScaleSheet({ cake, onClose }: { cake: ShownCake; onClose: () => 
   });
 
   return (
-    <Sheet title="Scale this cake" open onClose={onClose}>
+    <Sheet title="Scale this cake" open onClose={close}>
       <div className={styles.size}>
         <NumberField
           ref={field}
-          label={tinCm === null ? 'Multiply every amount by' : 'New tin size'}
+          label={tinCm === null ? 'Multiply every amount by' : (
+            <>New tin size <span className={styles.now}>now {numberText(tinCm)} cm</span></>
+          )}
           unit={tinCm === null ? undefined : 'cm'}
-          hint={tinCm !== null && !(tried && !scaled) && `Now ${numberText(tinCm)} cm`}
           value={number}
           enterKeyHint="done"
           maxLength={6}
           error={tried && !scaled && wrong}
-          onChange={setNumber}
+          onChange={(value, valid) => {
+            setNumber(value);
+            // An empty field is no mistake until she goes on.
+            setTried(tried && !(valid && value === null));
+          }}
+          onBlur={({ target }) => { if (target.value.trim() !== '') setTried(true); }}
           onEnter={() => field.current?.blur()}
         />
         <div role="group" aria-label={tinCm === null ? 'Common choices' : 'Common sizes'} className={styles.chips}>
@@ -123,13 +154,11 @@ export function ScaleSheet({ cake, onClose }: { cake: ShownCake; onClose: () => 
       <div>
         {known ? (
           <>
-            <p className={styles.price}>
+            <p className={next ? `${styles.price} ${styles.answer}` : styles.price}>
               <span>Suggested price</span>
-              <strong><Amount value={(next ?? now).suggestedPrice} /></strong>
+              <span data-suggested><Amount value={(next ?? now).suggestedPrice} /></span>
             </p>
-            <p className={styles.note}>
-              It costs you {next && `${eur(now.total)} → `}{eur((next ?? now).total)}. Your time and the box stay the same.
-            </p>
+            <p className={styles.note}>It costs you {next && `${eur(now.total)} → `}{eur((next ?? now).total)}</p>
           </>
         ) : <p className={styles.note}>This recipe isn’t complete yet, so there is no price.</p>}
         {cake.myPrice !== null && (
@@ -152,13 +181,19 @@ export function ScaleSheet({ cake, onClose }: { cake: ShownCake; onClose: () => 
           );
         })}
       </ul>
+      <p className={styles.note}>Your time and the box stay the same.</p>
 
-      <div className={styles.actions} data-typing={typing || undefined}>
+      <div className={styles.actions} data-actions data-typing={typing || undefined}>
         {unfinished.has(cake.id) && <p>You have unsaved changes to this recipe. Finish them before you change this cake.</p>}
-        {/* Its place is kept, so that nothing moves when the name comes. */}
-        <p className={styles.newName}>
-          {scaled && <>New cake: <b className={styles.bare}>{newName.slice(0, sizeAt)}</b><b>{newName.slice(sizeAt)}</b></>}
-        </p>
+        <div aria-live="assertive">
+          {failed && <p role="alert" className={styles.failed}>Couldn’t save {failed.name}. Nothing was changed.</p>}
+        </div>
+        {/* Its place is kept, so that nothing moves when the name comes. Small phones need the room. */}
+        {!failed && (
+          <p className={styles.newName}>
+            {scaled && <>New cake: <b className={styles.bare}>{newName.slice(0, sizeAt)}</b><b>{newName.slice(sizeAt)}</b></>}
+          </p>
+        )}
         {unfinished.has(cake.id) ? (
           <Button
             kind="quiet"
@@ -169,8 +204,8 @@ export function ScaleSheet({ cake, onClose }: { cake: ShownCake; onClose: () => 
           >
             Finish the recipe
           </Button>
-        ) : <Button kind="quiet" disabled={!unfinished.ready} onClick={change}>Change this cake</Button>}
-        <Button onClick={saveNew}>Save as a new cake</Button>
+        ) : <Button kind="quiet" disabled={!unfinished.ready || saving !== null} onClick={change}>Change this cake</Button>}
+        <Button busy={saving !== null && 'Saving…'} onClick={saveNew}>{failed ? 'Try again' : 'Save as a new cake'}</Button>
       </div>
     </Sheet>
   );

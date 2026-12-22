@@ -41,6 +41,8 @@ export function useDeleteCake(text: (cake: ShownCake) => ReactNode): (cake: Show
     // Her unsaved versions go only once the cake is really deleted: a refusal must cost her nothing.
     // While it waits for the connection they stay on the phone, unseen.
     void deleted.then(async ({ kind }) => {
+      // The app says that it couldn't be deleted, in the place of this message.
+      if (kind === 'refused') withdraw();
       if (kind !== 'saved' || undone) return;
       const found = await draftsFor(account.id, id);
       if (undone) return;
@@ -51,7 +53,7 @@ export function useDeleteCake(text: (cake: ShownCake) => ReactNode): (cake: Show
         void dropUnfinished(account.id, draft.cake, draft.source);
       }
     });
-    toast({
+    const withdraw = toast({
       text: text(cake),
       about: id,
       undo: () => {

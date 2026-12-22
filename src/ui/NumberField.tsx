@@ -125,7 +125,9 @@ export function NumberField({
   return (
     <Field label={label} hideLabel={hideLabel} hint={hint} error={error}>
       {(id, describedBy) => (
+        // A tap beside the number, on the € for example, opens the field as well.
         <div style={letters}
+          onClick={({ target, currentTarget }) => { if (!(target instanceof HTMLInputElement)) currentTarget.querySelector('input')?.focus(); }}
           className={[styles.box, big && styles.big, error && styles.invalid, input.readOnly && styles.readOnly].filter(Boolean).join(' ')}>
           <input
             {...input}
