@@ -17,6 +17,7 @@ import { IngredientForm } from './IngredientForm';
 import { IngredientPicture } from './IngredientPicture';
 import styles from './Pantry.module.css';
 import { PriceChanges } from './PriceChanges';
+import { useReopened } from './unfinished';
 
 /** With more ingredients than this the list can be searched. */
 const FEW = 8;
@@ -48,6 +49,8 @@ export function Pantry() {
   // For Undo, which comes later than what it was made from.
   const latest = useRef(workspace);
   useLayoutEffect(() => { latest.current = workspace; });
+
+  useReopened(undefined, (start, another) => setForm((now) => now ?? { start, another, looking: false }));
 
   /** While the app is starting there is no notice yet, and what she does is taken. */
   const offline = !canSave && notice !== null;
@@ -102,7 +105,7 @@ export function Pantry() {
   return (
     <Page
       title="Pantry" pink main wide
-      actions={!empty && <Button icon={Plus} className={styles.add} disabled={offline} onClick={() => add()}>Add ingredient</Button>}
+      actions={!empty && <Button icon={Plus} className={styles.add} disabled={offline} onClick={() => add()}><span>Add ingredient</span></Button>}
       edge={search ? <div className={styles.search}>{search}</div> : true}
     >
       {empty ? <Empty disabled={offline} onAdd={() => add()} /> : (
@@ -177,9 +180,8 @@ function Row({ item, query, onOpen }: { item: Ingredient; query: string; onOpen:
         <span className={styles.text}>
           <span className={styles.name} data-name><Name name={together(item.name)} query={query} /></span>{' '}
           <span className={styles.facts}>
-            {/* Broken between what she paid and where, if at all. */}
             <span className={styles.paid}>
-              <span>{paid}{item.note && ','}</span>{item.note && <> <span>{item.note}</span></>}
+              <span>{paid}</span>{item.note && <> <span>{item.note}</span></>}
               {price === undefined && <strong>Needs a package amount</strong>}
             </span>{' '}
             {price !== undefined && <span className={styles.price} data-unit-price>{price}<small>/{per}</small></span>}

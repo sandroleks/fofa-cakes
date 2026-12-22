@@ -14,7 +14,7 @@ const sheet = (page: Page, name = 'Add ingredient') => page.getByRole('dialog', 
 const field = (page: Page, name: string) => page.getByRole('dialog').getByLabel(name, { exact: true });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const unit = (page: Page, name: string) => page.getByRole('radio', { name, exact: true });
-const result = (page: Page) => page.getByRole('dialog').getByText(/^Price per/).locator('..');
+const result = (page: Page) => page.locator('dialog [data-result]');
 
 const stored = async (client: SupabaseClient, name: string) =>
   (await loadWorkspace(client)).ingredients.find((item) => item.name === name);
@@ -26,6 +26,9 @@ async function open(page: Page, client: SupabaseClient, which: string) {
   await button(page, which).press('Enter');
 }
 
+/** A tap in the same place right after a panel has opened or closed is taken for a double tap. Nobody has read anything by then. */
+const toRead = (page: Page) => page.waitForTimeout(400);
+
 /** Another device changes flour, and this one hears of it. */
 async function elsewhere(page: Page, client: SupabaseClient, change: Partial<Ingredient>) {
   await saveIngredient(client, { ...(await stored(client, FLOUR))!, ...change });
@@ -33,6 +36,13 @@ async function elsewhere(page: Page, client: SupabaseClient, change: Partial<Ing
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
   await read;
   await page.waitForTimeout(200);
+}
+
+/** Another device deletes flour, and this one hears of it. */
+async function remove(page: Page, client: SupabaseClient) {
+  const { error } = await client.from('ingredients').update({ deleted_at: new Date().toISOString() }).eq('name', FLOUR);
+  if (error) throw error;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
 }
 
 /** Nothing sticks out of the panel, and axe finds nothing. */
@@ -113,9 +123,10 @@ test.describe('the form', () => {
     await expect(unit(page, 'kg')).toBeChecked();
   });
 
-  test('chooses the likely unit until she chooses one', async ({ her: { page, client } }) => {
+  test('chooses a unit only when the amount can mean one thing', async ({ her: { page, client } }) => {
     await open(page, client, 'New');
     await field(page, 'Name').fill('Leite');
+    await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
     await field(page, 'Package amount').fill('1');
     await expect(unit(page, 'L')).toBeChecked();
     await field(page, 'Package amount').fill('200');
@@ -126,6 +137,131 @@ test.describe('the form', () => {
     await field(page, 'Name').fill('Ovos');
     await expect(unit(page, 'g')).toBeChecked();
   });
+
+  test('asks for the unit when the amount could mean several', async ({ her: { page, client } }) => {
+    await open(page, client, 'Several');
+    await field(page, 'Name').fill('Fermento');
+    await field(page, 'What did you pay?').fill('0,45');
+    await field(page, 'Package amount').fill('5');
+    await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+    await expect(result(page)).toHaveText('Choose a unit.');
+    // Neither saves it, and the keyboard stays.
+    await page.keyboard.press('Enter');
+    await button(page, 'Save and add another').tap();
+    await expect(field(page, 'Name')).toHaveValue('Fermento');
+    await expect(field(page, 'Package amount')).toBeFocused();
+    await unit(page, 'g').tap();
+    await expect(field(page, 'Package amount')).toBeFocused();
+    await expect(result(page)).toHaveText('Price per kg90,00 €');
+    await button(page, 'Save and add another').tap();
+    await expect.poll(async () => stored(client, 'Fermento')).toMatchObject({ amount: 5, unit: 'g' });
+  });
+
+  test('a price that can hardly be right is questioned, and saved all the same', async ({ her: { page, client } }) => {
+    await open(page, client, 'New');
+    await field(page, 'Name').fill('Farinha');
+    await field(page, 'What did you pay?').fill('0,45');
+    await field(page, 'Package amount').fill('5');
+    await unit(page, 'kg').check();
+    await expect(result(page)).toHaveText('0,09 € per kg. Is that right?');
+    await field(page, 'Name').fill('Salt');
+    await field(page, 'What did you pay?').fill('1,00');
+    await expect(result(page)).toHaveText('Price per kg0,20 €');
+    await field(page, 'What did you pay?').fill('0,45');
+    await button(page, 'Save').click();
+    await expect.poll(async () => stored(client, 'Salt')).toMatchObject({ price: 0.45, amount: 5, unit: 'kg' });
+  });
+
+  test('“1.000” is a thousand grams', async ({ her: { page, client } }) => {
+    await open(page, client, 'New');
+    await field(page, 'Name').fill('Farinha');
+    await field(page, 'What did you pay?').fill('0,89');
+    await field(page, 'Package amount').click();
+    await page.keyboard.type('1.000');
+    await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+    await unit(page, 'g').check();
+    await expect(field(page, 'Package amount')).toHaveValue('1000');
+    await expect(result(page)).toHaveText('Price per kg0,89 €');
+    await field(page, 'Package amount').fill('');
+    await page.keyboard.type('2.500');
+    await expect(field(page, 'Package amount')).toHaveValue('2500');
+  });
+
+  test('says when she has it already, and lets her go on', async ({ her: { page, client } }) => {
+    await open(page, client, 'New');
+    await field(page, 'Name').fill('FLÓUR t55 1 KG');
+    await expect(page.getByText('You already have')).toHaveCount(0);
+    await field(page, 'What did you pay?').focus();
+    await expect(page.getByText(`You already have ${FLOUR}, 0,89 €/kg.`)).toBeVisible();
+    await field(page, 'What did you pay?').fill('0,99');
+    await button(page, 'Save').click();
+    await expect.poll(async () => (await loadWorkspace(client)).ingredients.length).toBe(9);
+    // Not about itself.
+    await button(page, 'Change flour').click();
+    await field(page, 'Name').fill('White sugar 1 kg');
+    await field(page, 'Shop or brand').focus();
+    await expect(page.getByText('You already have White sugar 1 kg, 1,09 €/kg.')).toBeVisible();
+  });
+
+  test('says that another device deleted it, and brings it back only with a change', async ({ her: { page, client } }) => {
+    await open(page, client, 'Change flour');
+    await remove(page, client);
+    await expect(page.getByText('Deleted on another device. Save brings it back.')).toBeVisible();
+    await button(page, 'Save').click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.waitForTimeout(500);
+    expect((await stored(client, FLOUR))!.deletedAt).not.toBeNull();
+
+    await client.from('ingredients').update({ deleted_at: null }).eq('name', FLOUR);
+    const read = page.waitForResponse('**/rest/v1/ingredients*');
+    await page.reload();
+    await read;
+    await page.waitForTimeout(300);
+    await button(page, 'Change flour').press('Enter');
+    await remove(page, client);
+    await expect(page.getByText('Deleted on another device.')).toBeVisible();
+    await field(page, 'What did you pay?').fill('0,99');
+    await button(page, 'Save').click();
+    await expect.poll(async () => stored(client, FLOUR)).toMatchObject({ price: 0.99, deletedAt: null });
+  });
+
+  test('a long name is shown whole, on two lines', async ({ her: { page, client } }) => {
+    await open(page, client, 'New');
+    const height = async () => (await field(page, 'Name').boundingBox())!.height;
+    const one = await height();
+    await field(page, 'Name').fill('Mel');
+    expect(await height()).toBe(one);
+    await field(page, 'Name').fill('Cream cheese Philadelphia Original 300 g');
+    expect(await height()).toBeGreaterThan(one + 15);
+    expect(await field(page, 'Name').evaluate((input) => input.scrollHeight - input.clientHeight)).toBeLessThanOrEqual(0);
+    // A name has no line breaks, also when she pastes one.
+    await field(page, 'Name').evaluate((input: HTMLTextAreaElement) => { input.setSelectionRange(0, 99); document.execCommand('insertText', false, 'Mel\nde flores'); });
+    await expect(field(page, 'Name')).toHaveValue('Mel de flores');
+  });
+
+  for (const height of [330, 404]) {
+    test(`with the keyboard open on a small phone, the amount, its unit and the price per kilo are in sight (${height})`, async ({ her: { page, client } }) => {
+      await page.setViewportSize({ width: 360, height: 640 });
+      await open(page, client, 'Several');
+      await field(page, 'Name').fill('Fermento');
+      await field(page, 'What did you pay?').fill('0,45');
+      await page.setViewportSize({ width: 360, height });
+      await field(page, 'Package amount').tap();
+      await page.keyboard.type('5');
+      await page.waitForTimeout(300);
+      const hidden = await page.evaluate(() => {
+        const panel = document.querySelector('dialog [data-panel]')!;
+        const parts = [document.activeElement!.closest('div')!, ...panel.querySelectorAll('[type=radio]'), panel.querySelector('[data-result]')!];
+        return parts.filter((part) => {
+          const { left, right, top, bottom } = part.getBoundingClientRect();
+          return [top + 1, bottom - 1].some((y) => !part.contains(document.elementFromPoint((left + right) / 2, y)));
+        }).length;
+      });
+      expect(hidden).toBe(0);
+      await expect(button(page, 'Save and add another')).toBeInViewport({ ratio: 1 });
+      expect((await button(page, 'Save and add another').boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    });
+  }
 
   test('opens at the price when the name is known', async ({ her: { page, client } }) => {
     await open(page, client, 'New farinha');
@@ -232,9 +368,12 @@ test.describe('the form', () => {
     await button(page, 'Save').click();
     const warning = sheet(page, 'Change the unit?');
     await expect(warning).toContainText('1 cake uses this in g. Its amount will need checking.');
+    await toRead(page);
     await button(page, 'Go back').click();
     await expect(warning).toHaveCount(0);
+    await toRead(page);
     await button(page, 'Save').click();
+    await toRead(page);
     await button(page, 'Change it').click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect.poll(async () => (await stored(client, FLOUR))?.unit).toBe('piece');
@@ -261,6 +400,7 @@ test.describe('the form', () => {
     const question = sheet(page, 'Which one is right?');
     await expect(question).toContainText(`${FLOUR} was also changed on another device.`);
     await expect(button(page, 'Mine: 0,99 €')).toBeVisible();
+    await toRead(page);
     await button(page, 'Other device: 1,29 €').click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect((await stored(client, FLOUR))!.price).toBe(1.29);
@@ -269,6 +409,7 @@ test.describe('the form', () => {
     await field(page, 'What did you pay?').fill('0,99');
     await elsewhere(page, client, { price: 1.39 });
     await button(page, 'Save').click();
+    await toRead(page);
     await button(page, 'Mine: 0,99 €').click();
     await expect.poll(async () => (await stored(client, FLOUR))?.price).toBe(0.99);
   });

@@ -309,6 +309,35 @@ test.describe('on a phone', () => {
     await expect(form.getByLabel('What did you pay?')).toHaveValue('1,99');
   });
 
+  test('an ingredient she was adding to a recipe is still there after a reload', async ({ her: { page, client } }) => {
+    await openNew(page, client);
+    await nameField(page).fill('Lemon cake');
+    await search(page).fill('flour');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('200');
+    await page.keyboard.press('Enter');
+    await search(page).fill('Lemons');
+    await page.getByRole('option', { name: /^Add/ }).tap();
+    const form = page.getByRole('dialog');
+    await form.getByLabel('What did you pay?').fill('1,99');
+    await page.reload();
+    // The recipe first, then the ingredient.
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await button(page, 'Continue').tap();
+    await expect(nameField(page)).toHaveValue('Lemon cake');
+    await expect(page.getByText('You were adding Lemons.')).toBeVisible();
+    await expect(form.getByLabel('What did you pay?')).toHaveValue('1,99');
+    await form.getByLabel('Package amount').fill('1');
+    await form.getByRole('button', { name: 'Save', exact: true }).tap();
+    await expect(amountOf(page, 'Lemons')).toBeFocused();
+    await expect(rows(page)).toHaveCount(2);
+    // In the pantry it isn't offered again, nor while the recipe waits.
+    await page.goto('/pantry');
+    await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: 'Lemons' })).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
   test('a package amount that is missing can be entered from the recipe', async ({ her: { page, client } }) => {
     await seed(client, 'sample');
     const { error } = await client.from('ingredients').update({ amount: null }).eq('name', SUGAR);

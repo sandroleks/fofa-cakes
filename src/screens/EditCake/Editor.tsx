@@ -18,6 +18,7 @@ import { Page } from '../../ui/Page';
 import { useToast } from '../../ui/Toast';
 import { useTyping } from '../../ui/typing';
 import { IngredientForm } from '../Pantry/IngredientForm';
+import { useReopened } from '../Pantry/unfinished';
 import { CakeCosts, COSTS, useCostFields } from './CakeCosts';
 import {
   addLine, NOT_A_NUMBER, orEmpty, putBack, recipeOf, removeLine, setLine, startUnit, typeFromName, type Recipe,
@@ -112,6 +113,8 @@ export function Editor({ start }: { start: Start }) {
   }, []);
   // What she took back with Undo is a draft again.
   useEffect(() => { if (start.unsaved) draft.keep(start.cake, source); }, []);
+  // An ingredient she was adding when the app went away comes after its recipe.
+  useReopened(id, setForm);
   useEffect(() => { if (isNew && !start.unsaved) nameField.current?.focus({ preventScroll: true }); }, []);
 
   const show = (part: Part) => setShown((now) => (now.has(part) ? now : new Set([...now, part])));
@@ -453,7 +456,9 @@ export function Editor({ start }: { start: Start }) {
       {form && (
         <IngredientForm
           start={form}
-          onSaved={(item) => { if (form.id === undefined) pick(item); }}
+          recipe={id}
+          // `ingredient` still knows only those from before.
+          onSaved={(item) => { if (!ingredient(item.id)) pick(item); }}
           onClose={(rest) => {
             const asked = form;
             setForm(null);

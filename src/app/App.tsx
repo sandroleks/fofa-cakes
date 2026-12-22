@@ -11,6 +11,7 @@ import { PriceQuestions } from '../screens/Cake/PriceQuestions';
 import { PricesProvider } from '../screens/Cake/prices';
 import { Cakes } from '../screens/Cakes/Cakes';
 import { Pantry } from '../screens/Pantry/Pantry';
+import { dropAllUnfinished, unfinishedNames } from '../screens/Pantry/unfinished';
 import { EditCake } from '../screens/EditCake/EditCake';
 import { showDraft } from '../screens/EditCake/opening';
 import { dropLastLetters } from '../screens/EditCake/useDraft';
@@ -342,10 +343,11 @@ function SignOut() {
     setLosing(null);
     setBusy(true);
     dropLastLetters(account.id);
+    dropAllUnfinished(account.id);
     await signOut();
   };
   const ask = async () => {
-    const names = await unsaved();
+    const names = [...new Set([...await unsaved(), ...unfinishedNames(account.id)])];
     if (names.length === 0) await leave();
     else setLosing(names);
   };

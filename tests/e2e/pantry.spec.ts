@@ -58,8 +58,8 @@ async function checkPage(page: Page) {
 test.describe('on every size', () => {
   test('shows what she paid, where, and the price per kilo', async ({ her: { page, client } }) => {
     await open(page, client);
-    await expect(row(page, CHEESE)).toHaveText(new RegExp(`${CHEESE.replaceAll(' ', '\\s')}\\s*3,19\\s€ for 300 g, Pingo Doce\\s*10,63\\s€/kg`));
-    await expect(row(page, 'Eggs')).toContainText(/for 12 pc, Mercado do Bolhão\s*0,20\s€\/pc/);
+    await expect(row(page, CHEESE)).toHaveText(new RegExp(`${CHEESE.replaceAll(' ', '\\s')}\\s*3,19\\s€ for 300 g\\s*Pingo Doce\\s*10,63\\s€/kg`));
+    await expect(row(page, 'Eggs')).toContainText(/for 12 pc\s*Mercado do Bolhão\s*0,20\s€\/pc/);
     await expect(row(page, CHEESE).locator('svg')).toBeVisible();
     await expect(rows(page)).toHaveCount(8);
     await expect(find(page)).toHaveCount(0);
@@ -99,6 +99,20 @@ test.describe('on every size', () => {
     await checkPage(page);
   });
 });
+
+/** A tap in the same place right after a panel has opened or closed is taken for a double tap. Nobody has read anything by then. */
+const toRead = (page: Page) => page.waitForTimeout(400);
+
+/** Two taps with the same finger, faster than anything can be read. */
+async function tapTwice(page: Page, x: number, y: number, pause = 120) {
+  await page.touchscreen.tap(x, y);
+  await page.waitForTimeout(pause);
+  await page.touchscreen.tap(x, y);
+}
+async function middle(target: ReturnType<Page['locator']>): Promise<[number, number]> {
+  const { x, y, width, height } = (await target.boundingBox())!;
+  return [x + width / 2, y + height / 2];
+}
 
 test.describe('the pantry', () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== 'phone', 'the same on every size'));
@@ -228,6 +242,7 @@ test.describe('the pantry', () => {
     await page.getByRole('radio', { name: 'pieces' }).check();
     await button(page, 'Save').tap();
     await expect(sheet(page, 'Change the unit?')).toContainText('1 cake uses this in g. Its amount will need checking.');
+    await toRead(page);
     await button(page, 'Change it').tap();
     const changes = sheet(page, `${CHEESE} saved`);
     await expect(changes.getByRole('heading', { name: 'Needs checking' })).toBeVisible();
@@ -255,10 +270,12 @@ test.describe('the pantry', () => {
     const question = sheet(page, `Delete ${CHEESE}?`);
     await expect(question).toContainText(`Used in ${CAKE}. It keeps its last price there.`);
     await checkPage(page);
+    await toRead(page);
     await button(page, 'Keep').tap();
     await expect(question).toHaveCount(0);
     await expect(form(page)).toBeVisible();
     await button(page, 'Delete').tap();
+    await toRead(page);
     await question.getByRole('button', { name: 'Delete' }).tap();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(row(page, CHEESE)).toHaveCount(0);
@@ -311,5 +328,172 @@ test.describe('the pantry', () => {
     await context.setOffline(false);
     await expect(button(page, 'Add ingredient')).toBeEnabled();
     await expect.poll(async () => (await stored(client, BUTTER))?.price).toBe(2.79);
+  });
+
+  test('a double tap does only what the first tap says', async ({ her: { page, client } }) => {
+    await open(page, client);
+    for (const pause of [60, 150, 250]) {
+      // The card opens, and the second tap doesn't fall into the form or close it.
+      await tapTwice(page, ...await middle(row(page, CHEESE)), pause);
+      await page.waitForTimeout(500);
+      await expect(form(page)).toBeVisible();
+      await expect(field(page, 'What did you pay?')).toBeFocused();
+      // Closed, and nothing opens behind it.
+      await tapTwice(page, ...await middle(button(page, 'Save')), pause);
+      await page.waitForTimeout(500);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page).toHaveURL('/pantry');
+      // A tap outside closes it, and doesn't press what lies there.
+      await row(page, CHEESE).tap();
+      await expect(form(page)).toBeVisible();
+      await page.waitForTimeout(500);
+      await tapTwice(page, 60, 40, pause);
+      await page.waitForTimeout(500);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page).toHaveURL('/pantry');
+    }
+  });
+
+  test('a double tap on “Save and add another” saves one, and complains about nothing', async ({ her: { page, client } }) => {
+    await open(page, client, 'nothing');
+    await button(page, 'Add ingredient').tap();
+    await field(page, 'Name').fill('Mel 500 g');
+    await field(page, 'What did you pay?').fill('4');
+    await tapTwice(page, ...await middle(button(page, 'Save and add another')));
+    await expect(field(page, 'Name')).toHaveValue('');
+    await page.waitForTimeout(300);
+    await expect(form(page).getByText(/^Enter /)).toHaveCount(0);
+    await expect(field(page, 'Name')).toBeFocused();
+    // With nothing typed since, "Save" only means that she is done.
+    await button(page, 'Save').tap();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect.poll(async () => (await loadWorkspace(client)).ingredients.length).toBe(1);
+  });
+
+  test('quick taps in different places all count', async ({ her: { page, client } }) => {
+    await open(page, client);
+    const add = await middle(button(page, 'Add ingredient'));
+    await row(page, BUTTER).tap();
+    await page.waitForTimeout(500);
+    const saveAt = await middle(button(page, 'Save'));
+    // As fast as the browser takes them: every one of them does what it says.
+    await page.touchscreen.tap(...saveAt);
+    await page.touchscreen.tap(...add);
+    await expect(page.getByRole('dialog', { name: 'Add ingredient' })).toBeVisible();
+    await page.keyboard.type('Mel');
+    await expect(field(page, 'Name')).toHaveValue('Mel');
+  });
+
+  test('an open form survives a reload and a closed tab', async ({ her: { page, client } }) => {
+    await open(page, client);
+    await button(page, 'Add ingredient').tap();
+    await field(page, 'Name').fill('Cocoa 200 g');
+    await field(page, 'What did you pay?').fill('3,99');
+    await page.reload();
+    await expect(page.getByText('You were adding Cocoa 200 g.')).toBeVisible();
+    await expect(field(page, 'Name')).toHaveValue('Cocoa 200 g');
+    await expect(field(page, 'What did you pay?')).toHaveValue('3,99');
+    await expect(field(page, 'Package amount')).toHaveValue('200');
+
+    const next = await page.context().newPage();
+    await page.close();
+    await next.goto('/pantry');
+    await expect(field(next, 'What did you pay?')).toHaveValue('3,99');
+    await button(next, 'Save and add another').tap();
+    await expect(field(next, 'Name')).toHaveValue('');
+    // Saved: nothing is left of it.
+    await next.reload();
+    await expect(row(next, 'Cocoa')).toBeVisible();
+    await next.waitForTimeout(500);
+    await expect(next.getByRole('dialog')).toHaveCount(0);
+    expect((await loadWorkspace(client)).ingredients.filter(({ name }) => name === 'Cocoa 200 g')).toHaveLength(1);
+
+    // The same for a change. Closing the form gives it up.
+    await row(next, BUTTER).tap();
+    await next.keyboard.type('2,99');
+    await next.reload();
+    await expect(next.getByText(`You were changing ${BUTTER}.`)).toBeVisible();
+    await expect(field(next, 'What did you pay?')).toHaveValue('2,99');
+    await next.goBack();
+    await expect(next.getByRole('dialog')).toHaveCount(0);
+    await next.reload();
+    await expect(row(next, BUTTER)).toContainText('2,49 €');
+    await next.waitForTimeout(500);
+    await expect(next.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('a change on another device while the app was closed is still asked about', async ({ her: { page, client } }) => {
+    await open(page, client);
+    await row(page, BUTTER).tap();
+    await page.keyboard.type('2,99');
+    await client.from('ingredients').update({ price: 3.5 }).eq('name', BUTTER);
+    await page.reload();
+    await expect(field(page, 'What did you pay?')).toHaveValue('2,99');
+    await expect(rows(page).filter({ hasText: BUTTER })).toContainText('3,50 €');
+    await button(page, 'Save').tap();
+    await expect(sheet(page, 'Which one is right?')).toBeVisible();
+  });
+
+  test('signing out names an unfinished ingredient, and forgets it', async ({ her: { page, client } }) => {
+    await open(page, client);
+    await button(page, 'Add ingredient').tap();
+    await field(page, 'Name').fill('Cocoa');
+    await page.goto('/settings');
+    await button(page, 'Sign out').tap();
+    const question = sheet(page, 'Unsaved changes');
+    await expect(question).toContainText('You have unsaved changes to Cocoa.');
+    await question.getByRole('button', { name: 'Sign out' }).tap();
+    await expect(button(page, 'Sign in with Google')).toBeVisible();
+    expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain('Cocoa');
+  });
+
+  test('Undo of a closed change changes the same ingredient', async ({ her: { page, client } }) => {
+    await open(page, client);
+    const { id } = (await stored(client, BUTTER))!;
+    await row(page, BUTTER).tap();
+    await field(page, 'Name').fill('Butter');
+    await page.goBack();
+    await expect(page.getByText(`Your change to ${BUTTER} wasn’t saved`)).toBeVisible();
+    await button(page, 'Undo').tap();
+    await expect(sheet(page, 'Edit ingredient')).toBeVisible();
+    await button(page, 'Save').tap();
+    await expect(rows(page)).toHaveCount(8);
+    await expect.poll(async () => (await stored(client, 'Butter'))?.id).toBe(id);
+  });
+
+  test('a cake that now loses money says so', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await client.from('cakes').update({ my_price: 41 }).eq('name', CAKE);
+    const [before, after] = [await costWith(client, {}), await costWith(client, { price: 3.99 })];
+    await page.goto('/pantry');
+    await row(page, CHEESE).tap();
+    await page.keyboard.type('3,99');
+    await page.keyboard.press('Enter');
+    const [was, is] = [shownKeep(41, before.total), shownKeep(41, after.total)];
+    expect(is).toBeLessThan(0);
+    await expect(sheet(page, `${CHEESE} saved`).getByRole('link')).toContainText(plain(`${eur(was)} → you lose ${eur(-is)}`));
+  });
+
+  test('at twice the text size nothing is cut, scrolled or not', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await page.setViewportSize({ width: 195, height: 422 });
+    await page.goto('/pantry');
+    await expect(row(page, CHEESE)).toBeVisible();
+    const tooWide = () => page.evaluate(() => [...document.querySelectorAll('body *')].filter((element) => {
+      const { right, width } = element.getBoundingClientRect();
+      return width > 1 && right > window.innerWidth + 0.5 && getComputedStyle(element).visibility !== 'hidden';
+    }).map((element) => element.outerHTML.slice(0, 80)));
+    expect(await tooWide()).toEqual([]);
+    await page.evaluate(() => window.scrollTo(0, 500));
+    await expect(page.locator('[data-collapsed]')).toBeVisible();
+    await page.waitForTimeout(300);
+    expect(await tooWide()).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(195);
+    const add = page.locator('[data-bar]').getByRole('button', { name: 'Add ingredient' });
+    await expect(add).toBeInViewport({ ratio: 1 });
+    await add.tap();
+    await expect(form(page)).toBeVisible();
+    await page.waitForTimeout(400);
+    expect(await tooWide()).toEqual([]);
   });
 });
