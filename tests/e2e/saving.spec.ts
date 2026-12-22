@@ -143,6 +143,34 @@ test('a failure stays on screen until she closes it, and leads to her version', 
   expect(await onDevice(page)).toContain(`${account.id}/${id}/`);
 });
 
+test('a price that wasn’t saved is no longer reported once it is stored after all', async ({ her: { page, client } }) => {
+  await open(page, client);
+  await page.route(SAVE, (route) => route.fulfill({
+    status: 400, contentType: 'application/json', body: JSON.stringify({ code: '23514', message: 'check' }),
+  }), { times: 1 });
+  expect(await page.evaluate((name) => {
+    const { workspace, save } = window.fofa;
+    return save.price(workspace.cakes.find((cake) => cake.name === name)!, 66).then((result) => result.kind);
+  }, CAKE)).toBe('refused');
+  const alert = page.getByRole('alert');
+  await expect(alert).toBeVisible();
+  const come = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+  // Another price: it still tells her something.
+  await otherPhoneSets(client, { my_price: 70 });
+  await come();
+  await expect(row(page)).toContainText('70');
+  await expect(alert).toBeVisible();
+  await otherPhoneSets(client, { my_price: 66 });
+  await come();
+  await expect(row(page)).toContainText('66');
+  await expect(alert).toHaveCount(0);
+  await page.reload();
+  await expect(row(page)).toContainText('66');
+  await expect(alert).toHaveCount(0);
+  // And its draft is gone too: only the mark of it is left.
+  expect(await inDatabase(page, 'fofa-drafts', 'drafts')).not.toContain('"cake"');
+});
+
 test('a screen that takes its problems is told, and once she has left it the shell says it', async ({ her: { page, client } }) => {
   await open(page, client, `?takes&cake=${encodeURIComponent(CAKE)}`);
   const price = page.getByLabel('My price');

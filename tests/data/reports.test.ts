@@ -37,6 +37,11 @@ describe('what a report is about', () => {
     expect(report(change, refused, 'Name').about).toBe(about);
   });
 
+  it('with the price, when it is only that', () => {
+    expect(report({ type: 'cake', cake: { ...lemon, myPrice: 66 }, wasPrice: null }, refused, 'Name')).toMatchObject({ what: 'price', price: 66 });
+    expect(report({ type: 'cake', cake: { ...lemon, myPrice: 66 } }, refused, 'Name')).not.toHaveProperty('price');
+  });
+
   it('also for what can’t be read any more', () => {
     expect(brokenReport('1', 'Lemon cake', 'lemon')).toMatchObject({ what: 'unreadable', about: 'lemon', draftOf: 'lemon' });
     expect(brokenReport('1', undefined).about).toBeUndefined();

@@ -36,6 +36,8 @@ export interface Report {
   what: 'cake' | 'price' | 'ingredient' | 'settings' | 'remove' | 'restore' | 'unreadable';
   /** The id of the cake or ingredient. Not there for the settings, or when it can't be read. */
   about?: string;
+  /** With `price`: the one that wasn't saved. Null is the suggested one. */
+  price?: number | null;
   text: string;
   /** The cake whose unsaved version is kept as a draft. */
   draftOf?: string;
@@ -149,7 +151,7 @@ export function reportOf(entry: Entry): Report {
   const { id, change, failed } = entry;
   const about = change.type === 'settings' ? undefined : rowOf(change).split('/')[1];
   const what: Report['what'] = isPrice(change) ? 'price' : change.type;
-  const report = { id, what, ...(about && { about }), ...wording(entry), keepOpen: change.type === 'cake' && !failed?.draft };
+  const report = { id, what, ...(about && { about }), ...(isPrice(change) && { price: change.cake.myPrice }), ...wording(entry), keepOpen: change.type === 'cake' && !failed?.draft };
   return change.type === 'cake' && failed?.draft ? { ...report, draftOf: change.cake.id } : report;
 }
 

@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { costCake, type CakeCost, type CostInput } from '../domain/cost';
+import { samePrice } from '../domain/price';
 import type { Cake, Ingredient, Settings, ShownCake } from '../domain/types';
 import { forget, remember, remembered, whoIsHere, type Account, type Who } from './account';
 import { cachePersister, closeCache, ownsCache, purgeCaches } from './cache';
@@ -373,6 +374,19 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
     }
   }, [typed, cakes, typing]);
   const reports = useMemo(() => [...failures, ...unread], [failures, unread]);
+
+  // A price that wasn't saved, but is what the cake costs by now: there is nothing left to tell.
+  useLayoutEffect(() => {
+    for (const { id, about, price } of failures) {
+      const cake = workspace?.cakes.find((item) => item.id === about);
+      // Not while a change of hers is still on its way.
+      if (price === undefined || !workspace || !cake || cake.after !== undefined) continue;
+      // As she sees them: the suggested price may show the same as the one she typed.
+      const [stored, hers] = [workspace.costOf(cake), workspace.costOf({ ...cake, myPrice: price })];
+      const isSame = cake.myPrice === price || (stored.problems.length === 0 && samePrice(stored.price, hers.price));
+      if (isSame) void saver.giveUp({ ...cake, after: id });
+    }
+  }, [failures, workspace, saver]);
 
   const store = useMemo<Store>(
     () => ({ account, canSave, workspace, saver, notice, saveState, reports, typing, damaged, left, refresh, retry, signOut }),
