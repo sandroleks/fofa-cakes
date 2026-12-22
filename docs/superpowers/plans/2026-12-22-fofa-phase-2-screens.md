@@ -31,7 +31,7 @@ The owner asked for best-in-class UI and UX on 2026-12-22. Use what works in wel
 
 **It feels instant** (Linear, Things)
 - Every tap shows a response within 100 ms: a pressed state on everything tappable, no grey tap flash.
-- Changes appear at once and save in the background. If a save fails, the screen goes back to the stored value and says so. Exception: the recipe editor, which has its own Save.
+- Changes appear at once and save in the background. If the database refuses one, the screen goes back to the stored value and says so. If the connection drops, the change stays on screen, is kept on the phone, and is sent as soon as possible, with "Not saved yet. Fofa keeps trying." Exception: the recipe editor, which has its own Save.
 - No full-screen spinners. Show cached content; only a first-ever load may show a quiet placeholder in the shape of the page. A "Saving…" text appears only after 400 ms.
 - Nothing jumps: content never moves under her finger when data, fonts or messages arrive.
 
@@ -849,6 +849,56 @@ export async function deletedCakes(client: SupabaseClient, now = new Date()): Pr
 - `explain`: with a database or API `code`, "Couldn’t save. Nothing was changed."; otherwise "Not saved yet. Check your connection and try again."
 
 - [ ] **Step 7: Run everything and commit** with the message `Keep her data readable offline and her edits safe`.
+
+---
+
+#### The outbox: how a change is saved
+
+Decided by the coordinator on 2026-12-22 after the review of 5ba826d. It replaces "on failure puts the stored value back" wherever the outcome of a save is unknown.
+
+**The promise to her:** what she sees is either saved, or on its way and kept on this phone until it is. Nothing she changed ever disappears without a word.
+
+##### Each change
+
+1. It is written to an outbox in IndexedDB (own database, keyed by account), then shown on screen, then sent. If the phone refuses storage, it is still shown and sent, and the state says that it isn't kept.
+2. Changes go out one at a time, in order, because a cake may need an ingredient that was added just before. Each request has a limit of 15 seconds, the reload inside `trySave` and `restore` included.
+3. There are four outcomes:
+
+| Outcome | What happens |
+|---|---|
+| Saved | Leaves the outbox; the confirmed copy takes the new value and version |
+| Refused by the database or API (an error with a code) | Leaves the outbox; the stored value comes back; the caller gets the error; the workspace is refreshed |
+| Changed elsewhere | Leaves the outbox; the caller gets `theirs`, and her own version stays available to it |
+| Unknown (no answer, time limit, no connection, 5xx, 429) | **Stays in the outbox and on screen.** It is tried again when the connection returns, when the app comes to the front, and every 15 seconds while it is open |
+
+4. The caller's promise settles as soon as the first try has an outcome. For "unknown" it resolves to `{ kind: 'waiting' }`; it doesn't reject. Later outcomes reach her through the shared state below.
+5. A waiting change to the same row that hasn't been sent yet is replaced by a newer one, keeping the version it started from. One that was sent with an unknown outcome is tried again first; `trySave` recognises it when it did arrive.
+6. **Versions are never predicted.** (Changed after the builder found that a guessed number can equal the other phone's version and overwrite it without a word.) The cake shown while a change is waiting keeps the version that change started from, plus `after`: the id of the waiting change. `after` exists only on this phone. It travels with copies and drafts, is ignored by `sameCake`, and is never sent.
+   - The outbox database keeps the result of every finished change that a cake may still point to: its id and, when it was saved, the version the database returned. Results older than 60 days are removed.
+   - Just before a cake is sent, its version is settled: if `after` names a saved change, use the version that change got. If that change is still waiting, wait for it. In every other case (refused, changed elsewhere, unknown id, no result kept) use the version the cake carries. That is the old one, so the database refuses it properly if anyone else saved in between.
+   - The refusal is then handled like any other: `theirs` is compared with her changes first, so her own earlier change is not shown to her as someone else's.
+
+##### After closing the app
+
+On the next start the outbox is shown on top of the cached copy at once, and sent when the account is confirmed. Nobody is waiting for the answer then, so:
+- refused: a problem message "Couldn’t save your change to Lemon cake.", and for a cake her version is kept as a draft;
+- changed elsewhere: her version is kept as a draft, so the cake list shows "Unsaved changes" and nothing is lost.
+
+##### What the screens get
+
+`useSaveState(): { kind: 'idle' | 'saving' | 'waiting'; names: string[]; kept: boolean; tryNow(): void }`. The shell shows "Saving…" after 400 ms, and for `waiting` the notice "Not saved yet. Fofa keeps trying." with "Try now". `kept: false` adds "Keep Fofa open until it’s saved."
+
+A failure that no caller handles must reach a shared message by itself, so a screen can't swallow it by accident.
+
+##### Accounts and signing out
+
+- Signing out asks when there are drafts **or** waiting changes, and names them. "Stay" keeps everything. "Sign out" discards them after she confirmed.
+- The saver stops when its account goes away. Before each request it checks that the signed-in user is still the owner of the change. Nothing of one account is ever sent as another.
+- `StoreProvider` sets its own `key`, and the account id is part of the query key.
+
+##### Offline
+
+New edits still need a connection (`canSave` is false while offline), as the spec says. The outbox is for changes that were on their way.
 
 ---
 

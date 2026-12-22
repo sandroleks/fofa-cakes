@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --project unit",
     "test:db": "vitest run --project db",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:artwork": "playwright test -c playwright.artwork.config.ts"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "5.3.1",
