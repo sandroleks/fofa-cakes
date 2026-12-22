@@ -16,6 +16,7 @@ import { cachePersister, closeCache, ownsCache, purgeCaches } from './cache';
 import { dropStoredSession, forgetRefreshFailure, storedUserId, supabase } from './client';
 import { createDamaged, type DamagedWork } from './damaged';
 import { clearForms, readForms } from './forms';
+import { clearMenuTexts, readMenuTexts } from './menuText';
 import { dropAllDrafts, dropDraft, dropIfSame, isUnsaved, keepDraft, readDrafts } from './drafts';
 import { withLimit } from './limit';
 import { deviceOutbox } from './outbox';
@@ -347,12 +348,14 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
     await saver.discard();
     await dropAllTyped(account.id);
     await clearForms(account.id);
+    await clearMenuTexts(account.id);
     await who.leave();
     // Another tab may have stored something before it heard about this.
     await saver.discard();
     await dropAllDrafts(account.id);
     await dropAllTyped(account.id);
     await clearForms(account.id);
+    await clearMenuTexts(account.id);
   }, [client, saver, who, account.id]);
 
   const [typing] = useState(() => createTyping(account.id));
@@ -543,15 +546,15 @@ export function useSignOut() {
   const { account, saver, signOut } = useStore();
   /** What signing out would lose: drafts, and changes that aren't saved. */
   const unsaved = useCallback(async () => {
-    const [stored, { typed, damaged }, forms] = await Promise.all([
-      readDrafts(account.id), readTyped(account.id), readForms(account.id), saver.start(),
+    const [stored, { typed, damaged }, forms, menuTexts] = await Promise.all([
+      readDrafts(account.id), readTyped(account.id), readForms(account.id), readMenuTexts(account.id), saver.start(),
     ]);
     const now = saver.view();
     const drafts = stored.drafts.filter(({ cake }) => !now || isUnsaved(cake, now.cakes, now.settings));
     const names = [
       ...[...drafts, ...typed].map(({ cake }) => cake.name.trim() || 'a new cake'),
       ...[...stored.damaged, ...damaged].map(({ name }) => name?.trim() || UNREADABLE),
-      ...forms.found.map(({ name }) => name),
+      ...[...forms.found, ...menuTexts].map(({ name }) => name),
       ...(stored.unreadable || forms.damaged > 0 ? [UNREADABLE] : []),
       ...saver.unsaved(),
     ];

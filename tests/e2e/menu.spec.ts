@@ -5,6 +5,7 @@ import type { Page } from '@playwright/test';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { saveCake } from '../../src/data/saveCake';
 import { loadWorkspace } from '../../src/data/workspace';
+import { inDatabase, killable } from './browser';
 import { kept } from './device';
 import { expect, seed, test } from './session';
 
@@ -156,6 +157,35 @@ test.describe('on every size', () => {
     await expect(details(page, 'Lemon cake')).toHaveText(/^Lemon cakeWeightDescriptionFresh and light\.16 of 140Save$/);
     await oneMainButton(page, 'dialog');
     await checkPage(page);
+  });
+
+  test('before any cake has a text, one line says where it goes, and an ordinary name stays whole', async ({ her: { page, client } }, info) => {
+    await seed(client, 'sample');
+    await set(client, { on_menu: true, weight_label: '', description: '' });
+    await open(page);
+    const hint = page.getByText('Tap a cake to add its weight.');
+    await expect(hint).toBeVisible();
+    await expect(card(page)).toHaveAccessibleDescription('Weight and description');
+    if (info.project.name !== 'small') {
+      const lines = await cards(page).locator('[data-name]').evaluate((name) => Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight)));
+      expect(lines).toBe(1);
+    }
+    await checkPage(page);
+    await card(page).click();
+    await page.getByLabel('Description').fill('Creamy');
+    await button(page, 'Save').click();
+    await expect(hint).toHaveCount(0);
+  });
+
+  test('a cake that is off keeps its colours', async ({ her: { page, client } }) => {
+    await add(client, SIX.map((cake, index) => ({ ...cake, on_menu: index === 0 })));
+    await open(page);
+    const looks = await cards(page).evaluateAll((items) => items.slice(0, 2).map((item) => {
+      const picture = item.querySelector('[data-look]')!;
+      const { filter, opacity } = getComputedStyle(picture);
+      return { filter, paler: Number(opacity) < 1 };
+    }));
+    expect(looks).toEqual([{ filter: 'none', paler: false }, { filter: 'none', paler: true }]);
   });
 
   test('forty cakes with long names stay in line, and each switch has room', async ({ her: { page, client } }) => {
@@ -366,6 +396,75 @@ test.describe('the menu', () => {
     await expect(details(page)).toHaveCount(0);
   });
 
+  test('Undo from another page goes back to the panel, with what she typed', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await open(page);
+    await card(page).tap();
+    await page.getByLabel('Weight').fill('2 kg');
+    await page.goBack();
+    await page.getByRole('link', { name: 'Pantry' }).tap();
+    await expect(page.getByRole('heading', { level: 1, name: 'Pantry' })).toBeVisible();
+    await button(page, 'Undo').tap();
+    await expect(page).toHaveURL('/menu');
+    await expect(page.getByLabel('Weight')).toHaveValue('2 kg');
+    await button(page, 'Save').tap();
+    await expect.poll(async () => (await stored(client)).weightLabel).toBe('2 kg');
+  });
+
+  test('a cake deleted elsewhere while its panel is open: she is told, and keeps her text', async ({ her: { page, client }, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await seed(client, 'sample');
+    await add(client, SIX.slice(0, 2));
+    await open(page);
+    // Nothing typed: only told.
+    await card(page, 'Napoleon').tap();
+    await set(client, { deleted_at: new Date().toISOString() }, 'Napoleon');
+    await refresh(page);
+    await expect(page.getByRole('alert')).toContainText('Napoleon was deleted on another device.');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    await card(page).tap();
+    await page.getByLabel('Weight').fill('2 kg');
+    await page.getByLabel('Description').fill('Baked this morning');
+    await set(client, { deleted_at: new Date().toISOString() });
+    await refresh(page);
+    const gone = page.getByRole('dialog', { name: 'Basque cheesecake was deleted on another device' });
+    await expect(gone).toContainText('2 kg');
+    await expect(gone).toContainText('Baked this morning');
+    await checkPage(page);
+    await button(page, 'Copy my text').tap();
+    await expect(button(page, 'Copied')).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('2 kg\nBaked this morning');
+    await button(page, 'Close').tap();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('what she types survives a killed browser, and goes when she signs out', async ({ her: { page, client, account } }, info) => {
+    await seed(client, 'sample');
+    await set(client, { weight_label: '' });
+    await open(page);
+    const start = await killable(page, info.outputPath('browser'));
+    const first = await start();
+    await first.page.goto(`${info.project.use.baseURL}/menu`);
+    await card(first.page).click();
+    await first.page.getByLabel('Description').fill('Half a sent');
+    await expect.poll(() => inDatabase(first.page, 'fofa-menu-text', 'texts')).toContain('Half a sent');
+    await first.kill();
+    const second = await start();
+    await second.page.goto(`${info.project.use.baseURL}/menu`);
+    await expect(second.page.getByLabel('Description')).toHaveValue('Half a sent');
+    // Signing out names it, and leaves nothing.
+    await second.page.goto(`${info.project.use.baseURL}/settings`);
+    await second.page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(second.page.getByRole('dialog', { name: 'Unsaved changes' })).toContainText(CAKE);
+    await second.page.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click();
+    await expect(second.page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
+    expect(await inDatabase(second.page, 'fofa-menu-text', 'texts')).not.toContain('Half a sent');
+    expect(await second.page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain('Half a sent');
+    expect(account.id).toBeTruthy();
+    await second.kill();
+  });
+
   test('nothing chosen: it says what to do', async ({ her: { page, client } }) => {
     await seed(client, 'sample');
     await set(client, { on_menu: false });
@@ -447,6 +546,25 @@ test.describe('the menu', () => {
     await expect(page.getByText('Unsaved changes')).toHaveCount(0);
   });
 
+  test('“Text not saved” goes away when she puts the old text back', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await set(client, { weight_label: '900 g' });
+    await open(page);
+    await page.route(SAVE, (route) => route.fulfill({ status: 400, json: { code: '23514', message: 'no' } }));
+    await card(page).tap();
+    await page.getByLabel('Weight').fill('1,2 kg');
+    await button(page, 'Save').tap();
+    await expect(card(page)).toContainText('Text not saved');
+    await card(page).tap();
+    await page.getByLabel('Weight').fill('900 g');
+    await button(page, 'Save').tap();
+    await expect(card(page)).not.toContainText('Text not saved');
+    await page.getByRole('link', { name: 'Cakes' }).tap();
+    await expect(main(page).getByRole('link').filter({ hasText: CAKE })).toBeVisible();
+    await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+    await expect(page.getByText(/^Couldn’t save your change/)).toHaveCount(0);
+  });
+
   test('changed on another device: what she didn’t touch stays, and nothing is asked', async ({ her: { page, client } }) => {
     await seed(client, 'sample');
     await set(client, { on_menu: false, weight_label: '900 g' });
@@ -473,7 +591,7 @@ test.describe('the menu', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
-  for (const [answer, weight] of [['Mine: 1,2 kg', '1,2 kg'], ['Other device: 1 kg', '1 kg']] as const) {
+  for (const [answer, weight] of [['Use mine', '1,2 kg'], ['Use the other', '1 kg']] as const) {
     test(`the same text changed on both devices: ${answer}`, async ({ her: { page, client } }) => {
       await seed(client, 'sample');
       await set(client, { weight_label: '900 g', description: '' });
@@ -485,6 +603,10 @@ test.describe('the menu', () => {
       await button(page, 'Save').tap();
       const question = page.getByRole('dialog', { name: 'Which one is right?' });
       await expect(question).toBeVisible();
+      // Both in full, to read before she chooses.
+      await expect(question).toContainText('Yours');
+      await expect(question.getByText('1,2 kg', { exact: true })).toBeVisible();
+      await expect(question.getByText('1 kg', { exact: true })).toBeVisible();
       expect((await stored(client)).weightLabel).toBe('1 kg');
       await checkPage(page);
       await button(page, answer).tap();
@@ -631,7 +753,7 @@ test.describe('posters', () => {
       // One that fits is left alone, and she is told about the others.
       expect(priced.some((line) => line.startsWith(`${words.slice(0, 28).trimEnd()}  `) || line.startsWith(words.slice(0, 28)))).toBe(true);
       await expect(posters(page).getByText(/shortened to fit/)).toBeInViewport({ ratio: 0.99 });
-      await expect(posters(page)).toContainText(/L40.*Wide.*shortened to fit/);
+      await expect(posters(page)).toContainText(/The text of (L40 and Wide|\d cakes) is shortened to fit/);
     });
   }
 

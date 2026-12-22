@@ -19,16 +19,18 @@ type Key = keyof MenuText;
 /** Of the room on a poster, in signs. */
 const used = (key: Key, text: string) => (key === 'weightLabel' ? graphemes(text.trim()).length : usedRoom(text));
 
-export function MenuDetails({ cake, start, locked, onType, onSave, onClose }: {
+export function MenuDetails({ cake, start, locked, onType, onSave, onSame, onClose }: {
   cake: ShownCake;
   /** What she had typed before and not saved. */
   start?: MenuText;
   /** Why nothing can be changed now. She can only look. */
   locked?: string | false;
-  /** With every change, so that a reload loses nothing. */
-  onType: (text: MenuText) => void;
+  /** With every change, so that a reload loses nothing. Null when it is again what it was. */
+  onType: (text: MenuText | null) => void;
   /** What she changed, and what it was when she opened this. */
   onSave: (fields: MenuFields, seen: MenuText) => void;
+  /** She pressed Save, and it is what is stored already. */
+  onSame: () => void;
   /** `unsaved`: what she had typed and not saved. */
   onClose: (unsaved?: MenuText) => void;
 }) {
@@ -38,14 +40,15 @@ export function MenuDetails({ cake, start, locked, onType, onSave, onClose }: {
   const weight = useRef<HTMLInputElement>(null);
   const description = useRef<HTMLTextAreaElement>(null);
 
-  const changed = (Object.keys(MOST) as Key[]).filter((key) => text[key].trim() !== seen[key].trim());
+  const changedIn = (now: MenuText) => (Object.keys(MOST) as Key[]).filter((key) => now[key].trim() !== seen[key].trim());
+  const changed = changedIn(text);
   const tooLong = (key: Key) => used(key, text[key]) > MOST[key];
   /** An older text may stay as it is. */
   const wrong = (key: Key) => changed.includes(key) && tooLong(key);
   const set = (fields: Partial<MenuText>) => {
     const next = { ...text, ...fields };
     setText(next);
-    onType(next);
+    onType(changedIn(next).length > 0 ? next : null);
   };
 
   const submit = () => {
@@ -57,6 +60,7 @@ export function MenuDetails({ cake, start, locked, onType, onSave, onClose }: {
       return;
     }
     if (changed.length > 0) onSave(Object.fromEntries(changed.map((key) => [key, text[key].trim()])), seen);
+    else onSame();
     onClose();
   };
   const onKeyDown = (event: KeyboardEvent) => {

@@ -1,8 +1,9 @@
 // What she sells now: a switch for each cake, the text beside its price, and the posters.
-import { Image, Plus } from 'lucide-react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { Check, Copy, Image, Plus } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
 import { drawPoster, fileName, packSlides, type PosterItem } from '../../artwork/poster';
+import { dropMenuText, keepMenuText, readMenuTexts } from '../../data/menuText';
 import { useAccount, useConnection, useWorkspace } from '../../data/store';
 import { eur } from '../../domain/format';
 import { searchByName } from '../../domain/search';
@@ -21,10 +22,10 @@ import { useNewsRead, useToast } from '../../ui/Toast';
 import { useKeptText } from '../../ui/useKeptText';
 import { today } from './day';
 import { fitPoster } from './fitPoster';
-import { dropTyped, keepTyped, typedBefore } from './typed';
 import styles from './Menu.module.css';
 import { MenuDetails } from './MenuDetails';
 import { PosterPicture } from './PosterPicture';
+import { onReopening, reopenPanel, takeReopening } from './reopening';
 import { Switch } from './Switch';
 import { useMenuChange, type Clash, type MenuFields, type MenuText } from './useMenuChange';
 
@@ -37,13 +38,14 @@ export function Menu() {
   const { account, canSave } = useAccount();
   const { notice } = useConnection();
   const toast = useToast();
-  const { change, clash, answer, refused } = useMenuChange();
+  const { change, clash, answer, refused, giveUp } = useMenuChange();
   const [query, setQuery] = useKeptText('find');
   /** The cake whose text is open. `text`: what she had typed before. */
-  const [open, setOpen] = useState<{ id: string; text?: MenuText; looking: boolean } | null>(() => {
-    const typed = typedBefore(account.id);
-    return typed && { ...typed, looking: false };
-  });
+  const [open, setOpen] = useState<{ id: string; name: string; text?: MenuText; looking: boolean } | null>(null);
+  /** What she has typed there and not saved. */
+  const typed = useRef<MenuText | null>(null);
+  /** The cake was deleted on another device while she typed. */
+  const [gone, setGone] = useState<{ name: string; text: MenuText } | null>(null);
   /** The day she asked for the posters, while they are open. */
   const [day, setDay] = useState<string | null>(null);
   /** The cakes whose text had to be cut for them. */
@@ -92,12 +94,49 @@ export function Menu() {
     if (on && !hasPrice(cake)) finish(cake);
     else void change(cake.id, { onMenu: on });
   };
-  const show = (id: string, typed?: MenuText) => {
-    const last = refused.get(id);
-    const text = typed ?? (last && { weightLabel: last.weightLabel, description: last.description });
-    if (text) keepTyped(account.id, id, text);
-    setOpen({ id, text, looking: offline });
+  const type = (id: string, name: string, text: MenuText | null) => {
+    typed.current = text;
+    if (text) keepMenuText(account.id, { id, name, ...text });
+    else void dropMenuText(account.id, id);
   };
+  const show = (id: string, before?: MenuText) => {
+    const last = refused.get(id);
+    const text = before ?? (last && { weightLabel: last.weightLabel, description: last.description });
+    const name = latest.current.find((cake) => cake.id === id)?.name ?? '';
+    typed.current = null;
+    if (text) type(id, name, text);
+    setOpen({ id, name, text, looking: offline });
+  };
+  const showing = useRef(show);
+  useLayoutEffect(() => { showing.current = show; });
+  // Undo from another page, or what she typed when Fofa was closed in the middle.
+  useEffect(() => {
+    let left = false;
+    const look = () => {
+      const again = takeReopening();
+      if (again) showing.current(again.id, again.text);
+      return again !== null;
+    };
+    const stop = onReopening(look);
+    if (!look()) {
+      void readMenuTexts(account.id).then(([kept]) => {
+        // Not over a panel she has opened meanwhile.
+        if (kept && !left && !document.querySelector('dialog[open]')) showing.current(kept.id, kept);
+      });
+    }
+    return () => {
+      left = true;
+      stop();
+    };
+  }, [account.id]);
+  useLayoutEffect(() => {
+    if (!open || opened) return;
+    const text = typed.current;
+    setOpen(null);
+    void dropMenuText(account.id, open.id);
+    if (text) setGone({ name: open.name, text });
+    else toast({ text: `${open.name || 'This cake'} was deleted on another device.`, tone: 'problem' });
+  }, [open, opened, account.id, toast]);
   const save = async ({ id, name }: ShownCake, fields: MenuFields, seen: MenuText) => {
     const arrived = await change(id, fields, seen);
     if (!arrived) return;
@@ -109,16 +148,22 @@ export function Menu() {
   };
   const close = (cake: ShownCake, unsaved?: MenuText) => {
     setOpen(null);
-    dropTyped();
-    if (unsaved) toast({ text: `Your change to ${cake.name} wasn’t saved`, undo: () => show(cake.id, unsaved) });
+    void dropMenuText(account.id, cake.id);
+    if (unsaved) toast({ text: `Your change to ${cake.name} wasn’t saved`, undo: () => reopenPanel(cake.id, unsaved) });
   };
 
-  if (cakes.length === 0) return <Page title="Menu" pink main wide edge><Empty /></Page>;
+  const goodbye = gone && <Gone {...gone} onClose={() => setGone(null)} />;
+  if (cakes.length === 0) return <Page title="Menu" pink main wide edge><Empty />{goodbye}</Page>;
   return (
     <Page
       title="Menu" pink main wide
       actions={<Button icon={Image} className={styles.make} onClick={make}>{count === 0 ? 'Make posters' : `Make ${count} ${count === 1 ? 'poster' : 'posters'}`}</Button>}
-      tools={<p className={styles.count}>{chosen.length} of {cakes.length} {cakes.length === 1 ? 'cake' : 'cakes'} on the menu</p>}
+      tools={(
+        <div className={styles.count}>
+          <p>{chosen.length} of {cakes.length} {cakes.length === 1 ? 'cake' : 'cakes'} on the menu</p>
+          {began === false && !cakes.some(({ weightLabel, description }) => weightLabel || description) && <p>Tap a cake to add its weight.</p>}
+        </div>
+      )}
       edge={search ? <div className={styles.search}>{search}</div> : true}
     >
       {began && <FirstStep chosen={chosen.length} />}
@@ -149,8 +194,9 @@ export function Menu() {
         <MenuDetails
           key={open.id} cake={opened} start={open.text}
           locked={open.looking && offline && 'You’re offline. You can look, and change it later.'}
-          onType={(typed) => keepTyped(account.id, opened.id, typed)}
+          onType={(text) => type(opened.id, opened.name, text)}
           onSave={(fields, seen) => void save(opened, fields, seen)}
+          onSame={() => giveUp(opened.id)}
           onClose={(unsaved) => close(opened, unsaved)}
         />
       )}
@@ -165,11 +211,12 @@ export function Menu() {
         describe={(index, all) => (all > 1 ? `Menu poster ${index + 1} of ${all}` : 'Menu poster')}
         note={(unpriced.length > 0 || shortened.length > 0) && (
           <>
-            {unpriced.length > 0 && `${listed.format(unpriced)} ${unpriced.length === 1 ? 'isn’t' : 'aren’t'} on it. ${FINISH} `}
-            {shortened.length > 0 && `The text of ${listed.format(shortened)} is shortened to fit.`}
+            {unpriced.length > 0 && `${some(unpriced)} ${unpriced.length === 1 ? 'isn’t' : 'aren’t'} on it. ${FINISH} `}
+            {shortened.length > 0 && `The text of ${some(shortened)} is shortened to fit.`}
           </>
         )}
       />
+      {goodbye}
       {/* Not over what she is typing. */}
       <Question clash={open ? null : clash} onAnswer={answer} />
     </Page>
@@ -177,6 +224,8 @@ export function Menu() {
 }
 
 const listed = new Intl.ListFormat('en-GB', { type: 'conjunction' });
+/** By name, as long as that is short. */
+const some = (names: string[]) => (names.length > 2 ? `${names.length} cakes` : listed.format(names));
 
 function Row({ cake, query, price, unsaved, locked, onOpen, onFlip }: {
   cake: ShownCake;
@@ -194,8 +243,9 @@ function Row({ cake, query, price, unsaved, locked, onOpen, onFlip }: {
     <CardRow
       name={name}
       shownName={<Name name={name} query={query} />}
-      tint={onMenu ? cakeTint(cake) : 'var(--pale)'}
-      picture={<span className={onMenu ? styles.picture : `${styles.picture} ${styles.faded}`}><CakePicture cake={cake} size={88} /></span>}
+      tint={onMenu ? cakeTint(cake) : `color-mix(in srgb, ${cakeTint(cake)} 45%, white)`}
+      describe="Weight and description"
+      picture={<span className={onMenu ? styles.picture : `${styles.picture} ${styles.faded}`} data-look><CakePicture cake={cake} size={88} /></span>}
       note={price === null
         ? <span className={styles.missing}>{FINISH}</span>
         : <span className={styles.price}>{price}</span>}
@@ -239,20 +289,57 @@ function Empty() {
   );
 }
 
+const LABEL = { weightLabel: 'Weight', description: 'Description' } as const;
+
+/** Her weight and description, or one of them, to read. */
+function Texts({ title, text }: { title?: string; text: Partial<MenuText> }) {
+  return (
+    <section className={styles.block}>
+      {title && <h3>{title}</h3>}
+      {(Object.keys(LABEL) as (keyof MenuText)[]).filter((key) => text[key] !== undefined).map((key) => (
+        <p key={key}>{text[key] || `No ${LABEL[key].toLowerCase()}`}</p>
+      ))}
+    </section>
+  );
+}
+
+function Gone({ name, text, onClose }: { name: string; text: MenuText; onClose: () => void }) {
+  const toast = useToast();
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText([text.weightLabel, text.description].filter(Boolean).join('\n'));
+      setCopied(true);
+    } catch {
+      toast({ text: 'Couldn’t copy it. Press and hold the text instead.', tone: 'problem' });
+    }
+  };
+  return (
+    <Sheet title={`${name} was deleted on another device`} open onClose={onClose} footer={<Button icon={copied ? Check : Copy} onClick={() => void copy()}>{copied ? 'Copied' : 'Copy my text'}</Button>}>
+      <p>This is what you were typing.</p>
+      <Texts text={Object.fromEntries(Object.entries(text).filter(([, value]) => value !== ''))} />
+    </Sheet>
+  );
+}
+
 /** The same text was changed on two devices. Closing it without an answer keeps the other one. */
 function Question({ clash, onAnswer }: { clash: Clash | null; onAnswer: (mine: boolean) => void }) {
-  const told = (from: MenuText) => clash!.both.map((key) => from[key as keyof MenuText] || 'no text').join(', ');
+  if (!clash) return null;
+  const { theirs, fields, both } = clash;
+  const only = (from: Partial<MenuText>) => Object.fromEntries(both.map((key) => [key, from[key as keyof MenuText]]));
   return (
-    <Sheet title="Which one is right?" open={clash !== null} onClose={() => onAnswer(false)}>
-      {clash && (
+    <Sheet
+      title="Which one is right?" open onClose={() => onAnswer(false)}
+      footer={(
         <>
-          <p>{clash.theirs.name} was also changed on another device.</p>
-          <div className={styles.answers}>
-            <Button full onClick={() => onAnswer(true)}>{`Mine: ${told({ ...clash.theirs, ...clash.fields })}`}</Button>
-            <Button full kind="outline" onClick={() => onAnswer(false)}>{`Other device: ${told(clash.theirs)}`}</Button>
-          </div>
+          <Button kind="quiet" onClick={() => onAnswer(false)}>Use the other</Button>
+          <Button onClick={() => onAnswer(true)}>Use mine</Button>
         </>
       )}
+    >
+      <p>{theirs.name} was also changed on another device.</p>
+      <Texts title="Yours" text={only(fields)} />
+      <Texts title="The other device" text={only(theirs)} />
     </Sheet>
   );
 }

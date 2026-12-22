@@ -14,7 +14,7 @@
 }
 /* The row with the numbers, and two lines to tell her something. */
 .several { --pages: 46px; }
-.noted { --note: 58px; }
+.noted { --note: 64px; }
 .low { --height: clamp(200px, 100dvh - 340px, 400px); }
 /* From here on the panel stands in the middle, with as much room below it as above. */
 @media (min-width: 700px) {
