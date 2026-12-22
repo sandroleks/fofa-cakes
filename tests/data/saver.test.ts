@@ -549,6 +549,23 @@ describe('after closing the app', () => {
     return { device, draft, again };
   }
 
+  it('sends what she does after the start last, also when the phone’s clock went back', async () => {
+    const device = phone();
+    const first = setup({ device });
+    void first.saver.cake({ ...lemon, myPrice: 48 });
+    await settle();
+    first.saver.stop();
+    const [entry] = [...device.entries.values()];
+    device.entries.set(entry!.id, { ...entry!, order: Date.now() + 1e9 });
+    const again = setup({ device });
+    // Before the older one has been read.
+    void again.saver.settings({ ...DEFAULT_SETTINGS, hourlyRate: 20 });
+    await settle();
+    await again.answer(saved(2));
+    expect(again.sent()).toEqual(['cake', 'settings']);
+    expect([...device.entries.values()].every(({ order }) => order > Date.now() + 1e8)).toBe(true);
+  });
+
   it('shows the waiting change on top at once, and sends it', async () => {
     const { again } = await closedWhileWaiting();
     expect(again.shown().myPrice).toBe(48);
@@ -875,6 +892,41 @@ describe('an ingredient, with the value she started from', () => {
     await answer(elsewhere({ name: 'Flour T55' }));
     expect(last().change).toMatchObject({ item: { name: 'Flour T55', price: 0.99, note: 'Mill' } });
     expect(texts()).toEqual([]);
+  });
+
+  it('keeps the question about her price when she only adds the shop, before or after it is asked', async () => {
+    for (const before of [true, false]) {
+      const { saver, answer, texts, last } = setup();
+      void saver.ingredient({ ...flour, price: 2 }, flour);
+      if (before) void saver.ingredient({ ...item(saver), note: 'Mill' }, item(saver));
+      await settle();
+      await answer(elsewhere({ price: 9 }));
+      if (!before) {
+        void saver.ingredient({ ...item(saver), note: 'Mill' }, item(saver));
+        await settle();
+        await answer();
+      } else {
+        // The second one speaks for both.
+        expect(last().change).toMatchObject({ item: { price: 2, note: 'Mill' }, from: { price: 0.89, note: '' } });
+        await answer(elsewhere({ price: 9 }));
+      }
+      expect(texts()).toEqual([expect.stringMatching(/9,00\s€.*2,00\s€/)]);
+    }
+  });
+
+  it('asks only about what she has not changed since', async () => {
+    const { saver, answer, texts, last } = setup();
+    void saver.ingredient({ ...flour, price: 2, note: 'Mill' }, flour);
+    await settle();
+    await answer(elsewhere({ price: 9, note: 'Shop' }));
+    expect(texts()).toEqual([expect.stringMatching(/Yours: price 2,00\s€, note “Mill”/)]);
+    void saver.ingredient({ ...item(saver), price: 3 }, item(saver));
+    await settle();
+    await answer();
+    expect(texts()).toEqual(['The note of Flour is now “Shop”, changed on another device. Yours was “Mill”.']);
+    await saver.insist(saver.reports()[0]!.id);
+    await settle();
+    expect(last().change).toMatchObject({ item: { price: 3, note: 'Mill' } });
   });
 
   it('asks before bringing back one that was deleted there', async () => {
