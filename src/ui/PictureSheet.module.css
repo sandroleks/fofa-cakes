@@ -1,0 +1,65 @@
+/*
+ * One height for the drawing, the waiting and every picture, so that nothing moves when they
+ * are there. What is left of the screen after the message's room, the title and the buttons.
+ */
+.pictures { --height: clamp(220px, 100dvh - 350px, 640px); display: flex; flex-direction: column; gap: 10px; }
+.low { --height: clamp(200px, 100dvh - 350px, 400px); }
+.stage {
+  display: grid;
+  height: calc(var(--height) + 32px);
+  margin: 0 calc(-1 * var(--gutter));
+  background: var(--tint-pink);
+}
+.strip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-behavior: smooth;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.strip:focus-visible { outline-offset: -3px; }
+.strip > img {
+  display: block;
+  flex: none;
+  width: auto;
+  max-width: calc(100% - 32px);
+  height: auto;
+  max-height: var(--height);
+  margin: 0 auto;
+  border-radius: 3px;
+  filter: drop-shadow(0 1px 1px rgb(58 15 34 / 0.12)) drop-shadow(0 8px 14px rgb(58 15 34 / 0.18));
+  scroll-snap-align: center;
+}
+/* Several: the edge of the next one shows that there is more. */
+.strip > img:not(:only-child) { margin: 0; }
+.strip > img:first-child:not(:only-child) { margin-left: max(16px, 50% - var(--height) * 9 / 32); }
+.strip > img:last-child:not(:only-child) { margin-right: max(16px, 50% - var(--height) * 9 / 32); }
+.drawing { place-self: center; color: var(--muted); font-weight: 600; }
+
+.pages { display: flex; align-items: center; justify-content: center; gap: 8px; margin: -4px 0 -6px; }
+.pages span { min-width: 64px; text-align: center; font-weight: 700; }
+.pages button:disabled { opacity: 0.3; }
+.note { color: var(--muted); font-size: 16px; text-align: center; text-wrap: balance; }
+.failed { padding: 20px 0 28px; color: var(--lose); font-weight: 600; }
+
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.actions > * { flex: 1 1 0; min-width: max-content; padding-inline: 14px; }
+/* The panel stands in the middle there, with as much room below it as above. */
+@media (min-width: 700px) {
+  .pictures { --height: clamp(220px, 100dvh - 440px, 640px); }
+  .low { --height: clamp(200px, 100dvh - 440px, 400px); }
+}
+/* Both stay on one line at 360 px. */
+@media (max-width: 385px) {
+  .actions > * { padding-inline: 10px; }
+  .actions[data-many] > :last-child svg { display: none; }
+}
+@media (max-width: 260px) {
+  .actions > * { flex-basis: 100%; min-width: 0; }
+}

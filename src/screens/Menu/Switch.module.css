@@ -1,0 +1,46 @@
+/* Far larger than it looks, so that a floury finger meets it. */
+.switch {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 72px;
+  margin: 0 -6px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  background: none;
+}
+.switch:active:not(:disabled) { filter: none; transform: none; }
+.track {
+  position: relative;
+  width: 52px;
+  height: 32px;
+  border: 2px solid var(--muted);
+  border-radius: 999px;
+  background: var(--page);
+  transition: background-color 150ms ease-out, border-color 150ms ease-out;
+}
+.knob {
+  position: absolute;
+  top: 50%;
+  left: 5px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: -9px;
+  border-radius: 50%;
+  background: var(--muted);
+  color: var(--accent);
+  transition: transform 150ms ease-out, background-color 150ms ease-out;
+}
+.switch[aria-checked='true'] .track { border-color: var(--accent); background: var(--accent); }
+.switch[aria-checked='true'] .knob { background: var(--page); transform: translateX(19px) scale(1.34); }
+.knob svg { width: 14px; height: 14px; }
+.switch:active:not(:disabled) .track { filter: brightness(0.88); }
+.switch:disabled .track { opacity: 0.45; }
+@media (max-width: 260px) {
+  .switch { width: 52px; }
+  .track { width: 48px; }
+  .switch[aria-checked='true'] .knob { transform: translateX(15px) scale(1.34); }
+}

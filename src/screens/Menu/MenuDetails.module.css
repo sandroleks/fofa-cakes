@@ -1,0 +1,29 @@
+.form { display: flex; flex-direction: column; gap: 14px; }
+.about { display: flex; align-items: center; gap: 14px; }
+.about p { display: flex; flex-direction: column; min-width: 0; }
+.about p > span { color: var(--muted); font-size: 16px; line-height: 1.3; }
+.tile { display: grid; flex: none; place-items: center; width: 76px; height: 76px; border-radius: 18px; }
+.tile svg { width: 96%; }
+.form input, .form textarea { scroll-margin: 8px 0 84px; }
+.form textarea { display: block; min-height: 100px; resize: none; field-sizing: content; }
+.form :is(input, textarea):read-only { border-color: var(--line); background: var(--pale); }
+.form ::placeholder { color: var(--muted); opacity: 0.85; }
+.over { color: var(--lose); font-weight: 600; }
+
+/* Stays at the bottom of the panel, above the phone's keyboard. */
+.actions {
+  position: sticky;
+  z-index: 1;
+  bottom: calc(-1 * (var(--gutter) + env(safe-area-inset-bottom)));
+  margin: 0 calc(-1 * var(--gutter)) calc(-1 * (var(--gutter) + env(safe-area-inset-bottom)));
+  padding: 8px var(--gutter) calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--page);
+}
+.actions p { color: var(--muted); }
+@media (max-width: 260px) {
+  .about { align-items: flex-start; flex-direction: column; }
+}
+@media (min-width: 700px) {
+  .actions { border-radius: 0 0 var(--radius) var(--radius); }
+}

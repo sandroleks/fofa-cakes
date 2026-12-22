@@ -11,6 +11,7 @@ import { Cake } from '../screens/Cake/Cake';
 import { PriceQuestions } from '../screens/Cake/PriceQuestions';
 import { PricesProvider, usePrices } from '../screens/Cake/prices';
 import { Cakes } from '../screens/Cakes/Cakes';
+import { Menu } from '../screens/Menu/Menu';
 import { Pantry } from '../screens/Pantry/Pantry';
 import { EditCake } from '../screens/EditCake/EditCake';
 import { showDraft } from '../screens/EditCake/opening';
@@ -142,7 +143,7 @@ function Shell() {
         <Route path="/cakes/:id/edit">{({ id }) => <EditCake key={id} id={id!} />}</Route>
         <Route path="/cakes/:id">{({ id }) => <Cake id={id!} />}</Route>
         <Route path="/pantry"><Pantry /></Route>
-        <Route path="/menu"><Page title="Menu" pink main /></Route>
+        <Route path="/menu"><Menu /></Route>
         <Route path="/settings">
           <Page title="Settings" back="/" pink>
             <div className={styles.stack}><Who /></div>

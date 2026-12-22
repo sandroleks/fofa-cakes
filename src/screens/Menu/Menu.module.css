@@ -1,0 +1,58 @@
+/* Closer to the title than a field would be. */
+.count { margin-top: -10px; color: var(--muted); font-weight: 500; }
+@media (max-width: 385px) { .make { padding: 4px 14px; } }
+/* Zoomed to twice the size: in two lines, so that it fits beside Settings in the top bar. */
+@media (max-width: 260px) {
+  .make { max-width: calc(100vw - 2 * var(--gutter) - 52px); padding: 2px 12px; font-size: 16px; line-height: 1.15; }
+  .make svg { display: none; }
+}
+.search { padding: 0 var(--gutter); }
+
+/* On the menu: in full colour. Off: pale, and the switch says it too. */
+.picture { display: block; transition: opacity 150ms ease-out, filter 150ms ease-out; }
+.faded { opacity: 0.55; filter: grayscale(0.7); }
+.cards li:has([role='switch'][aria-checked='false']) :is([data-name], .price) { color: var(--muted); }
+.price { font-size: 22px; font-weight: 800; line-height: 1.3; white-space: nowrap; }
+.missing { color: var(--muted); font-size: 15px; font-weight: 500; line-height: 1.3; }
+
+.text, .add { font-size: 15px; line-height: 1.35; }
+.text { overflow: hidden; color: var(--muted); white-space: nowrap; text-overflow: ellipsis; }
+.text b { font-weight: 600; }
+.add { color: var(--accent); font-weight: 600; }
+.unsaved { display: block; color: var(--lose); font-size: 15px; font-weight: 600; }
+@media (max-width: 260px) {
+  /* The name needs the room of the padding. */
+  .cards li > div > button:first-child { padding-right: 2px; }
+  .text { display: -webkit-box; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+}
+
+.none { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 32px 0; text-align: center; }
+.none p { font-size: 18px; font-weight: 600; text-wrap: balance; }
+
+/* The first step, over the header's edge. */
+.first { display: flex; align-items: center; gap: 16px; margin: 6px -4px 14px; padding: 12px 18px 12px 14px; }
+.poster { flex: none; width: 72px; }
+.steps { display: grid; flex: 1; min-width: 0; }
+.steps > div { grid-area: 1 / 1; align-self: center; transition: opacity 150ms ease-out; }
+.steps > div:not([data-now]) { visibility: hidden; opacity: 0; }
+.first h2 { font-size: 20px; font-weight: 700; line-height: 1.25; }
+.first p { margin-top: 2px; color: var(--muted); line-height: 1.3; text-wrap: pretty; }
+@media (max-width: 260px) { .first { align-items: flex-start; flex-direction: column; } }
+
+.empty { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 440px; margin: 0 auto; text-align: center; }
+.stage {
+  display: flex;
+  align-items: flex-end;
+  align-self: stretch;
+  justify-content: center;
+  margin: -8px -8px 12px;
+  padding: 22px 8px 20px;
+  border-radius: 20px;
+  background: var(--tint-pink);
+}
+.stage svg:first-child { width: 42%; max-width: 138px; }
+.stage svg:last-child { width: 46%; max-width: 150px; margin-left: -28px; }
+.empty h2 { font-size: 22px; font-weight: 700; }
+.empty p { margin-bottom: 12px; color: var(--muted); text-wrap: balance; }
+
+.answers { display: flex; flex-direction: column; gap: 10px; overflow-wrap: anywhere; }
