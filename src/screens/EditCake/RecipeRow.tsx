@@ -10,6 +10,7 @@ import { IngredientTile } from '../../ui/IngredientTile';
 import { NumberField } from '../../ui/NumberField';
 import { convertAmount, nameToShow, unitsLike } from './editing';
 import styles from './RecipeRow.module.css';
+import { Segments } from './Segments';
 
 const keepFocus = (event: SyntheticEvent) => event.preventDefault();
 
@@ -72,13 +73,13 @@ export function RecipeRow({ line, item, missing, cost, open, next, error, amount
   const units = item ? unitsLike(item.unit) : [];
 
   return (
-    <li ref={place} className={[styles.row, open && styles.open, (error || missing) && styles.invalid].filter(Boolean).join(' ')} data-row>
+    <li ref={place} className={open ? `${styles.row} ${styles.open}` : styles.row} data-row>
       <div className={styles.what}>
         <IngredientTile ingredient={{ name }} />
         <div className={styles.text}>
           <p className={styles.name}>{nameToShow(name)}</p>
           <p className={styles.cost}>
-            <span>{cost.problem ? '–' : smallEur(cost.cost)}</span>
+            {!cost.problem && <span>{smallEur(cost.cost)}</span>}
             {item && item.deletedAt !== null && <span className={styles.gone}>Not in your pantry</span>}
           </p>
         </div>
@@ -104,6 +105,7 @@ export function RecipeRow({ line, item, missing, cost, open, next, error, amount
               hideLabel
               placeholder="Amount"
               unit={units.length < 2 ? unitText(line.unit) : undefined}
+              className={units.length < 2 ? undefined : styles.beside}
               value={line.amount}
               maxLength={12}
               read={(text) => parseAmount(text, line.unit)}
@@ -113,16 +115,11 @@ export function RecipeRow({ line, item, missing, cost, open, next, error, amount
               onEnter={onEnter}
               onBlur={(event) => onLeave(event.relatedTarget)}
             />
+            {units.length > 1 && (
+              <Segments label="Unit" className={styles.units} options={units.map((value) => ({ value, text: unitText(value) }))}
+                value={line.unit} onChange={setUnit} />
+            )}
           </div>
-          {units.length > 1 && (
-            <div role="group" aria-label="Unit" className={styles.units}>
-              {units.map((unit) => (
-                <button key={unit} type="button" aria-pressed={unit === line.unit} onMouseDown={keepFocus} onClick={() => setUnit(unit)}>
-                  {unitText(unit)}
-                </button>
-              ))}
-            </div>
-          )}
           <IconButton label={`Remove ${name}`} icon={Trash2} className={styles.bin} onMouseDown={keepFocus} onClick={onRemove} />
         </div>
       )}

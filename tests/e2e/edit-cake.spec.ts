@@ -179,7 +179,7 @@ test.describe('on every size', () => {
     await expect(totals(page)).toContainText('8,25 €');
     await expect(totals(page)).toContainText('64,89 €');
     await checkPage(page);
-    await expect(page.getByText('Box 1,50 €, 2,5 h of your time, 60 % markup')).toBeVisible();
+    await expect(page.getByText('Box 1,50 €, 60 % markup')).toBeVisible();
     await page.getByRole('button', { name: /^Costs for this cake/ }).click();
     for (const label of ['Box', 'Energy', 'Delivery', 'Markup']) await expect(page.getByLabel(label, { exact: true })).toBeVisible();
     await amountButton(page, SUGAR).click();
@@ -848,7 +848,8 @@ test.describe('on a phone', () => {
     await save(page).tap();
     const question = page.getByRole('dialog', { name: 'Which version is right?' });
     await expect(question).toContainText('The recipe of Basque cheesecake was also changed on another device. Which one do you want to keep?');
-    await expect(question.getByRole('button', { name: 'My version: 5 ingredients, 70,00 €' })).toBeVisible();
+    await expect(question.getByRole('button', { name: 'My version: “Mine”, 18 cm, 70,00 €' })).toBeVisible();
+    await expect(question.getByRole('button', { name: 'Other device: “Basque cheesecake”, 24 cm, 70,00 €' })).toBeVisible();
     await question.getByRole('button', { name: /^My version/ }).tap();
     await expect(h1(page, 'Mine')).toBeVisible();
     await expect.poll(async () => (await stored(client, 'Mine'))?.myPrice).toBe(70);
@@ -1041,15 +1042,21 @@ test.describe('on a phone', () => {
     await expect.poll(() => stored(client)).toMatchObject({ labourHours: 3, tinCm: null });
   });
 
-  test('the drawing follows the name, and nothing moves', async ({ her: { page } }) => {
-    await openNew(page);
-    const picture = page.locator('[data-picture]');
-    const places = () => page.evaluate(() => ['[data-picture]', 'h1', 'input', '[role=combobox]']
+  test('calm: no drawing in the form’s head, and the bar is quiet until there is a price', async ({ her: { page, client } }) => {
+    await openNew(page, client);
+    const places = () => page.evaluate(() => ['h1', 'input', '[role=combobox]']
       .map((what) => { const { x, y, width, height } = document.querySelector(what)!.getBoundingClientRect(); return [x, y, width, height]; }));
-    const [before, plain] = [await places(), await picture.innerHTML()];
+    const before = await places();
+    const low = (await totals(page).boundingBox())!.height;
+    const colour = () => totals(page).evaluate((bar) => getComputedStyle(bar).backgroundColor);
+    await expect.poll(colour).toBe('rgb(255, 255, 255)');
     await nameField(page).fill('Pistachio cheesecake');
-    await expect.poll(() => picture.innerHTML()).not.toBe(plain);
     expect(await places()).toEqual(before);
+    await expect(page.getByRole('main').locator('svg[viewBox="0 0 200 160"]')).toHaveCount(0);
+    await search(page).focus();
+    await add(page, 'flour', '100');
+    await expect.poll(colour).toBe('rgb(58, 15, 34)');
+    expect((await totals(page).boundingBox())!.height).toBeGreaterThan(low);
   });
 
   test('with the keyboard open: the search, its best matches and what it costs so far', async ({ her: { page, client } }) => {

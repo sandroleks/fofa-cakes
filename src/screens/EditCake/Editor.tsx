@@ -6,9 +6,7 @@ import { useAccount, useWorkspace } from '../../data/store';
 import { canSave as complete, checkCake } from '../../domain/recipe';
 import type { Cake, CakeType, Ingredient } from '../../domain/types';
 import { Button } from '../../ui/Button';
-import { CakePicture } from '../../ui/CakePicture';
 import { Card } from '../../ui/Card';
-import { Chip } from '../../ui/Chip';
 import { Field } from '../../ui/Field';
 import { NumberField } from '../../ui/NumberField';
 import { Page } from '../../ui/Page';
@@ -24,6 +22,7 @@ import styles from './Editor.module.css';
 import { IngredientSearch } from './IngredientSearch';
 import { addedHere, noteAdded, searchOf } from './opening';
 import { onlyHere, RecipeRow } from './RecipeRow';
+import { Segments } from './Segments';
 import { Totals } from './Totals';
 import { useRecipe, type Start } from './useRecipe';
 import { useSaving } from './useSaving';
@@ -228,11 +227,10 @@ export function Editor({ start: opened, unsaved, onOpen }: {
       >
         <div className={styles.form}>
           <Card large className={styles.about}>
-            <span className={styles.picture} data-picture aria-hidden="true"><CakePicture cake={cake} size={104} /></span>
             <Field label="Cake name" error={errorOf('name')}>
               {(fieldId, describedBy) => (
                 <input
-                  ref={nameField} id={fieldId} type="text" className={styles.name}
+                  ref={nameField} id={fieldId} type="text"
                   aria-describedby={describedBy} aria-invalid={errorOf('name') ? true : undefined}
                   autoComplete="off" autoCapitalize="sentences" spellCheck={false} enterKeyHint="next"
                   value={cake.name}
@@ -246,14 +244,8 @@ export function Editor({ start: opened, unsaved, onOpen }: {
                 />
               )}
             </Field>
-            <div role="group" aria-label="Type" className={styles.types}>
-              {TYPES.map(({ value, text }) => (
-                <Chip key={value} selected={cake.type === value} onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => { setChosenType(true); set({ type: value }); }}>
-                  {text}
-                </Chip>
-              ))}
-            </div>
+            <Segments label="Type" options={TYPES} value={cake.type}
+              onChange={(type) => { setChosenType(true); set({ type }); }} />
             <div className={styles.sizes}>
               <NumberField
                 ref={tinField} label="Tin size" unit="cm" enterKeyHint="next"
@@ -312,9 +304,9 @@ export function Editor({ start: opened, unsaved, onOpen }: {
             <IngredientSearch
               ingredients={ingredients} cakes={cakes} lines={cake.lines} field={searchField}
               error={errorOf('lines')}
-              hint={keys.length === 0 && (ingredients.some(({ deletedAt }) => deletedAt === null)
-                ? 'Pick one, type the amount, then add the next.'
-                : 'Type a name, like “flour”. What isn’t in your pantry yet you add right here.')}
+              // Only the first time: that she needn't leave for what the pantry doesn't have.
+              hint={keys.length === 0 && ingredients.every(({ deletedAt }) => deletedAt !== null)
+                && 'Type a name, like “flour”. What isn’t in your pantry yet you add right here.'}
               query={query} onQuery={(text) => { setQuery(text); setAsked(false); }}
               asked={asked}
               onPick={pick}

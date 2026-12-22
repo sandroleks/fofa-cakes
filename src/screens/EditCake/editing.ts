@@ -1,6 +1,7 @@
 // The rules of the recipe editor. Nothing here knows about the screen or about saving.
 import type { Draft } from '../../data/drafts';
 import type { Cake, CakeLine, CakeType, Ingredient, ShownCake, Unit } from '../../domain/types';
+import { eur, numberText } from '../../domain/format';
 import { sameCake } from '../../domain/recipe';
 import { inPantry } from '../../domain/search';
 import { compatible, toBase } from '../../domain/units';
@@ -119,6 +120,28 @@ export function onStored(mine: Cake, began: Cake | undefined, stored: ShownCake)
 
 /** Her recipe over another device's: what this form doesn't show, such as the price, stays theirs. */
 export const hersOn = (mine: Cake, theirs: ShownCake): ShownCake => ({ ...theirs, ...shownOf(mine) });
+
+const count = ({ lines }: Cake) => `${lines.length} ingredient${lines.length === 1 ? '' : 's'}`;
+/** What tells one version from another, the most telling first. */
+const TELLING: ((cake: Cake) => string)[] = [
+  ({ name }) => `“${name.trim()}”`,
+  ({ type }) => type,
+  ({ tinCm }) => (tinCm === null ? 'no tin' : `${numberText(tinCm)} cm`),
+  count,
+  ({ labourHours }) => `${numberText(labourHours)} h`,
+  ({ markup }) => `${numberText(markup)} % markup`,
+  ({ box }) => `box ${eur(box)}`,
+  ({ energy }) => `energy ${eur(energy)}`,
+  ({ delivery }) => `delivery ${eur(delivery)}`,
+];
+
+/** Two versions in a few words each, by what differs. For the buttons she chooses with. */
+export function tellApart(mine: Cake, theirs: Cake): [mine: string, theirs: string] {
+  const differ = TELLING.filter((tell) => tell(mine) !== tell(theirs)).slice(0, 2);
+  if (differ.length === 0) return [count(mine), `${count(theirs)}, other amounts`];
+  const say = (cake: Cake) => differ.map((tell) => tell(cake)).join(', ');
+  return [say(mine), say(theirs)];
+}
 
 /** "farinha" -> "Farinha", for a new name in the pantry. */
 export function capital(name: string): string {

@@ -1,11 +1,6 @@
 .form { display: flex; flex-direction: column; gap: 24px; margin: 0 -4px; }
 
-.about { position: relative; display: flex; flex-direction: column; gap: 14px; }
-/* It stands on the edge of the card, beside the title, and takes no room of its own. */
-.picture { position: absolute; right: 18px; bottom: calc(100% - 14px); pointer-events: none; }
-.about .name { font-size: 19px; font-weight: 600; }
-.types { display: grid; grid-template-columns: 1.3fr 0.85fr 1fr; gap: 8px; }
-.types > * { min-width: 0; padding-inline: 4px; }
+.about { display: flex; flex-direction: column; gap: 18px; }
 .sizes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
 
 .ingredients { display: flex; flex-direction: column; gap: 12px; }
@@ -15,8 +10,6 @@
 
 /* Very large text: under each other. */
 @media (max-width: 260px) {
-  .picture { display: none; }
-  .types { grid-template-columns: 1fr; }
   .sizes { grid-template-columns: 1fr; }
 }
 

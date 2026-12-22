@@ -1,10 +1,9 @@
-// What this cake costs besides its ingredients. Closed, because her usual costs are filled in.
-import { ChevronDown, Package } from 'lucide-react';
+// What this cake costs besides its ingredients and her time. One quiet line, because her usual
+// costs are filled in.
+import { ChevronDown } from 'lucide-react';
 import { useRef, type RefObject } from 'react';
 import { eur, numberText } from '../../domain/format';
 import type { Cake } from '../../domain/types';
-import { Card } from '../../ui/Card';
-import { IconTile } from '../../ui/IconTile';
 import { NumberField } from '../../ui/NumberField';
 import styles from './CakeCosts.module.css';
 import { NOT_A_NUMBER, orEmpty } from './editing';
@@ -40,20 +39,18 @@ export function CakeCosts({ cake, open, errors, fields, onToggle, onChange, onLe
   const summary = [
     `Box ${known(cake.box, eur(cake.box))}`,
     ...(cake.delivery > 0 ? [`Delivery ${eur(cake.delivery)}`] : []),
-    `${known(cake.labourHours, numberText(cake.labourHours))}\u00a0h of your time`,
     `${known(cake.markup, numberText(cake.markup))}\u00a0% markup`,
   ].join(', ');
 
   return (
-    <Card>
+    <section>
       <h2 className={styles.heading}>
         <button type="button" className={styles.head} aria-expanded={open} aria-controls="cake-costs" onClick={onToggle}>
-          <IconTile icon={Package} tint="pistachio" />
           <span className={styles.text}>
             Costs for this cake{' '}
             <span className={styles.summary}>{summary}</span>
           </span>
-          <ChevronDown aria-hidden size={24} strokeWidth={1.9} className={styles.arrow} />
+          <ChevronDown aria-hidden size={20} strokeWidth={2} className={styles.arrow} />
         </button>
       </h2>
       {/* Only hidden, so that text that isn't a number yet stays in its field. */}
@@ -78,6 +75,6 @@ export function CakeCosts({ cake, open, errors, fields, onToggle, onChange, onLe
           );
         })}
       </div>
-    </Card>
+    </section>
   );
 }

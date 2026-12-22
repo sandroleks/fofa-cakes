@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addLine, capital, convertAmount, hersOn, isOlder, mostUsed, nameToShow, NOT_A_NUMBER, onStored, putBack, recipeOf, removeLine, setLine, startUnit, typeFromName, unitsLike,
+  addLine, capital, convertAmount, hersOn, isOlder, mostUsed, nameToShow, NOT_A_NUMBER, onStored, putBack, recipeOf, removeLine, setLine, startUnit, tellApart, typeFromName, unitsLike,
 } from '../../src/screens/EditCake/editing';
 import { newCake } from '../../src/domain/recipe';
 import { DEFAULT_SETTINGS, type Cake, type CakeLine, type Ingredient, type Unit } from '../../src/domain/types';
@@ -148,4 +148,17 @@ it('her recipe over another device’s keeps what this form doesn’t show', () 
   const mine = { ...cake('c', line('a')), name: 'Mine', myPrice: null, version: 3 };
   const theirs = { ...cake('c', line('b')), name: 'Theirs', myPrice: 70, onMenu: true, description: 'New', weightLabel: '1 kg', version: 4 };
   expect(hersOn(mine, theirs)).toEqual({ ...theirs, name: 'Mine', lines: mine.lines });
+});
+
+describe('two versions of a recipe', () => {
+  const one = { ...cake('Lemon cake', line('a'), line('b')), tinCm: 18, labourHours: 2 };
+  it('are told apart by what differs, two things at most', () => {
+    expect(tellApart(one, { ...one, name: 'Lime cake', tinCm: 24, labourHours: 3 })).toEqual(['“Lemon cake”, 18 cm', '“Lime cake”, 24 cm']);
+    expect(tellApart(one, { ...one, tinCm: null, labourHours: 2.5 })).toEqual(['18 cm, 2 h', 'no tin, 2,5 h']);
+    expect(tellApart(one, { ...one, lines: [line('a')] })).toEqual(['2 ingredients', '1 ingredient']);
+    expect(tellApart(one, { ...one, markup: 70 })).toEqual(['60 % markup', '70 % markup']);
+  });
+  it('say how many ingredients they have when only the amounts differ', () => {
+    expect(tellApart(one, { ...one, lines: [line('a', 'g', 5), line('b')] })).toEqual(['2 ingredients', '2 ingredients, other amounts']);
+  });
 });

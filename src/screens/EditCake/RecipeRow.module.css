@@ -1,13 +1,10 @@
 .row {
   position: relative;
   padding: 10px 10px 10px 12px;
-  border: 1.5px solid transparent;
   border-radius: 20px;
   background: var(--page);
   box-shadow: var(--shadow-card);
 }
-.open { border-color: var(--accent); }
-.invalid { border-color: var(--lose); }
 .what { display: flex; align-items: center; gap: 12px; }
 .text { flex: 1; min-width: 0; overflow: hidden; }
 .name {
@@ -46,23 +43,12 @@
 .none, .alone { color: var(--accent); }
 
 .edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
-.field { flex: 1 1 96px; min-width: 0; }
-.field input { font-size: 20px; font-weight: 700; }
-.field input::placeholder { color: var(--muted); font-size: 17px; font-weight: 500; opacity: 1; }
-/* One control of two halves, as high as the field beside it. */
-.units { display: flex; flex: none; overflow: hidden; border: 1.5px solid var(--muted); border-radius: var(--radius-small); background: var(--page); }
-.units button {
-  min-width: 48px;
-  min-height: calc(var(--button) - 3px);
-  padding: 0 10px;
-  border: 0;
-  background: transparent;
-  font-weight: 700;
-}
-.units button:active { transform: none; }
-.units button[aria-pressed='true'] { background: var(--text); color: var(--page); }
-.units button:focus-visible { outline-offset: -4px; }
-.units button[aria-pressed='true']:focus-visible { outline-color: var(--page); }
+.field { position: relative; flex: 1 1 200px; min-width: 0; }
+.field input { font-weight: 700; }
+.field input::placeholder { color: var(--muted); font-weight: 500; opacity: 1; }
+/* The unit lies inside the field, at its end. */
+.field input.beside { padding-right: 88px; }
+.units { position: absolute; right: 5px; bottom: 50%; transform: translateY(50%); }
 .bin { width: 48px; height: 48px; color: var(--muted); }
 
 .problem { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; margin-top: 8px; color: var(--lose); font-size: 15px; font-weight: 600; }
@@ -81,11 +67,17 @@
 
 /* A small phone with the keyboard open: a closed row is one line. */
 @media (max-height: 460px) and (max-width: 1023.98px) {
-  .row:not(.open) { padding: 2px 8px; }
+  .row:not(.open) { padding: 3px 9px; }
   .row:not(.open) .what { gap: 10px; }
   .row:not(.open) .what > span:first-child { zoom: 0.8; }
   .row:not(.open) .text { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
   .row:not(.open) .name { display: block; text-overflow: ellipsis; white-space: nowrap; }
   .row:not(.open) .cost { flex: none; }
   .row:not(.open) .amount { min-height: 36px; font-size: 17px; }
+}
+
+/* Very large text: the unit goes under its field, where it covers no digits. */
+@media (max-width: 260px) {
+  .field input.beside { padding-right: 0; }
+  .units { position: static; margin-top: 6px; transform: none; }
 }
