@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { costCake } from '../../src/domain/cost';
 import { canSave, checkCake, copyName, duplicateCake, newCake, roundAmount, sameCake, scaleLines, tinFactor } from '../../src/domain/recipe';
 import { DEFAULT_SETTINGS, type Ingredient } from '../../src/domain/types';
 
@@ -59,5 +60,46 @@ describe('sameCake', () => {
     expect(sameCake(cake, { ...cake, version: 9, legacyId: null })).toBe(true);
     expect(sameCake(cake, { ...cake, myPrice: 1 })).toBe(false);
     expect(sameCake(cake, { ...cake, lines: [{ ...cake.lines[0]!, amount: 601 }] })).toBe(false);
+  });
+});
+
+describe('checkCake limits', () => {
+  it('accepts the smallest values the database accepts', () => {
+    expect(checkCake({ ...cake, tinCm: null, myPrice: null, description: 'x'.repeat(160), weightLabel: 'y'.repeat(40),
+      box: 0, energy: 0, delivery: 0, labourHours: 0, markup: 0 }, lookup)).toEqual({ rows: {} });
+  });
+  it.each([
+    ['tinCm', { tinCm: 0 }, 'Enter a tin size above 0.'],
+    ['myPrice', { myPrice: 0 }, 'Enter a price above 0.'],
+    ['box', { box: -1 }, 'Enter 0 or more for the box.'],
+    ['labourHours', { labourHours: Number.NaN }, 'Enter 0 or more for the hours.'],
+    ['markup', { markup: Number.POSITIVE_INFINITY }, 'Enter 0 or more for the markup.'],
+    ['description', { description: 'x'.repeat(161) }, 'Keep the description to 160 characters.'],
+    ['weightLabel', { weightLabel: 'y'.repeat(41) }, 'Keep the weight to 40 characters.'],
+  ])('names %s when the database would refuse it', (field, patch, text) => {
+    const errors = checkCake({ ...cake, ...patch }, lookup);
+    expect(errors.other).toEqual({ [field]: text });
+    expect(canSave(errors)).toBe(false);
+  });
+  it('counts characters the way Postgres does', () => {
+    expect(checkCake({ ...cake, description: '🎂'.repeat(160) }, lookup).other).toBeUndefined();
+    expect(checkCake({ ...cake, description: '🎂'.repeat(161) }, lookup).other?.description).toBeDefined();
+  });
+});
+
+describe('checkCake agrees with costCake', () => {
+  const settings = { hourlyRate: 12 };
+  it.each([
+    ['a good row', { ingredientId: 'flour', amount: 1, unit: 'g' as const }],
+    ['an amount of 0', { ingredientId: 'flour', amount: 0, unit: 'g' as const }],
+    ['no amount', { ingredientId: 'flour', amount: null, unit: 'g' as const }],
+    ['the wrong unit', { ingredientId: 'flour', amount: 1, unit: 'ml' as const }],
+    ['no ingredient', { ingredientId: null, amount: 1, unit: 'g' as const }],
+    ['no package amount', { ingredientId: 'salt', amount: 1, unit: 'g' as const }],
+  ])('%s is blocked in both or in neither', (_, line) => {
+    const withLine = { ...cake, lines: [line] };
+    const blockedByCheck = Object.keys(checkCake(withLine, lookup).rows).length > 0;
+    const blockedByCost = costCake(withLine, lookup, settings).problems.length > 0;
+    expect(blockedByCheck).toBe(blockedByCost);
   });
 });

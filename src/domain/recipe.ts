@@ -50,7 +50,12 @@ export interface CakeErrors {
   lines?: string;
   /** Row number -> what to fix. */
   rows: Record<number, string>;
+  /** Other fields the database would refuse. Only present when there is one. */
+  other?: Partial<Record<keyof Cake, string>>;
 }
+
+const atLeastZero = (value: number) => Number.isFinite(value) && value >= 0;
+const above0 = (value: number) => Number.isFinite(value) && value > 0;
 
 /** What stops this cake from being saved. */
 export function checkCake(cake: Cake, lookup: IngredientLookup): CakeErrors {
@@ -64,11 +69,22 @@ export function checkCake(cake: Cake, lookup: IngredientLookup): CakeErrors {
     else if (ingredient.amount === null) errors.rows[index] = `Enter the package amount of ${ingredient.name} in the pantry.`;
     else if (line.amount === null || !(line.amount > 0)) errors.rows[index] = 'Enter an amount above 0.';
   });
+  const other: NonNullable<CakeErrors['other']> = {};
+  if (cake.tinCm !== null && !above0(cake.tinCm)) other.tinCm = 'Enter a tin size above 0.';
+  if (cake.myPrice !== null && !above0(cake.myPrice)) other.myPrice = 'Enter a price above 0.';
+  if (!atLeastZero(cake.box)) other.box = 'Enter 0 or more for the box.';
+  if (!atLeastZero(cake.energy)) other.energy = 'Enter 0 or more for energy.';
+  if (!atLeastZero(cake.delivery)) other.delivery = 'Enter 0 or more for delivery.';
+  if (!atLeastZero(cake.labourHours)) other.labourHours = 'Enter 0 or more for the hours.';
+  if (!atLeastZero(cake.markup)) other.markup = 'Enter 0 or more for the markup.';
+  if ([...cake.description].length > 160) other.description = 'Keep the description to 160 characters.';
+  if ([...cake.weightLabel].length > 40) other.weightLabel = 'Keep the weight to 40 characters.';
+  if (Object.keys(other).length > 0) errors.other = other;
   return errors;
 }
 
 export function canSave(errors: CakeErrors): boolean {
-  return !errors.name && !errors.lines && Object.keys(errors.rows).length === 0;
+  return !errors.name && !errors.lines && Object.keys(errors.rows).length === 0 && !errors.other;
 }
 
 /** Everything she can edit is equal. Ignores the version and the old id. */

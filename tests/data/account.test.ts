@@ -38,3 +38,28 @@ it('survives a damaged note on the device', async () => {
   localStorage.setItem('fofa-account', '{oops');
   expect(await whoIsHere(noConnection, null)).toEqual({ kind: 'signed-out' });
 });
+
+it('forgets the remembered person when someone else signs in', async () => {
+  remember({ id: 'other', email: 'someone@example.com' });
+  expect(await whoIsHere(noConnection, session)).toEqual({ kind: 'signed-in', account });
+  expect(await whoIsHere(noConnection, null)).toEqual({ kind: 'signed-out' });
+});
+it('keeps the remembered person when the same one signs in', async () => {
+  remember(account);
+  await whoIsHere(noConnection, session);
+  expect(await whoIsHere(noConnection, null)).toEqual({ kind: 'offline', account });
+});
+it('takes the session that the second question returns', async () => {
+  remember(account);
+  const answered = client({ data: { session }, error: null });
+  expect(await whoIsHere(answered, null)).toEqual({ kind: 'signed-in', account });
+});
+it('never throws when this phone refuses to keep the note', () => {
+  vi.stubGlobal('localStorage', {
+    getItem: () => { throw new Error('blocked'); },
+    setItem: () => { throw new Error('full'); },
+    removeItem: () => { throw new Error('blocked'); },
+  });
+  expect(() => remember(account)).not.toThrow();
+  expect(() => forget()).not.toThrow();
+});

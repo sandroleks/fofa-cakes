@@ -68,3 +68,35 @@ describe('changes', () => {
     await expect(remove(client, 'cakes', randomUUID())).rejects.toThrow('No row in cakes was changed.');
   });
 });
+
+describe('lost replies and hidden ingredients', () => {
+  it('treats a lost reply to an update at version 2 as saved, with an exact amount', async () => {
+    const client = await newAccount({ member: true });
+    const rice: Ingredient = {
+      id: randomUUID(), legacyId: null, name: 'Rice', price: 1.5, amount: 1, unit: 'kg', note: '', checkedOn: null, deletedAt: null,
+    };
+    await saveIngredient(client, rice);
+    const recipe: Cake = {
+      ...newCake(randomUUID(), DEFAULT_SETTINGS), name: 'Rice cake', lines: [{ ingredientId: rice.id, amount: 149.38271604938272, unit: 'g' }],
+    };
+    expect(await trySave(client, recipe)).toEqual({ kind: 'saved', version: 1 });
+    const second = { ...recipe, version: 1, myPrice: 40 };
+    expect(await trySave(client, second)).toEqual({ kind: 'saved', version: 2 });
+    const third = { ...second, version: 2, myPrice: 41 };
+    expect(await trySave(client, third)).toEqual({ kind: 'saved', version: 3 });
+    expect(await trySave(client, third)).toEqual({ kind: 'saved', version: 3 });
+    expect((await loadWorkspace(client)).cakes[0]!.lines[0]!.amount).toBe(149.38271604938272);
+  });
+
+  it('shows an ingredient deleted elsewhere again when she saves it, keeping its id', async () => {
+    const client = await newAccount({ member: true });
+    const sugar: Ingredient = {
+      id: randomUUID(), legacyId: null, name: 'Sugar', price: 1, amount: 1, unit: 'kg', note: '', checkedOn: null, deletedAt: null,
+    };
+    await saveIngredient(client, sugar);
+    await remove(client, 'ingredients', sugar.id);
+    await saveIngredient(client, { ...sugar, price: 1.2 });
+    const { ingredients } = await loadWorkspace(client);
+    expect(ingredients).toEqual([{ ...sugar, price: 1.2, deletedAt: null }]);
+  });
+});

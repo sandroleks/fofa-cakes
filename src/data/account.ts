@@ -13,12 +13,22 @@ export type Who =
 
 const REMEMBERED = 'fofa-account';
 
+/** Never throws: when this phone refuses storage, the offline copy is just not offered. */
 export function remember(account: Account): void {
-  localStorage.setItem(REMEMBERED, JSON.stringify(account));
+  try {
+    localStorage.setItem(REMEMBERED, JSON.stringify(account));
+  } catch {
+    // Storage refused.
+  }
 }
 
+/** Never throws: when storage is refused there is nothing to forget. */
 export function forget(): void {
-  localStorage.removeItem(REMEMBERED);
+  try {
+    localStorage.removeItem(REMEMBERED);
+  } catch {
+    // Storage refused.
+  }
 }
 
 function remembered(): Account | null {
@@ -37,7 +47,13 @@ function remembered(): Account | null {
  * all. Asking again returns the reason, so she sees her cakes, not a sign-in page.
  */
 export async function whoIsHere(client: SupabaseClient, session: Session | null): Promise<Who> {
-  if (session) return { kind: 'signed-in', account: { id: session.user.id, email: session.user.email ?? '' } };
+  if (session) {
+    const account = { id: session.user.id, email: session.user.email ?? '' };
+    // Another person on this device: the previous note goes before anything is shown.
+    const known = remembered();
+    if (known && known.id !== account.id) forget();
+    return { kind: 'signed-in', account };
+  }
   const account = remembered();
   if (!account) return { kind: 'signed-out' };
   const { data, error } = await client.auth.getSession();

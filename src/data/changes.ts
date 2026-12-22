@@ -25,10 +25,14 @@ export async function trySave(client: SupabaseClient, cake: Cake): Promise<SaveR
   }
 }
 
+/**
+ * Saves an ingredient. Setting deleted_at to null in the same request shows it
+ * again if it was hidden elsewhere: she is still using it, so it must not vanish.
+ */
 export async function saveIngredient(client: SupabaseClient, item: Ingredient): Promise<void> {
   const { error } = await client.from('ingredients').upsert({
     id: item.id, name: item.name.trim(), price: item.price, amount: item.amount,
-    unit: item.unit, note: item.note.trim(), checked_on: item.checkedOn,
+    unit: item.unit, note: item.note.trim(), checked_on: item.checkedOn, deleted_at: null,
   });
   if (error) throw error;
 }
