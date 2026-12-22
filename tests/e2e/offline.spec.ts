@@ -256,7 +256,7 @@ test.describe('the connection', () => {
     // Her session disappears without a sign-out, and another member signs in.
     await page.evaluate(([key, value]) => localStorage.setItem(key, value), await sessionFor(true));
     await page.reload();
-    await expect(page.getByText('No cakes in your account yet.')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'No cakes yet' })).toBeVisible();
     await expect(cake(page)).toHaveCount(0);
     // Her copy is gone, and theirs (with no cakes) is written.
     await expect.poll(async () => {
@@ -266,7 +266,7 @@ test.describe('the connection', () => {
 
     await cutOff(page);
     await page.reload();
-    await expect(page.getByText('No cakes in your account yet.')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'No cakes yet' })).toBeVisible();
     await expect(cake(page)).toHaveCount(0);
   });
 

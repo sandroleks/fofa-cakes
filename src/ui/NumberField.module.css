@@ -26,8 +26,13 @@
 .big { container-type: inline-size; min-height: 72px; padding: 0 18px; border: 2px solid var(--accent); border-radius: 20px; background: var(--ground); }
 /* One thicker line rather than two. */
 .big:focus-within { outline-offset: -2px; }
-.big .input { min-height: 68px; font-size: clamp(20px, (100cqi - 30px) / var(--letters) * 1.65, 40px); font-weight: 800; }
+.big .input { min-height: 68px; font-size: clamp(18px, (100cqi - var(--unit, 30px)) / var(--letters) * 1.65, 40px); font-weight: 800; }
 .big .unit { font-size: clamp(20px, 12cqi, 28px); font-weight: 700; }
+
+/* Zoomed to twice the size: the letters get the room of the edges. */
+@media (max-width: 260px) {
+  .big { --unit: 19px; gap: 4px; padding: 0 10px; }
+}
 
 .invalid { border-color: var(--lose); }
 .readOnly { border-color: var(--line); background: var(--pale); }
