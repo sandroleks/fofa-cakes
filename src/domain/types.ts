@@ -53,6 +53,20 @@ export interface Cake {
   lines: CakeLine[];
 }
 
+/**
+ * A cake as the screens see it and drafts keep it. `after` names the change from
+ * this phone that was still waiting when the cake was shown; `version` is then the
+ * one that change started from. It exists only on this phone: it is never sent,
+ * stored in the database, compared or exported.
+ */
+export type ShownCake = Cake & { after?: string };
+
+/** The cake as the database and a backup know it. */
+export function bareCake(cake: ShownCake): Cake {
+  const { after: _after, ...bare } = cake;
+  return bare;
+}
+
 export const DEFAULT_SETTINGS: Settings = {
   hourlyRate: 12,
   box: 1.5,
