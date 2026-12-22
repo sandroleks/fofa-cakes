@@ -13,6 +13,20 @@ const scrollTo = (page: Page, top: number) => expect.poll(() => page.evaluate((a
   window.scrollTo(0, at);
   return window.scrollY;
 }, top)).toBe(top);
+/**
+ * Clicks, and says where the page was when the finger went down. On a busy computer Playwright
+ * may scroll before it taps, and that is then the place she left.
+ */
+async function clickFrom(page: Page, target: Locator): Promise<number> {
+  await page.evaluate(() => window.addEventListener('pointerdown', () => {
+    Object.assign(window, { tappedAt: window.scrollY });
+  }, { capture: true, once: true }));
+  await target.click();
+  const at = await page.evaluate(() => (window as unknown as { tappedAt: number }).tappedAt);
+  // Not at the top, or finding it again would prove nothing.
+  expect(at).toBeGreaterThan(100);
+  return at;
+}
 const log = (page: Page) => page.evaluate(() => (window as unknown as { log: string[] }).log);
 
 const box = async (target: Locator) => (await target.boundingBox())!;
@@ -212,13 +226,12 @@ test.describe('long pages', () => {
       await page.goto(PARTS);
       await page.goto(`${PARTS}/main`);
       await scrollTo(page, 700);
-      // One well clear of the bar, so the tap itself doesn't scroll.
-      await page.getByRole('button', { name: 'Item 20', exact: true }).click();
+      const left = await clickFrom(page, page.getByRole('button', { name: 'Item 20', exact: true }));
       await expect(h1(page, 'Done')).toBeVisible();
       await expect.poll(() => scrollY(page)).toBe(0);
       await back(page);
       await expect(h1(page, 'Main list')).toBeVisible();
-      await expect.poll(() => scrollY(page)).toBe(700);
+      await expect.poll(() => scrollY(page)).toBe(left);
     });
   }
 
@@ -242,13 +255,13 @@ test.describe('long pages', () => {
   test('a tab left for another screen is also found again', async ({ page }) => {
     await page.goto(`${PARTS}/pantry`);
     await scrollTo(page, 500);
-    await page.getByRole('button', { name: 'Item 12', exact: true }).click();
+    const left = await clickFrom(page, page.getByRole('button', { name: 'Item 12', exact: true }));
     await expect(h1(page, 'Done')).toBeVisible();
     await page.goBack();
-    await expect.poll(() => scrollY(page)).toBe(500);
+    await expect.poll(() => scrollY(page)).toBe(left);
     await tab(page, 'Menu').click();
     await tab(page, 'Pantry').click();
-    await expect.poll(() => scrollY(page)).toBe(500);
+    await expect.poll(() => scrollY(page)).toBe(left);
   });
 
   test('the current tab goes smoothly to the top, and adds nothing', async ({ page }) => {
@@ -298,10 +311,10 @@ test.describe('long pages', () => {
   test('a sheet opening and closing doesn’t move the page', async ({ page }) => {
     await page.goto(`${PARTS}/main`);
     await scrollTo(page, 700);
-    await button(page, 'Add item').click();
+    const place = await clickFrom(page, button(page, 'Add item'));
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect.poll(() => scrollY(page)).toBe(700);
+    await expect.poll(() => scrollY(page)).toBe(place);
   });
 });
 
