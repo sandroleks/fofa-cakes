@@ -1,0 +1,60 @@
+// The app as it is, with a probe inside: the browser tests call the hooks
+// through `window.fofa`, so saving is tested before any screen uses it.
+// `?limit=` and `?every=` shorten the time limit and the pause between tries.
+import '@fontsource/dm-serif-display/400.css';
+import '@fontsource-variable/figtree/wght.css';
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Router } from 'wouter';
+import '../../../src/ui/tokens.css';
+import '../../../src/ui/base.css';
+import { App } from '../../../src/app/App';
+import { explain, useAccount, useSave, useWorkspace } from '../../../src/data/store';
+import { useAppLocation } from '../../../src/ui/history';
+import { ToastProvider } from '../../../src/ui/Toast';
+
+export interface Harness {
+  workspace: ReturnType<typeof useWorkspace>;
+  save: ReturnType<typeof useSave>;
+  explain: typeof explain;
+}
+
+declare global {
+  interface Window {
+    fofa: Harness;
+  }
+}
+
+function Probe() {
+  const workspace = useWorkspace();
+  const save = useSave();
+  const { canSave } = useAccount();
+  window.fofa = { workspace, save, explain };
+  return (
+    <section aria-label="Probe">
+      <p>{canSave ? 'Can save' : 'Read only'}</p>
+      <ul>
+        {workspace.cakes.map((cake) => (
+          <li key={cake.id} data-probe="cake">
+            {cake.name}: {cake.myPrice ?? 'suggested'}, “{cake.description}”, version {cake.version}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+// Read once: the app changes the address as she moves around.
+const asked = new URLSearchParams(location.search);
+const number = (name: string) => Number(asked.get(name)) || undefined;
+const timing = { limit: number('limit'), every: number('every') };
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <Router hook={useAppLocation}>
+      <ToastProvider>
+        <App probe={<Probe />} timing={timing} />
+      </ToastProvider>
+    </Router>
+  </StrictMode>,
+);

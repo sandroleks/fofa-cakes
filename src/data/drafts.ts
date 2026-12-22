@@ -1,10 +1,10 @@
 import { createStore, del, entries, get, set, type UseStore } from 'idb-keyval';
-import type { Cake } from '../domain/types';
+import type { ShownCake } from '../domain/types';
 import { withLimit } from './limit';
 
 /** An unsaved edit. `cake.version` is the version she started from; 0 is a new cake. */
 export interface Draft {
-  cake: Cake;
+  cake: ShownCake;
   changedAt: string;
 }
 
@@ -16,7 +16,7 @@ const key = (accountId: string, cakeId: string) => `${accountId}/${cakeId}`;
 // Nothing here throws, and nothing waits for ever for a storage that hangs.
 
 /** False when this phone can't keep the edit: the caller must say so. */
-export function keepDraft(accountId: string, cake: Cake): Promise<boolean> {
+export function keepDraft(accountId: string, cake: ShownCake): Promise<boolean> {
   return withLimit((async () => {
     await set(key(accountId, cake.id), { cake, changedAt: new Date().toISOString() } satisfies Draft, drafts());
     return true;

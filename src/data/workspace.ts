@@ -1,11 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { DEFAULT_SETTINGS, type Cake, type CakeType, type Ingredient, type Settings, type Unit } from '../domain/types';
+import { DEFAULT_SETTINGS, type Cake, type CakeType, type Ingredient, type Settings, type ShownCake, type Unit } from '../domain/types';
 
 export interface Workspace {
   settings: Settings;
   /** Includes deleted ingredients, because cakes may still use them. */
   ingredients: Ingredient[];
-  cakes: Cake[];
+  /** One with a waiting change on top also carries `after`: see ShownCake. */
+  cakes: ShownCake[];
 }
 
 interface SettingsRow {

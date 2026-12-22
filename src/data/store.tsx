@@ -1,4 +1,5 @@
-// Who is here, her workspace as this device holds it, and saving. Her cakes are
+// Who is here, her workspace as this device holds it, and the hooks for saving
+// (see saver.ts for how a change is saved). Her cakes are
 // shown from the copy on the device without waiting for the network or for
 // supabase-js, which can take 25 seconds to admit there's no connection.
 import { QueryClient, useIsRestoring, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -13,19 +14,25 @@ import { forget, remember, remembered, whoIsHere, type Account, type Who } from 
 import { cachePersister, closeCache, ownsCache, purgeCaches } from './cache';
 import { remove, restore, saveIngredient, saveSettings, trySave } from './changes';
 import { dropStoredSession, forgetRefreshFailure, storedUserId, supabase } from './client';
-import { allDrafts, dropDraft } from './drafts';
+import { allDrafts, dropDraft, findDraft, keepDraft } from './drafts';
 import { withLimit } from './limit';
-import { createSaver, type Changes, type Saver } from './saver';
+import { deviceOutbox } from './outbox';
+import { createSaver, type Changes, type Saver, type SaveState } from './saver';
 import { isMember, loadWorkspace, type Workspace } from './workspace';
 
-export { explain, type Changes } from './saver';
-export type { SaveResult, Kind } from './changes';
+export { explain, type CakeOutcome, type Changes, type SaveState, type Sent } from './saver';
+export type { Kind } from './changes';
 
-const KEY = ['workspace'];
 /** How long a remembered account is shown without any notice while its session is checked. */
 const QUIET = 3000;
-/** How often to look for the connection again while there is none. */
+/** How often to try again while something can't be reached. */
 const AGAIN = 15_000;
+
+/** Shorter in tests. `limit` is how long one save may take, `every` the pause before trying again. */
+export interface Timing {
+  limit?: number;
+  every?: number;
+}
 
 /** Someone whose data can be shown. 'checking': from the device, before supabase-js has answered. */
 export type Here = { account: Account; recheck(): Promise<void>; leave(): Promise<void> } & (
@@ -150,6 +157,8 @@ interface Store {
   workspace: WorkspaceValue | undefined;
   saver: Saver;
   notice: 'offline' | 'unreachable' | null;
+  saveState: SaveState;
+  problems: readonly string[];
   /** True when her data was read again. */
   refresh(): Promise<boolean>;
   retry(): Promise<void>;
@@ -166,22 +175,27 @@ function useStore(): Store {
 
 interface StoreProps {
   who: Here;
+  timing?: Timing;
   fallback: (view: Fallback) => ReactNode;
   children: ReactNode;
 }
 
-/** Give it `key={who.account.id}`: everything inside belongs to one account. */
+/** Everything inside belongs to one account: another one starts afresh. */
 export function StoreProvider(props: StoreProps) {
+  return <AccountStore key={props.who.account.id} {...props} />;
+}
+
+function AccountStore(props: StoreProps) {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } }));
   const [persistOptions] = useState(() => ({
     persister: cachePersister(props.who.account.id),
     maxAge: Infinity,
     // Raise this whenever the Workspace type changes.
-    buster: '1',
+    buster: '2',
     dehydrateOptions: {
       // Also after a failed refresh, when react-query would leave her data out.
       shouldDehydrateQuery: (query: { queryKey: readonly unknown[]; state: { data?: unknown } }) =>
-        query.queryKey[0] === KEY[0] && query.state.data !== undefined,
+        query.queryKey[0] === 'workspace' && query.state.data !== undefined,
     },
   }));
   return (
@@ -191,13 +205,14 @@ export function StoreProvider(props: StoreProps) {
   );
 }
 
-function Loaded({ who, fallback, children }: StoreProps) {
+function Loaded({ who, timing, fallback, children }: StoreProps) {
   const { account } = who;
   const client = useQueryClient();
   const restoring = useIsRestoring();
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine);
   const [leaving, setLeaving] = useState(false);
   const signedIn = who.kind === 'signed-in' && online && !leaving;
+  const key = useMemo(() => ['workspace', account.id], [account.id]);
 
   const load = useCallback(async () => {
     const workspace = await loadWorkspace(supabase);
@@ -207,34 +222,62 @@ function Loaded({ who, fallback, children }: StoreProps) {
 
   // Asked once per visit. Nothing is loaded, and so nothing kept, before a yes.
   const member = useQuery({
-    queryKey: ['member'], queryFn: () => isMember(supabase), enabled: signedIn,
+    queryKey: ['member', account.id], queryFn: () => isMember(supabase), enabled: signedIn,
     staleTime: Infinity, retry: false, networkMode: 'always',
   });
   const query = useQuery({
-    queryKey: KEY, queryFn: load, enabled: signedIn && member.data === true,
+    queryKey: key, queryFn: load, enabled: signedIn && member.data === true,
     refetchOnWindowFocus: 'always', refetchOnReconnect: 'always', retry: false, networkMode: 'always',
   });
   const stranger = member.data === false;
 
-  const [saver] = useState(() => createSaver(client, KEY, {
-    load,
+  const [saver] = useState(() => createSaver(client, ['workspace', account.id], {
+    load: () => loadWorkspace(supabase),
     cake: (cake) => trySave(supabase, cake),
     ingredient: (item) => saveIngredient(supabase, item),
     settings: (settings) => saveSettings(supabase, settings),
     remove: (kind, id) => remove(supabase, kind, id),
     restore: (kind, id) => restore(supabase, kind, id),
+  }, {
+    outbox: deviceOutbox(account.id),
+    drafts: {
+      find: (cakeId) => findDraft(account.id, cakeId),
+      keep: (cake) => keepDraft(account.id, cake),
+    },
+    // Another tab may have signed someone else in: nothing of hers goes out as them.
+    owner: async () => (await supabase.auth.getSession()).data.session?.user.id === account.id,
+    limit: timing?.limit,
+    // The connection evidently works: ask again if the first time failed.
+    onSaved: () => {
+      if (client.getQueryData(['member', account.id]) === undefined) {
+        void client.refetchQueries({ queryKey: ['member', account.id] });
+      }
+    },
   }));
   const view = useSyncExternalStore(saver.subscribe, saver.view);
+  const saveState = useSyncExternalStore(saver.subscribe, saver.state);
+  const problems = useSyncExternalStore(saver.subscribe, saver.problems);
 
   useEffect(() => {
     if (!stranger) return;
-    client.removeQueries({ queryKey: KEY });
+    client.removeQueries({ queryKey: key });
     forget();
     void purgeCaches(null);
-  }, [stranger, client]);
+  }, [stranger, client, key]);
 
   const workspace = useWorkspaceValue(view);
   const canSave = who.kind === 'signed-in' && online && !leaving && !stranger;
+  /** Waiting changes are only mentioned as such once it's clear that they must wait. */
+  const held = who.kind === 'offline' || !online || (who.kind === 'checking' && who.late);
+
+  useEffect(() => {
+    void saver.start();
+    return () => saver.stop();
+  }, [saver]);
+  useEffect(() => {
+    saver.setAllowed(canSave);
+    saver.setSending(canSave, held);
+  }, [saver, canSave, held]);
 
   const failed = member.isError || query.isError;
   const notice: Store['notice'] =
@@ -251,24 +294,47 @@ function Loaded({ who, fallback, children }: StoreProps) {
       forgetRefreshFailure();
       await who.recheck();
     } else if (isThere) {
-      await refetch();
+      await refetch({ cancelRefetch: false });
     } else {
-      await askAgain();
+      await askAgain({ cancelRefetch: false });
     }
-  }, [who, isThere, askAgain, refetch]);
+    saver.kick();
+  }, [who, isThere, askAgain, refetch, saver]);
+
+  // While something is waiting or unreachable, keep trying: the phone may say
+  // it is online all along, so no event announces that the connection is back.
+  const unreachable = notice === 'unreachable' && who.kind === 'signed-in';
+  const trying = unreachable || saveState.kind !== 'idle';
+  const again = useRef(retry);
+  useEffect(() => { again.current = retry; });
+  useEffect(() => {
+    if (!trying) return;
+    const look = () => {
+      if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+      if (unreachable) void again.current();
+      else saver.kick();
+    };
+    window.addEventListener('online', look);
+    document.addEventListener('visibilitychange', look);
+    const timer = setInterval(look, timing?.every ?? AGAIN);
+    return () => {
+      window.removeEventListener('online', look);
+      document.removeEventListener('visibilitychange', look);
+      clearInterval(timer);
+    };
+  }, [trying, unreachable, saver, timing?.every]);
 
   const signOut = useCallback(async () => {
     setLeaving(true);
     await client.cancelQueries();
-    // Changes on their way get a moment to arrive.
-    await withLimit(saver.idle(), undefined, 5000);
-    saver.close();
+    // She has confirmed that waiting changes are lost.
+    await saver.discard();
     await who.leave();
   }, [client, saver, who]);
 
   const store = useMemo<Store>(
-    () => ({ account, canSave, workspace, saver, notice, refresh, retry, signOut }),
-    [account, canSave, workspace, saver, notice, refresh, retry, signOut],
+    () => ({ account, canSave, workspace, saver, notice, saveState, problems, refresh, retry, signOut }),
+    [account, canSave, workspace, saver, notice, saveState, problems, refresh, retry, signOut],
   );
 
   let content = children;
@@ -320,23 +386,30 @@ export function useAccount(): { account: Account; canSave: boolean } {
 }
 
 /**
- * Each change shows at once and is sent after the ones before it. When it fails,
- * the stored value is back and the promise rejects: show `explain(problem)`.
+ * Each change is kept on the phone, shown at once and sent after the ones before
+ * it. The promise settles after the first try: saved, `waiting` (kept and sent
+ * again), `changed-elsewhere` for a cake, or a rejection when refused (the
+ * stored value is back: show `explain(problem)`). A failure nobody listens to is
+ * reported by the shell.
  */
 export function useSave(): Changes {
-  const { saver, canSave } = useStore();
-  const allowed = useRef(canSave);
-  useEffect(() => { allowed.current = canSave; });
-  return useMemo(() => {
-    const check = () => { if (!allowed.current) throw new Error('No connection to save with.'); };
-    return {
-      cake: async (cake) => { check(); return saver.cake(cake); },
-      ingredient: async (item) => { check(); return saver.ingredient(item); },
-      settings: async (settings) => { check(); return saver.settings(settings); },
-      remove: async (kind, id) => { check(); return saver.remove(kind, id); },
-      restore: async (kind, id) => { check(); return saver.restore(kind, id); },
-    };
-  }, [saver]);
+  const { saver } = useStore();
+  return useMemo(() => ({
+    cake: saver.cake, keepMine: saver.keepMine, ingredient: saver.ingredient,
+    settings: saver.settings, remove: saver.remove, restore: saver.restore,
+  }), [saver]);
+}
+
+/** What is still on its way. */
+export function useSaveState(): SaveState & { tryNow(): void } {
+  const { saveState, retry } = useStore();
+  return useMemo(() => ({ ...saveState, tryNow: () => void retry() }), [saveState, retry]);
+}
+
+/** Changes that failed with no screen there to say so. For the shell. */
+export function useProblems(): { names: readonly string[]; dismiss(): void } {
+  const { problems, saver } = useStore();
+  return useMemo(() => ({ names: problems, dismiss: saver.dismiss }), [problems, saver]);
 }
 
 /** For the notice about the connection. */
@@ -346,11 +419,13 @@ export function useConnection(): Pick<Store, 'notice' | 'retry' | 'refresh'> {
 }
 
 export function useSignOut() {
-  const { account, signOut } = useStore();
-  /** The cakes with changes that signing out would lose. */
+  const { account, saver, signOut } = useStore();
+  /** What signing out would lose: drafts and changes still on their way. */
   const unsaved = useCallback(async () => {
     const drafts = await allDrafts(account.id);
-    return drafts.map((draft) => draft.cake.name.trim() || 'a new cake');
-  }, [account.id]);
+    await saver.start();
+    const names = [...drafts.map((draft) => draft.cake.name), ...saver.state().names];
+    return [...new Set(names.map((name) => name.trim() || 'a new cake'))];
+  }, [account.id, saver]);
   return { unsaved, signOut };
 }

@@ -2,19 +2,22 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Route, Switch, useLocation } from 'wouter';
 import { supabase } from '../data/client';
 import {
-  StoreProvider, useAccount, useConnection, useSignOut, useWho, useWorkspace, type Fallback,
+  StoreProvider, useAccount, useConnection, useProblems, useSaveState, useSignOut, useWho, useWorkspace,
+  type Fallback, type Timing,
 } from '../data/store';
 import { eur } from '../domain/format';
 import { Button } from '../ui/Button';
 import { Nav } from '../ui/Nav';
 import { Page } from '../ui/Page';
 import { Sheet } from '../ui/Sheet';
+import { useToast } from '../ui/Toast';
 import styles from './App.module.css';
 import { MoveData } from './MoveData';
 import { hasSignInError, removeSignInError } from './signInError';
 import status from './Status.module.css';
 
-export function App() {
+/** `probe` and `timing` are for the browser tests' page. */
+export function App({ probe, timing }: { probe?: ReactNode; timing?: Timing }) {
   const who = useWho();
   const [signInError] = useState(hasSignInError);
 
@@ -25,8 +28,9 @@ export function App() {
   if (who.kind === 'loading') return <Gate><p>Loading…</p></Gate>;
   if (who.kind === 'signed-out') return <SignIn returnedError={signInError} />;
   return (
-    <StoreProvider key={who.account.id} who={who} fallback={(view) => <NotYet view={view} />}>
+    <StoreProvider who={who} timing={timing} fallback={(view) => <NotYet view={view} />}>
       <Shell />
+      {probe}
     </StoreProvider>
   );
 }
@@ -123,17 +127,64 @@ function Shell() {
           </Page>
         </Route>
       </Switch>
-      {bar && (
-        <>
-          <div className={status.room} />
-          {notice === 'offline' ? (
-            <div role="status" className={status.bar}><p>You’re offline. You can look things up.</p></div>
-          ) : (
-            <div role="alert" className={status.bar}><p>Can’t reach Fofa right now.</p><TryAgain /></div>
-          )}
-        </>
-      )}
+      <Notices connection={bar ? notice : null} />
     </div>
+  );
+}
+
+/** True once `on` has lasted this long. */
+function useAfter(on: boolean, delay: number): boolean {
+  const [passed, setPassed] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    const timer = setTimeout(() => setPassed(true), delay);
+    return () => {
+      clearTimeout(timer);
+      setPassed(false);
+    };
+  }, [on, delay]);
+  return on && passed;
+}
+
+/** About the connection, and about changes that aren't saved yet. */
+function Notices({ connection }: { connection: 'offline' | 'unreachable' | null }) {
+  const { kind, kept, tryNow } = useSaveState();
+  const saving = useAfter(kind === 'saving', 400);
+  const waiting = kind === 'waiting';
+  const { names, dismiss } = useProblems();
+  const toast = useToast();
+
+  useEffect(() => {
+    if (names.length === 0) return;
+    const about = [...new Set(names.filter(Boolean))];
+    toast({
+      text: about.length > 0 ? `Couldn’t save your change to ${listed.format(about)}.` : 'Couldn’t save a change you made.',
+      tone: 'problem',
+    });
+    dismiss();
+  }, [names, dismiss, toast]);
+
+  if (!connection && !saving && !waiting) return null;
+  const keepOpen = !kept && <p>Keep Fofa open until it’s saved.</p>;
+  return (
+    <>
+      <div className={status.room} />
+      <div className={status.notices}>
+        {connection === 'offline' && (
+          <div role="status" className={status.bar}><p>You’re offline. You can look things up.</p></div>
+        )}
+        {connection === 'unreachable' && (
+          <div role="alert" className={status.bar}><p>Can’t reach Fofa right now.</p><TryAgain /></div>
+        )}
+        {saving && <div role="status" className={status.bar}><div><p>Saving…</p>{keepOpen}</div></div>}
+        {waiting && (
+          <div role="status" className={status.bar}>
+            <div><p>Not saved yet. Fofa keeps trying.</p>{keepOpen}</div>
+            <Button kind="outline" onClick={tryNow}>Try now</Button>
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 

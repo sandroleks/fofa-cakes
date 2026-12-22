@@ -6,6 +6,8 @@ const api = localApi();
 // Another copy of the project can run its tests at the same time, on another port.
 const port = Number(process.env.E2E_PORT ?? 5174);
 const origin = `http://localhost:${port}`;
+// The test page with the save hooks (tests/e2e/harness), served on a port of its own.
+const harness = port + 10;
 // Kept out of dist/, so a build that points at this computer is never deployed by mistake.
 const out = 'node_modules/.fofa-e2e';
 
@@ -18,10 +20,18 @@ export default defineConfig({
     { name: 'small', use: { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true } },
     { name: 'computer', use: { viewport: { width: 1280, height: 800 } } },
   ],
-  webServer: {
-    command: `npx vite build --outDir ${out} && npx vite preview --outDir ${out} --port ${port} --strictPort`,
-    url: origin,
-    reuseExistingServer: false,
-    env: { VITE_SUPABASE_URL: api.url, VITE_SUPABASE_PUBLISHABLE_KEY: api.publicKey, FOFA_HARNESS: '1' },
-  },
+  webServer: [
+    {
+      command: `npx vite build --outDir ${out} && npx vite preview --outDir ${out} --port ${port} --strictPort`,
+      url: origin,
+      reuseExistingServer: false,
+      env: { VITE_SUPABASE_URL: api.url, VITE_SUPABASE_PUBLISHABLE_KEY: api.publicKey },
+    },
+    {
+      command: `npx vite --config tests/e2e/harness/vite.config.ts --port ${harness} --strictPort`,
+      url: `http://localhost:${harness}`,
+      reuseExistingServer: false,
+      env: { VITE_SUPABASE_URL: api.url, VITE_SUPABASE_PUBLISHABLE_KEY: api.publicKey },
+    },
+  ],
 });

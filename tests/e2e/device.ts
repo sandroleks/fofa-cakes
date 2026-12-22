@@ -28,7 +28,8 @@ export function onDevice(page: Page): Promise<string> {
       };
     });
     return JSON.stringify({ ...localStorage })
-      + await read('keyval-store', 'keyval') + await read('fofa-drafts', 'drafts');
+      + await read('keyval-store', 'keyval') + await read('fofa-drafts', 'drafts')
+      + await read('fofa-outbox', 'changes');
   });
 }
 

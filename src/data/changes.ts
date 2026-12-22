@@ -59,7 +59,8 @@ export function restore(client: SupabaseClient, kind: Kind, id: string): Promise
 async function mark(client: SupabaseClient, kind: Kind, id: string, deletedAt: string | null): Promise<void> {
   const { data, error } = await client.from(kind).update({ deleted_at: deletedAt }).eq('id', id).select('id');
   if (error) throw error;
-  if (data.length !== 1) throw new Error(`No row in ${kind} was changed.`);
+  // A clear answer, so it carries a code: sending it again would change nothing.
+  if (data.length !== 1) throw Object.assign(new Error(`No row in ${kind} was changed.`), { code: 'no_row' });
 }
 
 export interface DeletedCake {

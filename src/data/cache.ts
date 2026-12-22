@@ -62,15 +62,16 @@ export function cachePersister(accountId: string) {
     serialize,
     storage: {
       getItem: async (key) => {
-        const stored = await withLimit(get<string>(key), undefined);
+        // `async`, because without storage these throw before there is a promise.
+        const stored = await withLimit((async () => get<string>(key))(), undefined);
         if (stored === undefined || sound(stored)) return stored;
-        await withLimit(del(key), undefined);
+        await withLimit((async () => del(key))(), undefined);
         return undefined;
       },
       setItem: async (key, value: string) => {
         if (value && owner === accountId) await set(key, value);
       },
-      removeItem: (key) => withLimit(del(key), undefined),
+      removeItem: (key) => withLimit((async () => del(key))(), undefined),
     },
   });
 }
