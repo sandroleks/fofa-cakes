@@ -1,13 +1,16 @@
+import { X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Route, Switch, useLocation } from 'wouter';
 import { supabase } from '../data/client';
 import {
-  StoreProvider, useAccount, useConnection, useSignOut, useWho, type Fallback,
+  StoreProvider, useAccount, useConnection, useProblems, useSaveState, useSignOut, useWho, useWorkspace,
+  type Fallback, type Report, type Timing,
 } from '../data/store';
 import { Cake } from '../screens/Cake/Cake';
 import { PricesProvider } from '../screens/Cake/prices';
 import { Cakes } from '../screens/Cakes/Cakes';
-import { Button } from '../ui/Button';
+import { eur } from '../domain/format';
+import { Button, IconButton } from '../ui/Button';
 import { Nav } from '../ui/Nav';
 import { Page } from '../ui/Page';
 import { Sheet } from '../ui/Sheet';
@@ -16,7 +19,8 @@ import { useMoveData } from './MoveData';
 import { hasSignInError, removeSignInError } from './signInError';
 import status from './Status.module.css';
 
-export function App() {
+/** `probe` and `timing` are for the browser tests' page. */
+export function App({ probe, timing }: { probe?: ReactNode; timing?: Timing }) {
   const who = useWho();
   const [signInError] = useState(hasSignInError);
 
@@ -27,8 +31,9 @@ export function App() {
   if (who.kind === 'loading') return <Gate><p>Loading…</p></Gate>;
   if (who.kind === 'signed-out') return <SignIn returnedError={signInError} />;
   return (
-    <StoreProvider key={who.account.id} who={who} fallback={(view) => <NotYet view={view} />}>
+    <StoreProvider who={who} timing={timing} fallback={(view) => <NotYet view={view} />}>
       <PricesProvider><Shell /></PricesProvider>
+      {probe}
     </StoreProvider>
   );
 }
@@ -132,17 +137,89 @@ function Shell() {
           </Page>
         </Route>
       </Switch>
-      {bar && (
-        <>
-          <div className={status.room} />
-          {notice === 'offline' ? (
-            <div role="status" className={status.bar}><p>You’re offline. You can look things up.</p></div>
-          ) : (
-            <div role="alert" className={status.bar}><p>Can’t reach Fofa right now.</p><TryAgain /></div>
-          )}
-        </>
-      )}
+      <Notices connection={bar ? notice : null} />
     </div>
+  );
+}
+
+/** True once `on` has lasted this long. */
+function useAfter(on: boolean, delay: number): boolean {
+  const [passed, setPassed] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    const timer = setTimeout(() => setPassed(true), delay);
+    return () => {
+      clearTimeout(timer);
+      setPassed(false);
+    };
+  }, [on, delay]);
+  return on && passed;
+}
+
+/** A change that failed. It stays until she has dealt with it. */
+function Problem({ report, more }: { report: Report; more: number }) {
+  const { dismiss, insist } = useProblems();
+  const { canSave } = useAccount();
+  const [, navigate] = useLocation();
+  const { id, text, draftOf, keepOpen, choice } = report;
+  const close = () => void dismiss(id);
+  return (
+    <div role="alert" className={status.bar}>
+      <div className={status.text}>
+        <p>{text}</p>
+        {keepOpen && <p>Keep Fofa open: this phone couldn’t keep your version.</p>}
+        {more > 0 && <p className={status.more}>{more} more {more === 1 ? 'message' : 'messages'} after this one</p>}
+      </div>
+      {choice && (
+        <div className={status.choice}>
+          <Button kind="outline" onClick={close}>{choice.theirs}</Button>
+          <Button disabled={!canSave} onClick={() => void insist(id)}>{choice.mine}</Button>
+        </div>
+      )}
+      {draftOf && (
+        <Button kind="outline" onClick={() => { close(); navigate(`/cakes/${draftOf}/edit`); }}>Look at it</Button>
+      )}
+      {!choice && <IconButton label="Close" icon={X} onClick={close} />}
+    </div>
+  );
+}
+
+/** About the connection, changes that aren't saved yet, and changes that failed. */
+function Notices({ connection }: { connection: 'offline' | 'unreachable' | null }) {
+  const { kind, kept, unreadable, tryNow } = useSaveState();
+  const saving = useAfter(kind === 'saving', 400);
+  const waiting = kind === 'waiting';
+  const { reports } = useProblems();
+
+  if (!connection && !saving && !waiting && !unreadable && reports.length === 0) return null;
+  const keepOpen = !kept && <p>Keep Fofa open until it’s saved.</p>;
+  return (
+    <>
+      <div className={status.room} />
+      <div className={status.notices}>
+        {/* One at a time, so that they never cover the page. */}
+        {reports[0] && <Problem key={reports[0].id} report={reports[0]} more={reports.length - 1} />}
+        {unreadable && (
+          <div role="status" className={status.bar}>
+            <p>Couldn’t read the changes kept on this phone.</p>
+            <Button kind="outline" onClick={tryNow}>Try now</Button>
+          </div>
+        )}
+        {connection === 'offline' && (
+          <div role="status" className={status.bar}><p>You’re offline. You can look things up.</p></div>
+        )}
+        {connection === 'unreachable' && (
+          <div role="alert" className={status.bar}><p>Can’t reach Fofa right now.</p><TryAgain /></div>
+        )}
+        {saving && <div role="status" className={status.bar}><div><p>Saving…</p>{keepOpen}</div></div>}
+        {waiting && (
+          <div role="status" className={status.bar}>
+            <div><p>Not saved yet. Fofa keeps trying.</p>{keepOpen}</div>
+            <Button kind="outline" onClick={tryNow}>Try now</Button>
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 

@@ -103,3 +103,14 @@ describe('checkCake agrees with costCake', () => {
     expect(blockedByCheck).toBe(blockedByCost);
   });
 });
+
+describe('the mark of a waiting change', () => {
+  const marked = { ...cake, after: 'change-1' };
+  it('doesn’t make two cakes differ', () => {
+    expect(sameCake(marked, cake)).toBe(true);
+    expect(sameCake(cake, marked)).toBe(true);
+  });
+  it('doesn’t travel to a duplicate, which is another cake', () => {
+    expect(duplicateCake(marked, 'c2', [])).not.toHaveProperty('after');
+  });
+});

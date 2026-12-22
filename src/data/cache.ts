@@ -3,6 +3,7 @@ import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persi
 import type { PersistedClient } from '@tanstack/react-query-persist-client';
 import { del, get, keys, set } from 'idb-keyval';
 import { withLimit } from './limit';
+import { isWorkspace } from './shape';
 
 const PREFIX = 'fofa-cache/';
 
@@ -42,6 +43,17 @@ function serialize({ clientState, ...rest }: PersistedClient): string {
   return JSON.stringify({ ...rest, clientState: { ...clientState, queries } });
 }
 
+/** False for a copy that is damaged, or from a version with another shape. */
+function sound(stored: string): boolean {
+  try {
+    const client = JSON.parse(stored) as PersistedClient;
+    return typeof client.timestamp === 'number' && Array.isArray(client.clientState.mutations)
+      && client.clientState.queries.every((query) => Array.isArray(query.queryKey) && isWorkspace(query.state.data));
+  } catch {
+    return false;
+  }
+}
+
 export function cachePersister(accountId: string) {
   owner = accountId;
   return createAsyncStoragePersister({
@@ -49,11 +61,17 @@ export function cachePersister(accountId: string) {
     throttleTime: 100,
     serialize,
     storage: {
-      getItem: (key) => withLimit(get<string>(key), undefined),
+      getItem: async (key) => {
+        // `async`, because without storage these throw before there is a promise.
+        const stored = await withLimit((async () => get<string>(key))(), undefined);
+        if (stored === undefined || sound(stored)) return stored;
+        await withLimit((async () => del(key))(), undefined);
+        return undefined;
+      },
       setItem: async (key, value: string) => {
         if (value && owner === accountId) await set(key, value);
       },
-      removeItem: (key) => withLimit(del(key), undefined),
+      removeItem: (key) => withLimit((async () => del(key))(), undefined),
     },
   });
 }

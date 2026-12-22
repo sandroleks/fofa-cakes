@@ -7,8 +7,8 @@ export class CakeChangedError extends Error {
 }
 
 /** Saves the cake and its recipe together. Returns the new version. */
-export async function saveCake(client: SupabaseClient, cake: Cake): Promise<number> {
-  const { data, error } = await client.rpc('save_cake', {
+export async function saveCake(client: SupabaseClient, cake: Cake, signal?: AbortSignal): Promise<number> {
+  const request = client.rpc('save_cake', {
     p_cake: {
       id: cake.id, name: cake.name, type: cake.type, tin_cm: cake.tinCm,
       description: cake.description, weight_label: cake.weightLabel, on_menu: cake.onMenu,
@@ -20,6 +20,7 @@ export async function saveCake(client: SupabaseClient, cake: Cake): Promise<numb
     },
     p_expected_version: cake.version === 0 ? null : cake.version,
   });
+  const { data, error } = await (signal ? request.abortSignal(signal) : request);
   if (error?.message === 'cake_changed') throw new CakeChangedError();
   if (error) throw error;
   return data as number;

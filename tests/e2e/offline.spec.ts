@@ -119,6 +119,23 @@ test.describe('the connection', () => {
     await expect(page.getByText(UNREACHABLE)).toHaveCount(0);
   });
 
+  test('a busy sign-in server does not sign her out', async ({ her: { page, client } }) => {
+    await visit(page, client);
+    await expireSession(page);
+    let asked = 0;
+    await page.route('**/auth/v1/token*', (route) => {
+      asked += 1;
+      return route.fulfill({ status: 429, json: { code: 429, msg: 'Too many requests' } });
+    });
+    await page.reload();
+    // supabase-js keeps trying for about 25 seconds before it gives up.
+    await expect(page.getByText(OFFLINE)).toBeVisible({ timeout: 40_000 });
+    expect(asked).toBeGreaterThan(0);
+    await expect(cake(page)).toBeVisible();
+    await expect(signInButton(page)).toHaveCount(0);
+    expect(await onDevice(page)).toContain('fofa-cache/');
+  });
+
   test('a member who was removed loses the copy on the device', async ({ her: { page, client, account } }) => {
     await visit(page, client);
     await connect(api, (db) => db.query('delete from private.members where email = $1', [account.email]));
@@ -232,6 +249,25 @@ test.describe('the connection', () => {
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(signInButton(page)).toBeVisible();
     await expect(page.getByText('Lemon cake')).toHaveCount(0);
+  });
+
+  test('another member on the same device never sees her cakes either', async ({ her: { page, client } }) => {
+    await visit(page, client);
+    // Her session disappears without a sign-out, and another member signs in.
+    await page.evaluate(([key, value]) => localStorage.setItem(key, value), await sessionFor(true));
+    await page.reload();
+    await expect(page.getByText('No cakes in your account yet.')).toBeVisible();
+    await expect(cake(page)).toHaveCount(0);
+    // Her copy is gone, and theirs (with no cakes) is written.
+    await expect.poll(async () => {
+      const all = await onDevice(page);
+      return all.includes('fofa-cache/') && !all.includes(CAKE);
+    }).toBe(true);
+
+    await cutOff(page);
+    await page.reload();
+    await expect(page.getByText('No cakes in your account yet.')).toBeVisible();
+    await expect(cake(page)).toHaveCount(0);
   });
 
   test('a member-less session leaves nothing behind', async ({ page }) => {

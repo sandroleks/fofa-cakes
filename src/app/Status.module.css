@@ -1,18 +1,23 @@
-/* The notice about the connection. It floats above the navigation, so that nothing moves. */
-.bar {
+/* Notices about the connection and saving. They float above the navigation, so that nothing moves. */
+.notices {
   position: fixed;
   z-index: 1;
   right: 12px;
   bottom: calc(var(--nav-height) + env(safe-area-inset-bottom) + 8px);
   left: 12px;
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 480px;
+  margin: 0 auto;
+}
+.bar {
+  display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 4px 12px;
-  max-width: 480px;
   min-height: var(--button);
-  margin: 0 auto;
   padding: 6px 12px 6px 18px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -22,9 +27,12 @@
   font-weight: 600;
 }
 .bar p { margin: 0; }
+.text { flex: 1 1 200px; }
+.more { color: var(--muted); font-size: 15px; font-weight: 500; }
+.choice { display: flex; flex-wrap: wrap; gap: 8px; }
 /* The end of a long page can still be scrolled into view. */
-.room { height: 88px; }
+.room { height: 150px; }
 
 @media (min-width: 1024px) {
-  .bar { bottom: 24px; left: calc(var(--side) + 12px); }
+  .notices { bottom: 24px; left: calc(var(--side) + 12px); }
 }

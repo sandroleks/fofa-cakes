@@ -1,5 +1,5 @@
 import type { IngredientLookup } from './cost';
-import type { Cake, CakeLine, Settings, Unit } from './types';
+import { bareCake, type Cake, type CakeLine, type Settings, type ShownCake, type Unit } from './types';
 import { compatible } from './units';
 
 /** A cake that has never been saved, with her usual costs filled in. */
@@ -20,7 +20,7 @@ export function copyName(name: string, taken: readonly string[]): string {
 }
 
 export function duplicateCake(cake: Cake, id: string, taken: readonly string[]): Cake {
-  return { ...cake, id, legacyId: null, name: copyName(cake.name, taken), onMenu: false, version: 0 };
+  return { ...bareCake(cake), id, legacyId: null, name: copyName(cake.name, taken), onMenu: false, version: 0 };
 }
 
 /** Rounds to what a kitchen scale shows, but never rounds a real amount to nothing. */
@@ -89,7 +89,10 @@ export function canSave(errors: CakeErrors): boolean {
 
 /** Everything she can edit is equal. Ignores the version and the old id. */
 export function sameCake(a: Cake, b: Cake): boolean {
-  const content = ({ version: _version, legacyId: _legacyId, ...rest }: Cake) => rest;
+  const content = (cake: ShownCake) => {
+    const { version: _version, legacyId: _legacyId, ...rest } = bareCake(cake);
+    return rest;
+  };
   const x = content(a);
   const y = content(b);
   return (Object.keys(x) as (keyof typeof x)[]).every((key) =>

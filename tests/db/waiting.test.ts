@@ -1,0 +1,218 @@
+// Changes that had to wait, with the real saver and the real database, over a
+// connection that fails when told to.
+import { randomUUID } from 'node:crypto';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { QueryClient } from '@tanstack/react-query';
+import { describe, expect, inject, it } from 'vitest';
+import { answering } from '../../src/data/answers';
+import { remove, restore, saveIngredient, saveSettings, trySave } from '../../src/data/changes';
+import type { SaveOutcome } from '../../src/data/reports';
+import { createSaver } from '../../src/data/saver';
+import { sendChange } from '../../src/data/send';
+import { loadWorkspace, type Workspace } from '../../src/data/workspace';
+import { newCake } from '../../src/domain/recipe';
+import { DEFAULT_SETTINGS, type Cake, type Ingredient } from '../../src/domain/types';
+import { phone } from '../data/phone';
+import { createAccount } from '../helpers/accounts';
+
+/** Her phone, and the same account on another device with a good connection. */
+async function twoDevices() {
+  /** What happens to the next write: it isn't sent, or its reply is lost. */
+  let next: 'arrives' | 'is not sent' | 'loses its reply' = 'arrives';
+  /** What the other device does just before the next write arrives. */
+  let before: (() => Promise<void>) | undefined;
+  const patchy = answering(async (input, init) => {
+    const fate = init?.method === 'GET' || String(input).includes('/auth/') ? 'arrives' : next;
+    if (fate !== 'arrives') next = 'arrives';
+    if (fate === 'is not sent') throw new TypeError('Failed to fetch');
+    if (init?.method !== 'GET' && before) {
+      const first = before;
+      before = undefined;
+      await first();
+    }
+    const response = await fetch(input, init);
+    if (fate === 'loses its reply') throw new TypeError('Failed to fetch');
+    return response;
+  });
+  const { client: other } = await createAccount(inject('api'), { member: true }, {
+    auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: (input, init) => patchy(input, init) },
+  });
+  const flour: Ingredient = {
+    id: randomUUID(), legacyId: null, name: 'Flour', price: 0.89, amount: 1, unit: 'kg', note: '', checkedOn: null, deletedAt: null,
+  };
+  await saveIngredient(other, flour);
+  const cake: Cake = {
+    ...newCake(randomUUID(), DEFAULT_SETTINGS), name: 'Lemon cake', lines: [{ ingredientId: flour.id, amount: 500, unit: 'g' }],
+  };
+  await trySave(other, cake);
+  const start = await loadWorkspace(other);
+
+  const device = phone();
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(['w'], start);
+  const saver = createSaver(queryClient, ['w'], (...change) => sendChange(other, ...change), {
+    outbox: device.outbox, drafts: device.drafts, owner: async () => true,
+  });
+  saver.setAllowed(true);
+  saver.setSending(true);
+  await saver.start();
+
+  /** She makes a change that gets no answer. */
+  const waits = async (fate: typeof next, change: () => Promise<SaveOutcome>) => {
+    next = fate;
+    expect(await change()).toMatchObject({ kind: 'waiting' });
+  };
+  const again = async () => {
+    void saver.kick();
+    await expect.poll(() => saver.state().kind).toBe('idle');
+  };
+  return {
+    justBefore: (change: () => Promise<void>) => { before = change; },
+    client: other as SupabaseClient, saver, flour, cake: start.cakes[0]!, waits, again,
+    now: (): Promise<Workspace> => loadWorkspace(other), shown: () => saver.view()!,
+    texts: () => saver.reports().map((report) => report.text),
+  };
+}
+
+describe('a waiting ingredient change', () => {
+  it('does not overwrite a newer price from the other device', async () => {
+    const { client, saver, flour, waits, again, now, shown, texts } = await twoDevices();
+    await waits('is not sent', () => saver.ingredient({ ...flour, price: 0.99 }));
+    await saveIngredient(client, { ...flour, price: 1.29 });
+    await again();
+    expect((await now()).ingredients[0]!.price).toBe(1.29);
+    expect(shown().ingredients[0]!.price).toBe(1.29);
+    expect(texts()).toEqual([expect.stringMatching(/^The price of Flour was changed on another device\. Yours was 0,99\s€\.$/)]);
+    await saver.insist(saver.reports()[0]!.id);
+    await expect.poll(async () => (await now()).ingredients[0]!.price).toBe(0.99);
+  });
+
+  it('does not overwrite it either when it only waited behind another change', async () => {
+    const { client, saver, flour, waits, again, now, texts } = await twoDevices();
+    await waits('is not sent', () => saver.settings({ ...DEFAULT_SETTINGS, hourlyRate: 20 }));
+    // The settings fail once more, so this one isn't even tried.
+    await waits('is not sent', () => saver.ingredient({ ...flour, price: 0.99 }));
+    await saveIngredient(client, { ...flour, price: 1.29 });
+    await again();
+    expect(await now()).toMatchObject({ settings: { hourlyRate: 20 }, ingredients: [{ price: 1.29 }] });
+    expect(texts()).toHaveLength(1);
+  });
+
+  it('does not overwrite one that is saved between its look and its write', async () => {
+    const { client, saver, flour, waits, again, now, justBefore, texts } = await twoDevices();
+    await waits('is not sent', () => saver.ingredient({ ...flour, price: 0.99 }));
+    justBefore(() => saveIngredient(client, { ...flour, price: 1.29 }));
+    await again();
+    expect((await now()).ingredients[0]!.price).toBe(1.29);
+    expect(texts()).toHaveLength(1);
+  });
+
+  it('is written when nothing else happened, and recognised when only its reply was lost', async () => {
+    const { saver, flour, waits, again, now, texts } = await twoDevices();
+    await waits('is not sent', () => saver.ingredient({ ...flour, price: 0.99 }));
+    await again();
+    expect((await now()).ingredients[0]!.price).toBe(0.99);
+    await waits('loses its reply', () => saver.ingredient({ ...flour, price: 1.09 }));
+    await again();
+    expect((await now()).ingredients[0]!.price).toBe(1.09);
+    expect(texts()).toEqual([]);
+  });
+
+  it('adds a new one once', async () => {
+    const { saver, flour, waits, again, now, texts } = await twoDevices();
+    const butter = { ...flour, id: randomUUID(), name: ' Butter ' };
+    const sugar = { ...flour, id: randomUUID(), name: 'Sugar' };
+    await waits('is not sent', () => saver.ingredient(butter));
+    await again();
+    await waits('loses its reply', () => saver.ingredient(sugar));
+    await again();
+    expect((await now()).ingredients.map((item) => item.name)).toEqual(['Butter', 'Flour', 'Sugar']);
+    expect(texts()).toEqual([]);
+  });
+});
+
+describe('waiting settings', () => {
+  it('are written over the ones she saw, and not over newer ones', async () => {
+    const { client, saver, waits, again, now, texts } = await twoDevices();
+    // No row yet: she saw the usual settings.
+    await waits('is not sent', () => saver.settings({ ...DEFAULT_SETTINGS, hourlyRate: 20 }));
+    await again();
+    expect((await now()).settings.hourlyRate).toBe(20);
+    await waits('is not sent', () => saver.settings({ ...DEFAULT_SETTINGS, hourlyRate: 25 }));
+    await saveSettings(client, { ...DEFAULT_SETTINGS, hourlyRate: 30 });
+    await again();
+    expect((await now()).settings.hourlyRate).toBe(30);
+    expect(texts()).toEqual(['Your settings were changed on another device.']);
+  });
+});
+
+describe('a waiting delete and Undo', () => {
+  it('delete the cake she saw, and not one the other device changed since', async () => {
+    const { client, saver, cake, waits, again, now, texts } = await twoDevices();
+    await waits('is not sent', () => saver.remove('cakes', cake.id));
+    await trySave(client, { ...cake, myPrice: 55 });
+    await again();
+    expect((await now()).cakes).toMatchObject([{ myPrice: 55 }]);
+    expect(texts()).toEqual(['Lemon cake was changed on another device, so it wasn’t deleted.']);
+
+    await saver.insist(saver.reports()[0]!.id);
+    await expect.poll(async () => (await now()).cakes).toEqual([]);
+    await waits('loses its reply', () => saver.restore('cakes', cake.id));
+    await again();
+    expect((await now()).cakes).toMatchObject([{ myPrice: 55 }]);
+  });
+
+  it('delete it when only her own earlier change came in between', async () => {
+    const { saver, cake, waits, again, now, texts } = await twoDevices();
+    await waits('loses its reply', () => saver.cake({ ...cake, myPrice: 48 }));
+    void saver.remove('cakes', cake.id);
+    await again();
+    expect((await now()).cakes).toEqual([]);
+    expect(texts()).toEqual([]);
+  });
+
+  it('works for an ingredient too', async () => {
+    const { client, saver, flour, waits, again, now, texts } = await twoDevices();
+    await waits('is not sent', () => saver.remove('ingredients', flour.id));
+    await again();
+    expect((await now()).ingredients[0]!.deletedAt).not.toBeNull();
+    await waits('is not sent', () => saver.restore('ingredients', flour.id));
+    await again();
+    expect((await now()).ingredients[0]!.deletedAt).toBeNull();
+    await waits('is not sent', () => saver.remove('ingredients', flour.id));
+    await saveIngredient(client, { ...flour, price: 1.29 });
+    await again();
+    expect((await now()).ingredients[0]).toMatchObject({ price: 1.29, deletedAt: null });
+    expect(texts()).toEqual(['Flour was changed on another device, so it wasn’t deleted.']);
+  });
+
+  it('lets her edit straight after Undo, and not over the other device', async () => {
+    const { client, saver, cake, now, shown } = await twoDevices();
+    const mine = () => shown().cakes.find((item) => item.id === cake.id)!;
+    void saver.remove('cakes', cake.id);
+    void saver.restore('cakes', cake.id);
+    expect(await saver.cake({ ...mine(), myPrice: 48 })).toMatchObject({ kind: 'saved', cake: { version: 4 } });
+
+    await saver.remove('cakes', cake.id);
+    // The other device brings it back and changes it before her Undo arrives.
+    await restore(client, 'cakes', cake.id);
+    const theirs = (await now()).cakes[0]!;
+    await trySave(client, { ...theirs, myPrice: 60 });
+    void saver.restore('cakes', cake.id);
+    expect(await saver.cake({ ...mine(), description: 'Hers' })).toMatchObject({ kind: 'changed-elsewhere', theirs: { myPrice: 60 } });
+  });
+});
+
+describe('her version of a cake deleted elsewhere', () => {
+  it('is brought back and saved, also when the connection fails in between', async () => {
+    const { client, saver, cake, waits, again, now, texts } = await twoDevices();
+    await remove(client, 'cakes', cake.id);
+    const problem = await saver.cake({ ...cake, myPrice: 48 }, () => true);
+    if (problem.kind !== 'changed-elsewhere') throw new Error(problem.kind);
+    expect(problem.theirs).toBeNull();
+    await waits('is not sent', () => saver.keepMine(problem.mine, problem.theirs));
+    await again();
+    expect((await now()).cakes).toMatchObject([{ id: cake.id, myPrice: 48 }]);
+    expect(texts()).toEqual([]);
+  });
+});
