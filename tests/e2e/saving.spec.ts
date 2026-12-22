@@ -676,6 +676,8 @@ test.describe('a recipe she is entering', () => {
     const sheet = page.getByRole('dialog');
     await expect(sheet).toContainText('You have unsaved changes to Honey cake. Sign out and lose them?');
     await sheet.getByRole('button', { name: 'Stay' }).click();
+    // A closing sheet takes its step out of the history, and that would cancel the next page.
+    await expect.poll(() => page.evaluate(() => (history.state as { depth?: number } | null)?.depth ?? 0)).toBe(0);
     await page.goto('/cakes/new');
     await page.getByRole('button', { name: 'Continue' }).click();
     await hasAll(page);
