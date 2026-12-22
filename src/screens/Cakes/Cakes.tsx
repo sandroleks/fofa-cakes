@@ -16,7 +16,6 @@ import { useOpened, type Moves } from '../../ui/opened';
 import { Page } from '../../ui/Page';
 import { SearchField } from '../../ui/SearchField';
 import { Keep } from '../Cake/Keep';
-import { usePrices } from '../Cake/prices';
 import { MISSING } from '../missing';
 import styles from './Cakes.module.css';
 
@@ -39,11 +38,10 @@ export function Cakes({ notice, moving, onMoved }: {
 }) {
   const workspace = useWorkspace();
   const { canSave } = useAccount();
-  const { withPrice } = usePrices();
   const [query, setQuery] = useKeptText('find');
   const [chosen, setChosen] = useState(kept);
   const { open, moves } = useOpened('cakes');
-  const cakes = workspace.cakes.map(withPrice);
+  const { cakes } = workspace;
 
   const types = TYPES.filter(({ value }) => cakes.some((cake) => cake.type === value));
   const filter = types.length > 1 && types.some(({ value }) => value === chosen) ? chosen : 'all';

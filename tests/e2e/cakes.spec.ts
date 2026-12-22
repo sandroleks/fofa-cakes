@@ -5,7 +5,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { saveCake } from '../../src/data/saveCake';
 import { loadWorkspace } from '../../src/data/workspace';
 import { LEGACY_STORAGE_KEY } from '../../src/import/legacy';
-import { expireSession, kept, onDevice } from './device';
+import { expireSession, kept } from './device';
 import { expect, seed, test } from './session';
 
 const CAKE = 'Basque cheesecake';
@@ -45,6 +45,20 @@ function countSaves(page: Page) {
   page.on('request', (request) => { if (request.url().includes('save_cake') && request.method() === 'POST') count.saves += 1; });
   return count;
 }
+
+/** Every price that is sent, in order. */
+function sentPrices(page: Page): (number | null)[] {
+  const prices: (number | null)[] = [];
+  page.context().on('request', (request) => {
+    if (!request.url().includes('save_cake') || request.method() !== 'POST') return;
+    prices.push(JSON.parse(JSON.stringify(request.postDataJSON()).match(/"my_?[pP]rice":(null|[\d.]+)/)![1]!));
+  });
+  return prices;
+}
+/** The app's notice as one line in the top bar. */
+const line = (page: Page) => page.locator('[data-bar] [data-line]');
+const unfinished = (page: Page) => page.getByRole('dialog', { name: 'Not finished' });
+const asks = (page: Page) => page.getByRole('dialog', { name: 'Which price is right?' });
 
 /** Prices are sent, and answered only once the gate opens. */
 async function hold(page: Page) {
@@ -571,18 +585,17 @@ test.describe('the price', () => {
     expect((await stored(client, 'Lemon cake')).myPrice).toBe(55);
   });
 
-  test('a refused price goes back, with the reason, and leaves nothing behind', async ({ her: { page, client, account } }) => {
+  test('a refused price goes back, and says so', async ({ her: { page, client } }) => {
     await open(page, client);
     await page.route(SAVE, (route) => route.fulfill({
       status: 400, contentType: 'application/json', body: JSON.stringify({ code: '23514', message: 'refused' }),
     }));
     await field(page).fill('65');
     await field(page).press('Enter');
-    await expect(page.getByRole('alert')).toHaveText(['Couldn’t save. Nothing was changed.']);
+    await expect(line(page)).toHaveText('Not saved. See why');
     await expect(field(page)).toHaveValue('64,89');
     await expect(panel(page)).toContainText('You keep 24,34 €');
     await expect(page.getByText(SAVED)).toHaveCount(0);
-    await expect.poll(async () => (await onDevice(page)).includes(`${account.id}/${(await stored(client)).id}/`)).toBe(false);
   });
 
   test('a price changed elsewhere while she types is not overwritten', async ({ her: { page, client } }) => {
@@ -634,7 +647,7 @@ test.describe('the price', () => {
       ? route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: '42501', message: 'no' }) })
       : route.continue()));
     await page.getByRole('dialog').getByRole('button', { name: 'Bring it back' }).click();
-    await expect(page.getByRole('alert')).toContainText(`Couldn’t bring back ${CAKE}.`);
+    await expect(page.getByRole('alert')).toContainText(`Couldn’t save your change to ${CAKE}.`);
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
@@ -646,60 +659,6 @@ test.describe('the price', () => {
     await expect(field(page)).toHaveValue('65,00');
     await context.setOffline(false);
     await expect(field(page)).toBeEditable();
-  });
-
-  test('a price typed as the connection drops survives going back, and is sent when it returns', async ({ her: { page, client }, context }) => {
-    await open(page, client);
-    await field(page).fill('65');
-    await context.setOffline(true);
-    await expect(field(page)).toHaveAttribute('readonly');
-    await field(page).blur();
-    await expect(main(page)).toContainText('Not saved yet. Fofa keeps trying.');
-    await expect(field(page)).toHaveValue('65,00');
-    await button(page, 'Back').click();
-    await expect(row(page)).toContainText('65,00 €');
-    expect(await price(client)).toBeNull();
-    await context.setOffline(false);
-    await expect.poll(() => price(client)).toBe(65);
-    await expect(page.getByText(`${CAKE}: price saved`)).toBeVisible();
-    await expect(row(page)).toContainText('65,00 €');
-  });
-
-  test('it also survives closing the app', async ({ her: { page, client }, context }) => {
-    await open(page, client);
-    await field(page).fill('65');
-    await context.setOffline(true);
-    await page.goBack();
-    await expect(row(page)).toContainText('65,00 €');
-    await expect.poll(async () => (await onDevice(page)).includes('"myPrice":65')).toBe(true);
-    await page.close();
-    await context.setOffline(false);
-    const next = await context.newPage();
-    await next.goto('/');
-    await expect.poll(() => price(client)).toBe(65);
-    await expect(row(next)).toContainText('65,00 €');
-  });
-
-  test('hiding the app saves the price she typed, but nothing that can’t be one', async ({ her: { page, client } }) => {
-    await open(page, client);
-    const hide = (state: string) => page.evaluate((visibility) => {
-      Object.defineProperty(document, 'visibilityState', { configurable: true, value: visibility });
-      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
-    }, state);
-    await field(page).fill('abc');
-    await hide('hidden');
-    await hide('visible');
-    await expect(page.getByText('Enter a price above 0 €.')).toHaveCount(0);
-    await field(page).fill('65');
-    await hide('hidden');
-    await expect.poll(() => price(client)).toBe(65);
-    await hide('visible');
-    // She can go on typing where she was.
-    await expect(field(page)).toBeFocused();
-    await expect(field(page)).toHaveValue('65');
-    await page.keyboard.type(',5');
-    await page.keyboard.press('Enter');
-    await expect.poll(() => price(client)).toBe(65.5);
   });
 
   test('right after a start she can type before her session is confirmed', async ({ her: { page, client } }) => {
@@ -716,8 +675,8 @@ test.describe('the price', () => {
     await expect(main(page)).not.toContainText('Not saved yet.');
     expect(await price(client)).toBeNull();
     confirm();
-    await expect(page.getByText(SAVED)).toBeVisible();
-    expect(await price(client)).toBe(65);
+    await expect.poll(() => price(client)).toBe(65);
+    await expect(field(page)).toHaveValue('65,00');
   });
 
   test('with the keyboard open on a small phone she sees the field and what she keeps', async ({ her: { page, client } }) => {
@@ -749,6 +708,394 @@ test.describe('the price', () => {
     await field(page).tap();
     await page.setViewportSize({ width: 360, height: 340 });
     await expect.poll(sees).toEqual({ field: true, keep: true });
+  });
+});
+
+test.describe('a price is never lost, and never sent half typed', () => {
+  test.beforeEach(({}, info) => {
+    test.skip(info.project.name !== 'phone', 'checked on the phone size');
+  });
+
+  test('the signal goes in the middle of a price: she finishes it, and it is saved when it returns', async ({ her: { page, client }, context }) => {
+    const sent = sentPrices(page);
+    await open(page, client, 65);
+    await field(page).tap();
+    await page.keyboard.type('7');
+    await context.setOffline(true);
+    await expect(line(page)).toContainText('You’re offline');
+    await expect(field(page)).toBeEditable();
+    await page.keyboard.type('5');
+    await expect(panel(page)).toContainText('You keep 34,45 €');
+    await page.keyboard.press('Enter');
+    await expect(field(page)).toHaveValue('75,00');
+    await expect(page.getByText('Kept on this phone')).toBeVisible();
+    // Until it is saved she may still correct it.
+    await expect(field(page)).toBeEditable();
+    await field(page).fill('76');
+    await field(page).press('Enter');
+    await button(page, 'Back').click();
+    await expect(row(page)).toContainText('76,00 €');
+    expect(await price(client)).toBe(65);
+    await context.setOffline(false);
+    await expect.poll(() => price(client)).toBe(76);
+    expect(sent).not.toContain(7);
+  });
+
+  test('without a connection she can’t begin, but takes back what she did', async ({ her: { page, client }, context }) => {
+    await open(page, client, 65);
+    await context.setOffline(true);
+    await expect(field(page)).toHaveAttribute('readonly');
+    await context.setOffline(false);
+    await expect(field(page)).toBeEditable();
+    const before = (await stored(client)).version;
+    await field(page).fill('70');
+    await context.setOffline(true);
+    await field(page).press('Enter');
+    await button(page, 'Undo').tap();
+    await expect(field(page)).toHaveValue('65,00');
+    await context.setOffline(false);
+    await expect.poll(async () => (await stored(client)).version).toBeGreaterThan(before);
+    await expect.poll(() => price(client)).toBe(65);
+  });
+
+  for (const how of ['a reload', 'a closed tab']) {
+    test(`half typed survives ${how}: she is asked, and nothing was sent`, async ({ her: { page, client }, context }) => {
+      const sent = sentPrices(page);
+      await open(page, client, 65);
+      await field(page).tap();
+      await page.keyboard.type('7');
+      let next = page;
+      if (how === 'a reload') await page.reload();
+      else {
+        await page.close();
+        next = await context.newPage();
+        await next.goto('/');
+      }
+      await expect(unfinished(next)).toContainText(`You were typing 7,00 € for ${CAKE}.`);
+      await next.waitForTimeout(500);
+      expect(sent).toEqual([]);
+      await checkPage(next);
+      await button(next, 'Leave it at 65,00 €').tap();
+      await expect(unfinished(next)).toHaveCount(0);
+      // The panel gives its step in the history back, and a reload would cut that off.
+      await next.waitForTimeout(200);
+      await next.reload();
+      await expect(how === 'a reload' ? field(next) : row(next)).toBeVisible();
+      await next.waitForTimeout(400);
+      await expect(unfinished(next)).toHaveCount(0);
+      expect(await price(client)).toBe(65);
+    });
+  }
+
+  test('a half typed price can be used after a reload, and is asked about when it was changed elsewhere', async ({ her: { page, client } }) => {
+    await open(page, client, 65);
+    await field(page).fill('75');
+    await page.reload();
+    await button(page, 'Use 75,00 €').tap();
+    await expect(field(page)).toHaveValue('75,00');
+    await expect.poll(() => price(client)).toBe(75);
+
+    await field(page).fill('80');
+    await elsewhere(client, 70);
+    await page.reload();
+    await button(page, 'Use 80,00 €').tap();
+    await button(page, 'My price: 80,00 €').tap();
+    await expect.poll(() => price(client)).toBe(80);
+  });
+
+  test('done, and the page gone in the same moment: it is saved at the next start', async ({ her: { page, client }, context }) => {
+    await open(page, client, 65);
+    await field(page).fill('75');
+    await context.setOffline(true);
+    await page.evaluate(() => { (document.activeElement as HTMLElement).blur(); location.reload(); }).catch(() => {});
+    await context.setOffline(false);
+    await page.goto('/');
+    await expect(row(page)).toContainText('75,00 €');
+    await expect.poll(() => price(client)).toBe(75);
+    await expect(unfinished(page)).toHaveCount(0);
+  });
+
+  test('going to another app sends nothing, and she can go on typing', async ({ her: { page, client } }) => {
+    const sent = sentPrices(page);
+    await open(page, client, 65);
+    await field(page).tap();
+    await page.keyboard.type('7');
+    await page.evaluate(() => {
+      // As a browser does: the field hears that it lost the focus, but stays the active element.
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+      document.activeElement!.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      document.activeElement!.dispatchEvent(new FocusEvent('blur'));
+    });
+    await page.waitForTimeout(400);
+    expect(sent).toEqual([]);
+    await page.evaluate(() => {
+      Reflect.deleteProperty(document, 'visibilityState');
+      document.activeElement!.dispatchEvent(new FocusEvent('focus'));
+      document.activeElement!.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    });
+    await expect(field(page)).toHaveValue('7');
+    await page.keyboard.type('5');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => price(client)).toBe(75);
+    expect(sent).toEqual([75]);
+  });
+
+  test('an open question is there again after a restart, until it is answered', async ({ her: { page, client } }) => {
+    await open(page, client);
+    await field(page).fill('72');
+    await elsewhere(client, 70);
+    await field(page).press('Enter');
+    await expect(asks(page)).toBeVisible();
+    await page.reload();
+    await expect(asks(page)).toContainText(CAKE);
+    await button(page, 'My price: 72,00 €').tap();
+    await expect(asks(page)).toHaveCount(0);
+    await expect.poll(() => price(client)).toBe(72);
+
+    // The other answer settles it too, for good.
+    await field(page).fill('74');
+    await elsewhere(client, 71);
+    await field(page).press('Enter');
+    await button(page, 'Other device: 71,00 €').tap();
+    await expect(field(page)).toHaveValue('71,00');
+    // The answer is written to the phone a moment later.
+    await page.waitForTimeout(500);
+    await page.reload();
+    await expect(field(page)).toHaveValue('71,00');
+    await page.waitForTimeout(500);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(line(page)).toHaveCount(0);
+  });
+
+  test('Undo asks instead of overwriting a newer price from another device', async ({ her: { page, client } }) => {
+    await open(page, client, 60);
+    await field(page).fill('65');
+    await field(page).press('Enter');
+    await expect(page.getByText(SAVED)).toBeVisible();
+    await elsewhere(client, 70);
+    await refresh(page);
+    await button(page, 'Undo').tap();
+    await expect(asks(page)).toBeVisible();
+    expect(await price(client)).toBe(70);
+    await button(page, 'Other device: 70,00 €').tap();
+    await expect(field(page)).toHaveValue('70,00');
+    expect(await price(client)).toBe(70);
+  });
+
+  test('hiding the keyboard is leaving the field', async ({ her: { page, client } }) => {
+    const sent = sentPrices(page);
+    await open(page, client, 65);
+    await field(page).tap();
+    await page.setViewportSize({ width: 390, height: 500 });
+    await page.keyboard.type('75');
+    // The address bar comes and goes.
+    await page.setViewportSize({ width: 390, height: 444 });
+    await page.setViewportSize({ width: 390, height: 500 });
+    await page.waitForTimeout(700);
+    expect(sent).toEqual([]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(field(page)).not.toBeFocused();
+    await expect.poll(() => price(client)).toBe(75);
+    // Nothing is left to ask about.
+    await page.reload();
+    await expect(field(page)).toHaveValue('75,00');
+    await page.waitForTimeout(400);
+    await expect(unfinished(page)).toHaveCount(0);
+  });
+
+  test('turning the phone, or going to another app, doesn’t count as hiding the keyboard', async ({ her: { page, client } }) => {
+    const sent = sentPrices(page);
+    await open(page, client, 65);
+    // Lying on its side there is a keyboard too: the screen has been seen without one.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await field(page).tap();
+    await page.setViewportSize({ width: 390, height: 500 });
+    await page.keyboard.type('7');
+    await page.setViewportSize({ width: 844, height: 180 });
+    await page.waitForTimeout(700);
+    await page.setViewportSize({ width: 390, height: 500 });
+    await page.waitForTimeout(700);
+    await expect(field(page)).toBeFocused();
+    // The home gesture: the keyboard goes, the app goes, and it comes back without a keyboard.
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(700);
+    await expect(field(page)).toBeFocused();
+    await expect(field(page)).toHaveValue('7');
+    expect(sent).toEqual([]);
+  });
+
+  test('Back with the cursor still in the field saves the price, also when the browser reports no blur', async ({ her: { page, client } }) => {
+    await open(page, client, 65);
+    await field(page).tap();
+    await page.keyboard.type('75');
+    await page.evaluate(() => {
+      for (const name of ['blur', 'focusout']) window.addEventListener(name, (event) => event.stopImmediatePropagation(), true);
+    });
+    await page.goBack();
+    await expect(row(page)).toContainText('75,00 €');
+    await expect.poll(() => price(client)).toBe(75);
+    await page.reload();
+    await expect(row(page)).toContainText('75,00 €');
+    await page.waitForTimeout(400);
+    await expect(unfinished(page)).toHaveCount(0);
+  });
+
+  test('a cake that is deleted elsewhere while she types sends nothing half typed', async ({ her: { page, client } }) => {
+    const sent = sentPrices(page);
+    await open(page, client, 65);
+    await field(page).tap();
+    await page.keyboard.type('7');
+    await deleteElsewhere(client);
+    await refresh(page);
+    await expect(h1(page, 'This cake isn’t here any more.')).toBeVisible();
+    await page.waitForTimeout(400);
+    expect(sent).toEqual([]);
+  });
+
+  test('a question waits until she has finished what she is typing', async ({ her: { page, client } }) => {
+    const sent = sentPrices(page);
+    await seed(client, 'sample');
+    await addCakes(client, ['Lemon cake']);
+    await page.goto('/');
+    const gate = await hold(page);
+    await row(page).tap();
+    await field(page).fill('65');
+    await button(page, 'Back').tap();
+    await elsewhere(client, 70);
+    await row(page, 'Lemon cake').tap();
+    await expect(h1(page, 'Lemon cake')).toBeVisible();
+    await field(page).tap();
+    await page.keyboard.type('5');
+    gate.open();
+    await expect.poll(() => sent.length).toBe(1);
+    await page.waitForTimeout(700);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(field(page)).toBeFocused();
+    await page.keyboard.type('5');
+    await page.keyboard.press('Enter');
+    await expect(asks(page)).toContainText(CAKE);
+    await expect.poll(async () => (await stored(client, 'Lemon cake')).myPrice).toBe(55);
+    expect(sent).not.toContain(5);
+  });
+
+  test('pressing Undo and sliding off it saves what she was typing', async ({ her: { page, client } }) => {
+    await open(page, client);
+    await field(page).fill('65');
+    await field(page).press('Enter');
+    await expect(page.getByText(SAVED)).toBeVisible();
+    await field(page).fill('70');
+    // While a page is opening, a press doesn't reach what is on it.
+    await page.evaluate(() => Promise.allSettled(document.getAnimations().map((animation) => animation.finished)));
+    const undo = (await button(page, 'Undo').boundingBox())!;
+    await page.mouse.move(undo.x + undo.width / 2, undo.y + undo.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(100);
+    expect(await price(client)).toBe(65);
+    await page.mouse.move(200, 500);
+    await page.mouse.up();
+    await expect.poll(() => price(client)).toBe(70);
+    await expect(field(page)).toHaveValue('70,00');
+  });
+
+  test('when the phone refuses storage, it says to keep Fofa open, in the bar', async ({ her: { page, client } }) => {
+    await page.addInitScript(() => {
+      IDBFactory.prototype.open = () => { throw new DOMException('refused', 'SecurityError'); };
+      const { setItem } = Storage.prototype;
+      // Her session has to stay, or she would be signed out.
+      Storage.prototype.setItem = function (key: string, value: string) {
+        if (this === localStorage && key.startsWith('fofa-') && key !== 'fofa-account') throw new DOMException('full', 'QuotaExceededError');
+        setItem.call(this, key, value);
+      };
+    });
+    await open(page, client, 65);
+    const gate = await hold(page);
+    await field(page).fill('75');
+    await expect(main(page)).toContainText('Keep Fofa open until it’s saved');
+    await field(page).press('Enter');
+    await expect(line(page)).toContainText('Keep Fofa open until it’s saved');
+    gate.open();
+    await expect.poll(() => price(client)).toBe(75);
+    await expect(page.getByText('Keep Fofa open')).toHaveCount(0);
+  });
+});
+
+test.describe('the app’s notices on a cake’s page', () => {
+  /** The line covers neither the card, nor the answer, nor a button. */
+  async function coversNothing(page: Page) {
+    const box = (await line(page).boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    for (const part of [button(page, 'Back'), page.getByRole('link', { name: 'Edit recipe' }), panel(page),
+      page.getByRole('heading', { level: 1 }).locator('xpath=ancestor::section')]) {
+      const other = (await part.boundingBox())!;
+      expect(box.y + box.height <= other.y || box.y >= other.y + other.height
+        || box.x + box.width <= other.x || box.x >= other.x + other.width).toBe(true);
+    }
+  }
+
+  test('quiet ones are one line in the bar, and a tap says more', async ({ her: { page, client }, context }, info) => {
+    if (info.project.name === 'small') await page.setViewportSize({ width: 360, height: 640 });
+    await open(page, client, 65);
+    const gate = await hold(page);
+    await field(page).fill('75');
+    await field(page).press('Enter');
+    await expect(line(page)).toHaveText('Saving…');
+    await coversNothing(page);
+    gate.open();
+    await expect(page.getByText(SAVED)).toBeVisible();
+    await expect(line(page)).toHaveCount(0);
+
+    await context.setOffline(true);
+    await expect(line(page)).toContainText('You’re offline');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    // The message with Undo lies over it, as long as it shows.
+    await expect(line(page)).toBeHidden();
+    await button(page, 'Undo').click();
+    await expect(line(page)).toContainText('Not saved yet');
+    // Undo without a connection is told by the line alone, or by a message that goes.
+    await expect(line(page)).toBeVisible({ timeout: 12_000 });
+    await coversNothing(page);
+    await checkPage(page);
+    await line(page).click();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet).toContainText('Fofa keeps trying');
+    await checkPage(page);
+    await context.setOffline(false);
+    await expect.poll(() => price(client)).toBe(65);
+  });
+
+  test('a failure is a line too, and opens only when she taps it', async ({ her: { page, client } }) => {
+    await open(page, client, 65);
+    await page.route(SAVE, (route) => route.fulfill({
+      status: 400, contentType: 'application/json', body: JSON.stringify({ code: '23514', message: 'refused' }),
+    }));
+    await field(page).fill('75');
+    await field(page).press('Enter');
+    await expect(line(page)).toHaveText('Not saved. See why');
+    await coversNothing(page);
+    await page.waitForTimeout(500);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(field(page)).toHaveValue('65,00');
+    await line(page).click();
+    await expect(page.getByRole('dialog')).toContainText(`Couldn’t save your change to ${CAKE}.`);
+    await checkPage(page);
+    await button(page, 'Got it').click();
+    await expect(line(page)).toHaveCount(0);
+  });
+
+  test('on the list they stay above the navigation', async ({ her: { page, client }, context }, info) => {
+    test.skip(info.project.name === 'computer', 'no navigation at the bottom');
+    await seed(client, 'sample');
+    await page.goto('/');
+    await expect(row(page)).toBeVisible();
+    await context.setOffline(true);
+    const box = (await page.getByText('You’re offline. You can look things up.').boundingBox())!;
+    const nav = (await page.getByRole('navigation').boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(nav.y);
+    expect(box.y).toBeGreaterThan(nav.y - 90);
+    await expect(line(page)).toHaveCount(0);
   });
 });
 

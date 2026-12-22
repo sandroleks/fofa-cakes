@@ -7,6 +7,7 @@ import {
   type Fallback, type Report, type Timing,
 } from '../data/store';
 import { Cake } from '../screens/Cake/Cake';
+import { PriceQuestions } from '../screens/Cake/PriceQuestions';
 import { PricesProvider } from '../screens/Cake/prices';
 import { Cakes } from '../screens/Cakes/Cakes';
 import { eur } from '../domain/format';
@@ -14,6 +15,7 @@ import { Button, IconButton } from '../ui/Button';
 import { Nav } from '../ui/Nav';
 import { Page } from '../ui/Page';
 import { Sheet } from '../ui/Sheet';
+import { TopLine, useTopLinePlace } from '../ui/TopLine';
 import styles from './App.module.css';
 import { useMoveData } from './MoveData';
 import { hasSignInError, removeSignInError } from './signInError';
@@ -32,7 +34,10 @@ export function App({ probe, timing }: { probe?: ReactNode; timing?: Timing }) {
   if (who.kind === 'signed-out') return <SignIn returnedError={signInError} />;
   return (
     <StoreProvider who={who} timing={timing} fallback={(view) => <NotYet view={view} />}>
-      <PricesProvider><Shell /></PricesProvider>
+      <PricesProvider>
+        <Shell />
+        <PriceQuestions />
+      </PricesProvider>
       {probe}
     </StoreProvider>
   );
@@ -167,80 +172,141 @@ function useOnce(on: boolean): [show: boolean, close: () => void] {
   return [on && !done, () => setDone(true)];
 }
 
-/** A change that failed. It stays until she has dealt with it. */
-function Problem({ report, more }: { report: Report; more: number }) {
-  const { dismiss, insist } = useProblems();
-  const { canSave } = useAccount();
-  const [, navigate] = useLocation();
-  const { id, text, draftOf, keepOpen, choice } = report;
-  const close = () => void dismiss(id);
-  return (
-    <div role="alert" className={status.bar}>
-      <div className={status.text}>
-        <p>{text}{more > 0 && <span className={status.more}> And {more} more after this.</span>}</p>
-        {keepOpen && <p>Keep Fofa open: this phone couldn’t keep your version.</p>}
-      </div>
-      {choice && (
-        <div className={status.choice}>
-          <Button kind="outline" onClick={close}>{choice.theirs}</Button>
-          <Button disabled={!canSave} onClick={() => void insist(id)}>{choice.mine}</Button>
-        </div>
-      )}
-      {draftOf && (
-        <Button kind="outline" onClick={() => { close(); navigate(`/cakes/${draftOf}/edit`); }}>Look at it</Button>
-      )}
-      {!choice && <IconButton label="Close" icon={X} onClick={close} />}
-    </div>
-  );
+/** What the app has to say, for the bottom of a list or for the top bar. */
+interface Notice {
+  /** A few words, for the bar. */
+  line: string;
+  /** The panel she opens with the line: its title, and the text when it says more than at the bottom of a list. */
+  title: string;
+  more?: ReactNode;
+  /** Something is wrong, or closing the app now would lose something. */
+  urgent?: boolean;
+  text: ReactNode;
+  /** In a panel, `done` closes it. At the bottom of a list there is none. */
+  buttons?: (done?: () => void) => ReactNode;
 }
 
 /**
  * About changes that aren't saved, and the connection. One at a time, the most
  * urgent first; the next follows when it is closed or no longer true.
  */
-function Notices({ connection }: { connection: 'offline' | 'unreachable' | null }) {
-  const { reports } = useProblems();
-  const { kind, kept, unreadable, tryNow } = useSaveState();
+function useNotice(connection: 'offline' | 'unreachable' | null): Notice | null {
+  const { reports, dismiss, insist } = useProblems();
+  const { kind, names, kept, unreadable, tryNow } = useSaveState();
+  const [, navigate] = useLocation();
   const saving = useAfter(kind === 'saving', 400);
   const waiting = kind === 'waiting';
   const [unread, closeUnread] = useOnce(unreadable);
+  const [report] = reports;
 
-  let notice: ReactNode = null;
+  const tryButton = (done?: () => void) => <Button kind="outline" onClick={() => { tryNow(); done?.(); }}>Try now</Button>;
+  /** The panel has a Close of its own, which only closes the panel. */
+  const closeButton = (close: () => void, done?: () => void) => (done
+    ? <Button kind="outline" onClick={() => { close(); done(); }}>Got it</Button>
+    : <IconButton label="Close" icon={X} onClick={close} />);
   if (!kept && (saving || waiting)) {
     // First of all: closing the app now would lose it.
-    notice = (
-      <div role="status" className={status.bar}>
-        <p className={status.text}>{waiting ? 'Not saved yet.' : 'Saving…'} Keep Fofa open until it’s saved.</p>
-        {waiting && <Button kind="outline" onClick={tryNow}>Try now</Button>}
-      </div>
-    );
-  } else if (reports[0]) {
-    notice = <Problem key={reports[0].id} report={reports[0]} more={reports.length - 1} />;
-  } else if (waiting) {
-    notice = (
-      <div role="status" className={status.bar}>
-        <p className={status.text}>Not saved yet. Fofa keeps trying.</p>
-        <Button kind="outline" onClick={tryNow}>Try now</Button>
-      </div>
-    );
-  } else if (connection === 'offline') {
-    notice = <div role="status" className={status.bar}><p>You’re offline. You can look things up.</p></div>;
-  } else if (connection === 'unreachable') {
-    notice = <div role="alert" className={status.bar}><p>Can’t reach Fofa right now.</p><TryAgain /></div>;
-  } else if (unread) {
-    notice = (
-      <div role="status" className={status.bar}>
-        <p className={status.text}>Couldn’t read the changes kept on this phone.</p>
-        <IconButton label="Close" icon={X} onClick={closeUnread} />
-      </div>
-    );
-  } else if (saving) {
-    notice = <div role="status" className={status.bar}><p>Saving…</p></div>;
+    return {
+      line: 'Keep Fofa open until it’s saved', title: 'Keep Fofa open', urgent: true,
+      text: <p>{waiting ? 'Not saved yet.' : 'Saving…'} Keep Fofa open until it’s saved.</p>,
+      more: <p>This phone couldn’t keep your change to {listed.format(names)}. If you close Fofa now, it’s lost.</p>,
+      buttons: waiting ? tryButton : undefined,
+    };
   }
-  return notice && (
+  if (report) {
+    // It stays until she has dealt with it.
+    const { id, draftOf, keepOpen, choice } = report;
+    const others = reports.length - 1;
+    const close = () => void dismiss(id);
+    return {
+      line: 'Not saved. See why', title: 'Not saved', urgent: true,
+      text: (
+        <>
+          <p>{report.text}{others > 0 && <span className={status.more}> And {others} more after this.</span>}</p>
+          {keepOpen && <p>Keep Fofa open: this phone couldn’t keep your version.</p>}
+        </>
+      ),
+      buttons: (done) => (
+        <>
+          {choice && (
+            <div className={status.choice}>
+              <Button kind="outline" onClick={() => { close(); done?.(); }}>{choice.theirs}</Button>
+              <Button onClick={() => { void insist(id); done?.(); }}>{choice.mine}</Button>
+            </div>
+          )}
+          {draftOf && (
+            <Button kind="outline" onClick={() => { close(); done?.(); navigate(`/cakes/${draftOf}/edit`); }}>Look at it</Button>
+          )}
+          {!choice && closeButton(close, done)}
+        </>
+      ),
+    };
+  }
+  if (waiting) {
+    return {
+      line: 'Not saved yet', title: 'Not saved yet',
+      text: <p>Not saved yet. Fofa keeps trying.</p>,
+      more: <p>Your change to {listed.format(names)} is kept on this phone. Fofa keeps trying.</p>,
+      buttons: tryButton,
+    };
+  }
+  if (connection === 'offline') {
+    return {
+      line: 'You’re offline', title: 'You’re offline',
+      text: <p>You’re offline. You can look things up.</p>,
+      more: <p>You can look things up. What you have begun is saved when you’re back online.</p>,
+    };
+  }
+  if (connection === 'unreachable') {
+    return {
+      line: 'Can’t reach Fofa', title: 'Can’t reach Fofa', urgent: true,
+      text: <p>Can’t reach Fofa right now.</p>,
+      more: <p>You see what this phone has kept. Fofa tries again by itself.</p>,
+      buttons: () => <TryAgain />,
+    };
+  }
+  if (unread) {
+    return {
+      line: 'Some changes can’t be read', title: 'Some changes can’t be read',
+      text: <p>Couldn’t read the changes kept on this phone.</p>,
+      buttons: (done) => closeButton(closeUnread, done),
+    };
+  }
+  if (saving) return { line: 'Saving…', title: 'Saving…', text: <p>Saving…</p>, more: <p>Your change to {listed.format(names)} is on its way.</p> };
+  return null;
+}
+
+/** At the bottom of a list. On a page whose content may not be covered: a line in its bar, and more on a tap. */
+function Notices({ connection }: { connection: 'offline' | 'unreachable' | null }) {
+  const notice = useNotice(connection);
+  const place = useTopLinePlace();
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  // Settled while she read it. The next one doesn't open by itself.
+  if (open && (!notice || !place)) setOpen(false);
+  if (!notice) return null;
+  if (place) {
+    return (
+      <>
+        <TopLine place={place} text={notice.line} urgent={notice.urgent} onClick={() => setOpen(true)} />
+        <Sheet title={notice.title} open={open} onClose={close}>
+          <div className={status.panel}>
+            {notice.more ?? notice.text}
+            {notice.buttons?.(close)}
+          </div>
+        </Sheet>
+      </>
+    );
+  }
+  return (
     <>
       <div className={status.room} />
-      <div className={status.notices}>{notice}</div>
+      <div className={status.notices}>
+        <div role={notice.urgent ? 'alert' : 'status'} className={status.bar}>
+          <div className={status.text}>{notice.text}</div>
+          {notice.buttons?.()}
+        </div>
+      </div>
     </>
   );
 }

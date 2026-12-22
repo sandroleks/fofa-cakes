@@ -1,7 +1,7 @@
 import { Clock, Egg, Package, Pencil, Truck, type LucideIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from 'wouter';
-import { useAccount, useConnection, useWorkspace } from '../../data/store';
+import { useAccount, useConnection, useTyping, useWorkspace } from '../../data/store';
 import type { CakeCost } from '../../domain/cost';
 import { eur, numberText } from '../../domain/format';
 import { canBePrice, roundPrice, samePrice } from '../../domain/price';
@@ -19,7 +19,7 @@ import { Page } from '../../ui/Page';
 import { MISSING } from '../missing';
 import styles from './Cake.module.css';
 import { KeepPanel } from './KeepPanel';
-import { usePrices } from './prices';
+import { usePrices, type Price } from './prices';
 
 const TYPES: Record<CakeType, string> = { cheesecake: 'Cheesecake', cake: 'Cake', dessert: 'Dessert' };
 
@@ -54,36 +54,35 @@ const cover = (cake: CakeData) => ({
 
 interface Typed {
   /** Null when the field is empty, which means the suggested price, or when it holds no number. */
-  number: number | null;
+  number: Price;
   /** The field holds a number, or nothing. */
   valid: boolean;
   /** The cake as it was when she began. */
   from: ShownCake;
   /** She has left the field with something that can't be a price. */
   wrong: boolean;
-  /** Text from an earlier turn no longer counts. */
-  turn: number;
 }
 
 const isPrice = ({ number, valid }: Typed) => valid && (number === null || canBePrice(number));
 
-function Priced({ cake: stored }: { cake: ShownCake }) {
+function Priced({ cake }: { cake: ShownCake }) {
   const { costOf } = useWorkspace();
   const { canSave } = useAccount();
   const { notice } = useConnection();
-  const { withPrice, isKept, turn: turnOf, change } = usePrices();
+  const typing = useTyping();
+  const { change } = usePrices();
   const panel = useRef<HTMLElement>(null);
 
-  const cake = withPrice(stored);
-  const turn = turnOf(cake);
   /** What she types, until she is done. */
-  const [state, setState] = useState<Typed | null>(null);
-  const typed = state?.turn === turn ? state : null;
+  const [typed, setTyped] = useState<Typed | null>(null);
+  /** This phone couldn't keep what she types. */
+  const [keepOpen, setKeepOpen] = useState(false);
   /** Counts how often her text was replaced by a price. */
   const [resets, setResets] = useState(0);
 
+  // She can't begin without a connection, but always finish, correct or take back what she began.
   // While her session is checked, just after a start, she can type already: it is saved a moment later.
-  const readOnly = !canSave && notice !== null;
+  const readOnly = !canSave && notice !== null && typed === null && cake.after === undefined;
   const price = typed ? typed.number : cake.myPrice;
   const cost = useMemo(() => costOf({ ...cake, myPrice: price }), [costOf, cake, price]);
   /** No result for something that isn't a number, or that she left as a price that can't be. */
@@ -91,44 +90,76 @@ function Priced({ cake: stored }: { cake: ShownCake }) {
   const suggested = costOf(cake).suggestedPrice;
   const round = roundPrice(suggested);
 
-  /** Saves what she typed, if it is a price and another one than before. */
-  const finish = (leaving = false) => {
+  const onType = (number: Price, valid: boolean) => {
+    const from = typed?.from ?? cake;
+    setTyped({ number, valid, from, wrong: false });
+    setKeepOpen(!typing.keep(from, number));
+  };
+
+  /** She is done: saves what she typed, if it is a price and another one than before. */
+  const finish = () => {
     if (!typed) return;
     if (!isPrice(typed)) {
-      if (!leaving) setState({ ...typed, wrong: true });
+      setTyped({ ...typed, wrong: true });
       return;
     }
-    setState(null);
-    // A price that waits for the connection is newer than the one she started from.
-    const before = isKept(cake) ? cake.myPrice : typed.from.myPrice;
-    const same = typed.number === null ? before === null : samePrice(typed.number, before ?? suggested);
-    if (!same) change(typed.from, typed.number);
+    const { from, number } = typed;
+    setTyped(null);
+    setKeepOpen(false);
+    const same = number === null ? from.myPrice === null : samePrice(number, from.myPrice ?? suggested);
+    if (same) typing.drop(from.id);
+    else change(from, number);
   };
 
-  const choose = (chosen: number | null) => {
-    setState(null);
-    setResets(resets + 1);
-    if (chosen !== cake.myPrice) change(typed?.from ?? stored, chosen);
+  /** Another price takes the place of her text. */
+  const dropTyped = () => {
+    setTyped(null);
+    setKeepOpen(false);
+    setResets((count) => count + 1);
+    typing.drop(cake.id);
   };
 
-  // Leaving the screen, or the app, is leaving the field, even if the browser doesn't say so.
-  const leave = useRef(() => {});
-  useLayoutEffect(() => { leave.current = () => finish(true); });
-  useLayoutEffect(() => () => leave.current(), []);
-  useEffect(() => {
-    const hidden = () => { if (document.visibilityState === 'hidden') leave.current(); };
-    document.addEventListener('visibilitychange', hidden);
-    window.addEventListener('pagehide', hidden);
-    return () => {
-      document.removeEventListener('visibilitychange', hidden);
-      window.removeEventListener('pagehide', hidden);
-    };
+  const choose = (chosen: Price) => {
+    dropTyped();
+    if (chosen !== cake.myPrice) change(typed?.from ?? cake, chosen);
+  };
+
+  const now = useRef({ finish, dropTyped, typed });
+  useLayoutEffect(() => { now.current = { finish, dropTyped, typed }; });
+  // Going to another page of Fofa is leaving the field, even if the browser doesn't say so. Closing
+  // or hiding the app isn't: "7" may be the beginning of "75", and she is asked at the next start.
+  // Neither is losing the field because the cake was deleted or changed on another device.
+  useLayoutEffect(() => () => {
+    const { typed: last, finish: done } = now.current;
+    if (last && isPrice(last) && window.location.pathname !== `/cakes/${last.from.id}`) done();
   }, []);
 
+  // Undo for this cake takes the place of what is half typed, whoever has the focus by then.
+  const isUndo = (target: EventTarget | null) =>
+    target instanceof Element && target.closest<HTMLElement>('[data-undo]')?.dataset.undo === cake.id;
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => { if (isUndo(event.target) && now.current.typed) now.current.dropTyped(); };
+    window.addEventListener('click', onClick, true);
+    return () => window.removeEventListener('click', onClick, true);
+  });
+
+  /** She pressed Undo, which leaves the field. If she slides off it, that was all she did. */
+  const waitForUndo = () => {
+    const ends = ['pointerup', 'pointercancel', 'focusout'] as const;
+    const end = (event: Event) => {
+      if (event.type === 'focusout' && !isUndo(event.target)) return;
+      ends.forEach((name) => window.removeEventListener(name, end, true));
+      // The tap itself comes a moment after the finger lifts.
+      window.setTimeout(() => {
+        if (now.current.typed && document.activeElement !== field.current) now.current.finish();
+      }, 300);
+    };
+    ends.forEach((name) => window.addEventListener(name, end, true));
+  };
+  const field = useRef<HTMLInputElement>(null);
+
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== 'Escape' || !typed) return;
-    setState(null);
-    setResets(resets + 1);
+    if (event.key === 'Escape' && typed) dropTyped();
   };
 
   const inUse = (value: number) => known && samePrice(cost.price, value);
@@ -163,19 +194,19 @@ function Priced({ cake: stored }: { cake: ShownCake }) {
             enterKeyHint="done"
             maxLength={14}
             value={typed ? typed.number : cost.price}
-            resetKey={`${turn} ${resets}`}
+            resetKey={resets}
             readOnly={readOnly}
             error={typed?.wrong && (typed.valid ? 'Enter a price above 0 €.' : 'Enter a price like 65,00.')}
-            hint={isKept(cake) && notice !== null && 'Not saved yet. Fofa keeps trying.'}
+            hint={keepOpen && 'Keep Fofa open until it’s saved.'}
+            ref={field}
             together={panel}
-            onChange={(number, valid) => setState({ number, valid, from: typed?.from ?? stored, wrong: false, turn })}
+            onChange={onType}
             // Leaving also puts the keyboard away.
             onKeyDown={onKeyDown}
             onEnter={() => (document.activeElement as HTMLElement).blur()}
             onBlur={(event) => {
-              // Undo for this cake drops what is half typed, so there is nothing to save first.
-              const undo = (event.relatedTarget as HTMLElement | null)?.closest<HTMLElement>('[data-undo]');
-              if (undo?.dataset.undo !== cake.id) finish();
+              if (isUndo(event.relatedTarget)) waitForUndo();
+              else finish();
             }}
           />
           <div role="group" aria-labelledby="suggested" className={styles.suggested}>

@@ -10,12 +10,16 @@ import { useLocation } from 'wouter';
 import { IconButton } from './Button';
 import { useBack } from './history';
 import styles from './Page.module.css';
+import { TopLinePlace } from './TopLine';
 
 export interface PageProps {
   title: string;
   /** Adds a back button and the smaller title. Where it goes if this screen was opened directly. */
   back?: string;
-  /** The same with an X called Cancel, for a screen that changes something and has its own Save. */
+  /**
+   * The same with an X called Cancel, for a screen that changes something and has its own Save.
+   * Messages and the app's notices then show in the bar, never over what she fills in.
+   */
   cancel?: string;
   /** Beside the title, or at the top right when there is a back button. */
   actions?: ReactNode;
@@ -65,9 +69,11 @@ export function Page({ title, back: arrow, cancel, actions, pink, main, tools, e
     <>
       {/* The top row stays. Once the big title has scrolled away it shows a small one. */}
       {hasBar && (
-        <div className={`${styles.bar} ${tone}`} data-bar data-collapsed={collapsed || undefined}>
+        <div className={`${styles.bar} ${tone}`} data-bar data-collapsed={collapsed || undefined}
+          data-cover={cancel === undefined ? undefined : actions ? 'beside' : ''} data-width={wide ? 'wide' : 'column'}>
           <div className={`${styles.column} ${styles.row}`}>
             {back && <Back href={back} cancel={cancel !== undefined} />}
+            {cancel !== undefined && <TopLinePlace />}
             {collapsed
               ? <span className={styles.small} aria-hidden="true">{title}</span>
               : <span className={styles.brand}>{main && 'Fofa'}</span>}

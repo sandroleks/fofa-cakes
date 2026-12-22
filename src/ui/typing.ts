@@ -43,6 +43,46 @@ function takesText(element: Element | null): boolean {
   return element instanceof HTMLElement && element.isContentEditable;
 }
 
+/** The keyboard has to stay away this long to count as put away, in ms. */
+const PUT_AWAY = 400;
+
+/**
+ * Calls `leave` when she puts the keyboard away while `field` has the focus: Android hides it
+ * and leaves the cursor where it was. The address bar is too small to count, turning the phone
+ * changes the width, and when she goes to another app the window loses the focus first or soon
+ * after. Returns the function that stops watching.
+ */
+export function whenKeyboardGoes(field: HTMLElement, leave: () => void): () => void {
+  const view = window.visualViewport;
+  if (!view) return () => {};
+  /** The width at which the keyboard was seen open. */
+  let openAt = keyboardOpen() ? window.innerWidth : null;
+  let timer: number | undefined;
+  const look = () => {
+    window.clearTimeout(timer);
+    if (keyboardOpen()) openAt = window.innerWidth;
+    else if (openAt !== window.innerWidth) openAt = null;
+    else {
+      timer = window.setTimeout(() => {
+        if (document.activeElement === field && document.hasFocus() && document.visibilityState === 'visible') leave();
+      }, PUT_AWAY);
+    }
+  };
+  const forget = () => {
+    window.clearTimeout(timer);
+    openAt = null;
+  };
+  view.addEventListener('resize', look);
+  window.addEventListener('blur', forget);
+  document.addEventListener('visibilitychange', forget);
+  return () => {
+    window.clearTimeout(timer);
+    view.removeEventListener('resize', look);
+    window.removeEventListener('blur', forget);
+    document.removeEventListener('visibilitychange', forget);
+  };
+}
+
 let away = false;
 /** A finger is down, or has only just lifted. */
 let pressed = false;
@@ -114,3 +154,21 @@ export function watchTyping(listener: () => void): () => void {
 
 /** True while she types with the keyboard open. */
 export const useTyping = (): boolean => useSyncExternalStore(watchTyping, isTyping);
+
+const inField = () => {
+  const field = document.activeElement;
+  return takesText(field) && !(field as HTMLInputElement).readOnly;
+};
+const watchField = (listener: () => void) => {
+  // Later: while the focus moves from one field to the next, none has it.
+  const look = () => window.setTimeout(listener);
+  document.addEventListener('focusin', look);
+  document.addEventListener('focusout', look);
+  return () => {
+    document.removeEventListener('focusin', look);
+    document.removeEventListener('focusout', look);
+  };
+};
+
+/** True while she is in a text field, with or without a keyboard on the screen. Nothing may take the focus then. */
+export const useInField = (): boolean => useSyncExternalStore(watchField, inField);

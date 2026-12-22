@@ -25,6 +25,7 @@ import { Page } from '../../src/ui/Page';
 import { SearchField } from '../../src/ui/SearchField';
 import { Sheet } from '../../src/ui/Sheet';
 import { ToastProvider, useToast } from '../../src/ui/Toast';
+import { TopLine, useTopLinePlace } from '../../src/ui/TopLine';
 
 const log: string[] = [];
 (window as unknown as { log: string[] }).log = log;
@@ -120,8 +121,12 @@ function Cards() {
 function Edit() {
   const toast = useToast();
   const [amount, setAmount] = useState<number | null>(600);
+  const place = useTopLinePlace();
+  const [line, setLine] = useState(false);
   return (
     <Page title="Edit" cancel="/cards" pink>
+      <Button kind="outline" onClick={() => setLine(true)}>Show the line</Button>
+      {line && place && <TopLine place={place} text="Not saved. See why" urgent onClick={() => { log.push('line'); setLine(false); }} />}
       <NumberField label="Amount of flour" hideLabel unit="g" value={amount} onChange={setAmount} />
       {Array.from({ length: 20 }, (_, i) => <p key={i} style={{ padding: 12 }}>Row {i + 1}</p>)}
       <ActionBar bottom>

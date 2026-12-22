@@ -16,7 +16,7 @@ import type { ShownCake } from '../../../src/domain/types';
 import { useAppLocation } from '../../../src/ui/history';
 import { NumberField } from '../../../src/ui/NumberField';
 import { ToastProvider } from '../../../src/ui/Toast';
-import { PriceField, PriceQuestions } from './Prices';
+import { PriceField } from './Prices';
 
 export interface Harness {
   workspace: ReturnType<typeof useWorkspace>;
@@ -47,7 +47,6 @@ function Probe() {
         ))}
       </ul>
       {chosen && !left && (asked.has('price') ? <PriceField cake={chosen} /> : <PriceAndSwitch cake={chosen} />)}
-      {asked.has('price') && <PriceQuestions />}
       <button type="button" onClick={() => setLeft(true)}>Leave this cake</button>
     </section>
   );

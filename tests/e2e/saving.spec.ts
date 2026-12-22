@@ -554,8 +554,9 @@ test('what another tab stores while she signs out goes too', async ({ her: { pag
 test.describe('a price', () => {
   const FIELD = `?price&cake=${encodeURIComponent(CAKE)}&every=1000`;
   const field = (page: Page) => page.getByLabel('Her price');
-  const unfinished = (page: Page) => page.getByRole('group', { name: 'Not finished' });
-  const question = (page: Page) => page.getByRole('group', { name: 'Which price' });
+  // The app's own panels.
+  const unfinished = (page: Page) => page.getByRole('dialog', { name: 'Not finished' });
+  const question = (page: Page) => page.getByRole('dialog', { name: 'Which price is right?' });
 
   /** With 65 as the price, and the field open. */
   async function openPrice(page: Page, client: SupabaseClient) {
@@ -584,10 +585,11 @@ test.describe('a price', () => {
       await type(page, '7');
       const next = await leave(page);
       await ready(next, FIELD);
-      await expect(unfinished(next)).toContainText(`Use 7 for ${CAKE}`);
+      await expect(unfinished(next)).toContainText(`You were typing 7,00 € for ${CAKE}.`);
       await expect(field(next)).toHaveValue('65');
       expect(await stored(client)).toMatchObject({ myPrice: 65, version });
       // She meant 75.
+      await unfinished(next).getByRole('button', { name: 'Close' }).press('Enter');
       await type(next, '75');
       await expect(unfinished(next)).toHaveCount(0);
       await field(next).press('Tab');
@@ -606,7 +608,7 @@ test.describe('a price', () => {
     await expect(unfinished(page)).toHaveCount(0);
     await type(page, '8');
     await page.reload();
-    await unfinished(page).getByRole('button', { name: 'Use 8' }).press('Enter');
+    await unfinished(page).getByRole('button', { name: 'Use 8,00 €' }).press('Enter');
     await expect(unfinished(page)).toHaveCount(0);
     await expect.poll(async () => (await stored(client)).myPrice).toBe(8);
   });
@@ -663,10 +665,10 @@ test.describe('a price', () => {
     await type(page, '75');
     await otherPhoneSets(client, { my_price: 70, description: 'Theirs' });
     await field(page).press('Tab');
-    await expect(question(page)).toContainText('My price: 75');
-    await expect(question(page)).toContainText('Other device: 70');
+    await expect(question(page)).toContainText('My price: 75,00 €');
+    await expect(question(page)).toContainText('Other device: 70,00 €');
     await page.reload();
-    await expect(question(page)).toContainText('My price: 75');
+    await expect(question(page)).toContainText('My price: 75,00 €');
     await expect(page.getByRole('alert')).toHaveCount(0);
     await question(page).getByRole('button', { name: 'My price' }).press('Enter');
     await expect(question(page)).toHaveCount(0);
@@ -684,7 +686,7 @@ test.describe('a price', () => {
     await expect(undo).toBeVisible();
     await otherPhoneSets(client, { my_price: 70 });
     await undo.press('Enter');
-    await expect(question(page)).toContainText('My price: 65');
+    await expect(question(page)).toContainText('My price: 65,00 €');
     expect((await stored(client)).myPrice).toBe(70);
     await question(page).getByRole('button', { name: 'Other device: 70' }).press('Enter');
     await expect(question(page)).toHaveCount(0);
@@ -696,7 +698,8 @@ test.describe('a price', () => {
     await openPrice(page, client);
     await type(page, '7');
     await page.reload();
-    await expect(unfinished(page)).toBeVisible();
+    await unfinished(page).getByRole('button', { name: 'Close' }).press('Enter');
+    await expect(unfinished(page)).toHaveCount(0);
     const sheet = await askToSignOut(page);
     await expect(sheet).toContainText(`You have unsaved changes to ${CAKE}. Sign out and lose them?`);
     await sheet.getByRole('button', { name: 'Sign out' }).click();

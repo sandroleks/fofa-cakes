@@ -10,6 +10,7 @@ import styles from './CoverPage.module.css';
 import { longestWord } from './fit';
 import { movesOf, rememberOpened, type ListName } from './opened';
 import { Back, useScrolledAway } from './Page';
+import { TopLinePlace } from './TopLine';
 
 export interface CoverPageProps {
   /** The list it is opened from, as in that list's `useOpened`, and its id there. */
@@ -52,6 +53,7 @@ export function CoverPage({ list, id, title, subtitle, tint, picture, back, acti
         data-bar data-solid={solid || undefined} data-collapsed={collapsed || undefined} data-cover={actions ? 'beside' : ''}>
         <div className={`${styles.column} ${styles.row}`}>
           <Back href={back} />
+          <TopLinePlace />
           {collapsed ? <span className={styles.small} aria-hidden="true">{title}</span> : <span className={styles.space} />}
           {actions}
         </div>

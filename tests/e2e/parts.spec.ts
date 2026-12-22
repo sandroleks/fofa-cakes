@@ -540,6 +540,30 @@ test.describe('cards, filters and covers', () => {
     await expect(h1(page, 'Cards')).toBeVisible();
   });
 
+  test('a form has the app’s line and messages in its bar, and they cover nothing', async ({ page }) => {
+    await page.goto(`${PARTS}/edit`);
+    for (const [width, height] of [[390, 844], [360, 640], [1280, 700]] as const) {
+      await page.setViewportSize({ width, height });
+      await button(page, 'Show the line').click();
+      const line = button(page, 'Not saved. See why');
+      const boxes = async () => Promise.all([line, button(page, 'Cancel'), h1(page, 'Edit')].map(async (part) => (await part.boundingBox())!));
+      const [box, cancel, title] = await boxes();
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+      expect(box!.x).toBeGreaterThanOrEqual(cancel!.x + cancel!.width);
+      expect(box!.y + box!.height).toBeLessThanOrEqual(title!.y);
+      // A message lies over the line, and beside Cancel.
+      await button(page, 'Check').click();
+      await expect(line).toBeHidden();
+      const message = (await page.getByText('Checked').locator('..').boundingBox())!;
+      expect(message.x).toBeGreaterThanOrEqual(cancel!.x + cancel!.width);
+      expect(message.y + message.height).toBeLessThanOrEqual(title!.y);
+      await expect(line).toBeVisible({ timeout: 8000 });
+      await line.click();
+      await expect(line).toHaveCount(0);
+    }
+    expect(await log(page)).toEqual(['line', 'line', 'line']);
+  });
+
   test('they have no accessibility problems', async ({ page }) => {
     for (const path of ['cards', 'cover/Lemon cake', 'edit']) {
       await page.goto(`${PARTS}/${path}`);

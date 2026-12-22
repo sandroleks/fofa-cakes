@@ -13,7 +13,7 @@
 }
 .place:not(.inSheet) { view-transition-name: toast; }
 /*
- * On a CoverPage the bottom belongs to the answer and the buttons. There it lies at the top, beside
+ * On a CoverPage, and a Page with Cancel, the bottom belongs to the content and the buttons. There it lies at the top, beside
  * the back button and over the drawing: in the bar's own 64 px, so that it covers nothing else.
  */
 body:has([data-cover]) .place:not(.inSheet) {
@@ -24,6 +24,8 @@ body:has([data-cover]) .place:not(.inSheet) {
   align-items: stretch;
   view-transition-name: toast-top;
 }
+/* The app's own line waits under a message. */
+body:has(.place:not(.inSheet) .toast) [data-line] { visibility: hidden; }
 body:has([data-cover='beside']) .place:not(.inSheet) { right: 64px; }
 body:has([data-cover]) .place:not(.inSheet) .toast { padding: 3px 2px 3px 16px; border-radius: 26px; }
 body:has([data-cover]) .place:not(.inSheet) .text { padding: 0; font-size: 16px; line-height: 1.2; text-wrap: balance; }
@@ -66,6 +68,7 @@ body:has([data-cover]) .place:not(.inSheet) .text { padding: 0; font-size: 16px;
   .place { bottom: 24px; left: calc(var(--side) + 12px); }
   /* Above buttons that stay at the bottom. */
   body:has([data-actions='bottom']) .place:not(.inSheet) { bottom: calc(var(--nav-height) + 12px); }
+  body:has([data-cover][data-width='column']) .place { --wide: var(--column); }
   /* Between the back button and the buttons at the top right. */
   body:has([data-cover]) .place:not(.inSheet) {
     right: auto;

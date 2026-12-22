@@ -1,0 +1,32 @@
+.place { display: contents; }
+.wrap { flex: 1; min-width: 0; }
+/* It has the title's room. */
+.place:not(:empty) + * { display: none; }
+
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
+  max-width: 340px;
+  min-height: var(--tap);
+  padding: 2px 10px 2px 16px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--page);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: left;
+  animation: fade 150ms ease-out;
+}
+.line > svg { flex: none; color: var(--muted); }
+.line:active { background: var(--pink); }
+.urgent, .urgent:active { background: var(--lose); color: var(--page); }
+.urgent > svg { color: inherit; }
+@keyframes fade { from { opacity: 0; } }
+
+@media (max-width: 260px) {
+  .line { padding: 2px 6px 2px 12px; font-size: 14px; }
+}

@@ -7,12 +7,16 @@
 //
 // With `format="price"` it shows 65 as "65,00" once she has left it, and reads
 // "1.200" as 1200. Amounts in a recipe keep the plain format.
+//
+// She has left the field (`onBlur`) also when she puts the phone's keyboard away, but not
+// when she only goes to another app: then she finds everything as it was.
 import {
-  useRef, useState, type CSSProperties, type InputHTMLAttributes, type Key, type ReactNode, type Ref, type RefObject,
+  useEffect, useRef, useState, type CSSProperties, type InputHTMLAttributes, type Key, type ReactNode, type Ref, type RefObject,
 } from 'react';
 import { inputText, parseNumber, parsePrice, priceText } from '../domain/format';
 import { Field } from './Field';
 import styles from './NumberField.module.css';
+import { whenKeyboardGoes } from './typing';
 
 interface Typing {
   seen: number | null;
@@ -25,10 +29,13 @@ const FORMATS = {
   price: { read: parsePrice, write: (value: number | null) => (value === null ? '' : priceText(value)) },
 };
 
-/** Scrolls the field, and what belongs in sight with it, back into view when the keyboard shrinks the screen. */
-function keepInSight(field: HTMLInputElement, together: HTMLElement | null) {
+/**
+ * Scrolls the field, and what belongs in sight with it, back into view when the keyboard shrinks
+ * the screen. Returns the function that stops it.
+ */
+function keepInSight(field: HTMLInputElement, together: HTMLElement | null): () => void {
   const screen = window.visualViewport;
-  if (!screen) return;
+  if (!screen) return () => {};
   const reveal = () => {
     if (!together) {
       field.scrollIntoView({ block: 'nearest' });
@@ -47,7 +54,7 @@ function keepInSight(field: HTMLInputElement, together: HTMLElement | null) {
     requestAnimationFrame(() => { if (document.activeElement === field) reveal(); });
   };
   screen.addEventListener('resize', onResize);
-  field.addEventListener('blur', () => screen.removeEventListener('resize', onResize), { once: true });
+  return () => screen.removeEventListener('resize', onResize);
 }
 
 export interface NumberFieldProps
@@ -80,6 +87,9 @@ export function NumberField({
   const { read, write } = FORMATS[format];
   const isNumberOrEmpty = (text: string) => read(text) !== null || text.trim() === '';
   const focusing = useRef(false);
+  /** Stops what goes on while she is in the field. */
+  const stop = useRef<(() => void) | null>(null);
+  useEffect(() => () => stop.current?.(), []);
   // What she typed stays on screen until the value is changed from outside.
   // `sent` holds what was reported and may still come back as `value`.
   const [focused, setFocused] = useState(false);
@@ -126,11 +136,15 @@ export function NumberField({
             aria-describedby={[unit && `${id}-unit`, describedBy].filter(Boolean).join(' ') || undefined}
             onChange={(event) => change(event.target.value)}
             onFocus={(event) => {
+              // Back from another app: she goes on where she was.
+              if (stop.current) return;
               focusing.current = true;
               setFocused(true);
               if (settled) setState((now) => ({ ...now, typed: null }));
               event.target.select();
-              keepInSight(event.target, together?.current ?? null);
+              const field = event.target;
+              const unwatch = [keepInSight(field, together?.current ?? null), whenKeyboardGoes(field, () => field.blur())];
+              stop.current = () => unwatch.forEach((end) => end());
               input.onFocus?.(event);
             }}
             // Lifting the finger would otherwise undo the selection.
@@ -144,6 +158,10 @@ export function NumberField({
               if (event.key === 'Enter' && !event.nativeEvent.isComposing) onEnter?.();
             }}
             onBlur={(event) => {
+              // Going to another app: it stays the active element.
+              if (document.activeElement === event.target) return;
+              stop.current?.();
+              stop.current = null;
               setFocused(false);
               // Once she has left, an empty value from outside is meant, not an echo of wrong text.
               setState((now) => ({ ...now, sent: now.sent.filter((sent) => sent.valid) }));

@@ -1,7 +1,7 @@
-// How a screen uses prices: the field, Undo, and both questions, without any design.
+// How a screen uses prices: the field and Undo, without any design. Both questions are the app's own.
 // The browser tests run on it, so what the report says about using the hooks is true.
 import { useState } from 'react';
-import { usePriceQuestions, useSave, useTyping } from '../../../src/data/store';
+import { useSave, useTyping } from '../../../src/data/store';
 import type { ShownCake } from '../../../src/domain/types';
 import { NumberField } from '../../../src/ui/NumberField';
 
@@ -31,34 +31,11 @@ export function PriceField({ cake }: { cake: ShownCake }) {
           setTyped({ from, price });
           typing.keep(from, price);
         }}
-        // Going to another app also blurs, and then the field still is the active element.
-        onBlur={(event) => { if (document.activeElement !== event.target) void finish(); }}
+        onBlur={() => void finish()}
       />
       {saved && (
         <button type="button" onClick={() => { setSaved(null); void save.price(saved.cake, saved.before); }}>Undo price</button>
       )}
     </form>
-  );
-}
-
-export function PriceQuestions() {
-  const save = useSave();
-  const typing = useTyping();
-  const [question] = usePriceQuestions();
-  const [left] = typing.left;
-  if (question) {
-    const { mine, theirs } = question;
-    return (
-      <div role="group" aria-label="Which price">
-        <button type="button" onClick={() => void save.keepMine(mine, theirs)}>My price: {mine.myPrice ?? 'suggested'}</button>
-        <button type="button" onClick={() => void save.giveUp(mine)}>Other device: {theirs ? theirs.myPrice ?? 'suggested' : 'deleted'}</button>
-      </div>
-    );
-  }
-  return left && (
-    <div role="group" aria-label="Not finished">
-      <button type="button" onClick={() => void save.price(left.cake, left.price)}>Use {left.price} for {left.cake.name}</button>
-      <button type="button" onClick={() => typing.drop(left.cake.id)}>Leave it</button>
-    </div>
   );
 }
