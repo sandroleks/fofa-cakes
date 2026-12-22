@@ -8,23 +8,20 @@
 // `useWorkspace()` by the next drawing, saved or still on its way; if it is refused, the
 // shell tells her. When the panel closes the focus goes back to what opened it: to put it
 // elsewhere, do so in an effect of what `onSaved` adds.
-import { Trash2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { useLocation } from 'wouter';
 import { dropForm, keepForm, knownForm } from '../../data/forms';
 import { useAccount, useSave, useWorkspace, type SaveOutcome } from '../../data/store';
 import { unitPriceText, unitText } from '../../domain/format';
-import { kindOf } from '../../domain/kinds';
 import { inPantry, plain } from '../../domain/search';
 import type { Ingredient, Unit } from '../../domain/types';
 import { compatible } from '../../domain/units';
-import { ingredientDrawing, ingredientTint } from '../../drawings/choose';
 import { Button } from '../../ui/Button';
 import { Field } from '../../ui/Field';
 import { NumberField } from '../../ui/NumberField';
 import { Sheet } from '../../ui/Sheet';
+import { UnitPicker } from '../../ui/UnitPicker';
 import styles from './IngredientForm.module.css';
-import { IngredientPicture } from './IngredientPicture';
 import {
   begin, begunFrom, change, chooseUnit, errorsOf, isOddPrice, isUnsaved, KEYS, NOTHING, todayHere, typeAmount, valuesOf,
   withPackage, type Content, type Errors, type Typed,
@@ -53,7 +50,10 @@ export interface IngredientFormProps {
 
 type Fields = 'name' | 'price' | 'amount' | 'note';
 
-const UNITS: readonly (readonly [Unit, string])[] = [['g', 'g'], ['kg', 'kg'], ['ml', 'ml'], ['L', 'L'], ['piece', 'pieces']];
+const UNITS: readonly { value: Unit; text: string; short?: string }[] = [
+  { value: 'g', text: 'g' }, { value: 'kg', text: 'kg' }, { value: 'ml', text: 'ml' }, { value: 'L', text: 'L' },
+  { value: 'piece', text: 'pieces', short: 'pc' },
+];
 const PER: Record<Unit, string> = { g: 'kg', kg: 'kg', ml: 'litre', L: 'litre', piece: 'piece' };
 
 export function IngredientForm({ start, onSaved, onClose, another, recipe, onDelete, locked }: IngredientFormProps) {
@@ -83,7 +83,9 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
     name: useRef<HTMLTextAreaElement>(null), price: useRef<HTMLInputElement>(null),
     amount: useRef<HTMLInputElement>(null), note: useRef<HTMLInputElement>(null),
   } satisfies Record<Fields, RefObject<HTMLElement | null>>;
-  const units = useRef<HTMLFieldSetElement>(null);
+  const picker = useRef<HTMLSelectElement>(null);
+  /** The list was opened for her, because the unit was missing. Once she has chosen she goes on. */
+  const asking = useRef(false);
   /** The amount as she typed it: "1.000" can be a thousand. */
   const amountTyped = useRef('');
 
@@ -107,6 +109,28 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
     } else void dropForm(account.id, id);
   }, [typed, id, stored?.name, unsaved, locked, account.id, another, recipe]);
 
+  // The browser puts the field in use in the middle when the keyboard opens. Name, price, package
+  // and the price per kilo belong together, so they come back into sight if they all fit.
+  const form = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const together = () => {
+      const [top, line] = [form.current, form.current?.querySelector('[data-result]')];
+      const body = top?.parentElement;
+      if (!top || !body || !line || document.activeElement === refs.note.current || !top.contains(document.activeElement)) return;
+      if (line.getBoundingClientRect().bottom - top.getBoundingClientRect().top <= body.clientHeight) body.scrollTo({ top: 0 });
+    };
+    let timer = 0;
+    const onResize = () => {
+      requestAnimationFrame(() => requestAnimationFrame(together));
+      window.clearTimeout(timer);
+      timer = window.setTimeout(together, 150);
+    };
+    window.visualViewport?.addEventListener('resize', onResize);
+    return () => {
+      window.clearTimeout(timer);
+      window.visualViewport?.removeEventListener('resize', onResize);
+    };
+  }, []);
   useEffect(() => holdForm(account.id, id), [account.id, id]);
 
   const [first] = useState<Fields>(() => (name === '' ? 'name' : price !== null && amount === null ? 'amount' : 'price'));
@@ -173,10 +197,21 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
     setRound(round + 1);
   };
 
-  /** While she is in the amount she stays there, with the units in sight and the keyboard open. */
+  /** Opens the list for her. She was on her way on, and after choosing she goes there. */
   const askForUnit = () => {
     setLeft((now) => ({ ...now, unit: true }));
-    if (document.activeElement !== refs.amount.current) units.current?.querySelector('input')?.focus();
+    asking.current = true;
+    picker.current?.focus();
+    try {
+      picker.current?.showPicker();
+    } catch {
+      // An older browser: it has the focus, and is one tap away.
+    }
+  };
+  const pickUnit = (next: Unit) => {
+    setTyped((now) => chooseUnit(now, stored, next));
+    if (asking.current && !stored && note.trim() === '') refs.note.current?.focus();
+    asking.current = false;
   };
 
   /** The cakes that have it in a unit that can't become `next`, and those units. */
@@ -217,7 +252,6 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
   /** In the pantry, the recipe she was in: the ingredient still goes there. */
   const goesTo = recipe !== undefined && location === '/pantry'
     ? ` to ${workspace.cakes.find((cake) => cake.id === recipe)?.name ?? 'a new cake'}` : '';
-  const kind = kindOf(name);
   const perUnit = unit && unitPriceText({ price: price ?? NaN, amount, unit })?.split('/')[0];
   const twin = left.name && name.trim() !== '' && inPantry(workspace.ingredients).find((item) => item.id !== id && plain(item.name) === plain(name));
   const uses = unit ? usesInOtherUnits(id, unit) : { cakes: 0, units: [] };
@@ -227,7 +261,7 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
       title={stored ? 'Edit ingredient' : 'Add ingredient'} open onClose={close}
       footer={locked ? <p className={styles.locked}>{locked}</p> : (
         <>
-          <Button kind={another ? 'outline' : 'primary'} onMouseDown={(event) => event.preventDefault()} onClick={() => submit(false)}>
+          <Button kind={another ? 'quiet' : 'primary'} onMouseDown={(event) => event.preventDefault()} onClick={() => submit(false)}>
             Save
           </Button>
           {another && (
@@ -236,76 +270,58 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
         </>
       )}
     >
-      <div className={styles.form}>
+      <div ref={form} className={styles.form}>
         {reopened && <p className={styles.reopened}>You were {stored ? 'changing' : 'adding'} {reopened.name}{goesTo}.</p>}
-        <div role="status" className={styles.deleted}>
+        <div role="status" className={styles.notice}>
           {!kept && <p>This phone can’t keep what you type. Save before you close Fofa.</p>}
           {deleted && <p>{wasDeleted ? 'Not in your pantry.' : 'Deleted on another device.'} Save brings it back.</p>}
         </div>
-        <div className={styles.named}>
-          <span className={styles.tile} data-empty={name.trim() === '' || undefined}
-            style={{ background: name.trim() === '' ? undefined : ingredientTint({ name }) }} aria-hidden="true">
-            <IngredientPicture key={ingredientDrawing({ name })} name={name} />
-          </span>
-          <Field label="Name" error={shown('name')} hint={twin && `You already have ${twin.name}${twin.amount === null ? '' : `, ${unitPriceText(twin)}`}.`}>
-            {(fieldId, describedBy) => (
-              // Grows with a long name. A line break is the "next" key of a keyboard that doesn't say so.
-              <textarea
-                {...keys('name')} ref={refs.name} id={fieldId} rows={1} className={styles.name}
-                aria-describedby={describedBy} aria-invalid={shown('name') ? true : undefined}
-                autoComplete="off" autoCapitalize="sentences" spellCheck={false}
-                value={name}
-                onChange={(event) => {
-                  const text = event.target.value;
-                  set({ name: text.replace(/\s*\n\s*/g, ' ') });
-                  if (text === `${name}\n`) {
-                    set({ name });
-                    enter('name');
-                  }
-                }}
-              />
-            )}
-          </Field>
-        </div>
+        <Field label="Name" error={shown('name')} hint={twin && `You already have ${twin.name}${twin.amount === null ? '' : `, ${unitPriceText(twin)}`}.`}>
+          {(fieldId, describedBy) => (
+            // Grows with a long name. A line break is the "next" key of a keyboard that doesn't say so.
+            <textarea
+              {...keys('name')} ref={refs.name} id={fieldId} rows={1} className={styles.name}
+              aria-describedby={describedBy} aria-invalid={shown('name') ? true : undefined}
+              autoComplete="off" autoCapitalize="sentences" spellCheck={false}
+              value={name}
+              onChange={(event) => {
+                const text = event.target.value;
+                set({ name: text.replace(/\s*\n\s*/g, ' ') });
+                if (text === `${name}\n`) {
+                  set({ name });
+                  enter('name');
+                }
+              }}
+            />
+          )}
+        </Field>
         <div className={styles.pair}>
           <NumberField
             {...keys('price')} ref={refs.price} label="What did you pay?" format="price" unit="€" resetKey={round}
             value={price} error={shown('price')}
             onChange={(value, valid) => set({ price: value }, { price: !valid })}
           />
-          <NumberField
-            {...keys('amount')} ref={refs.amount} label="Package amount" unit={unit ? unitText(unit) : undefined} resetKey={round}
-            value={amount} error={shown('amount')}
-            // Comes just before `onChange`, which only tells the number.
-            onInput={(event) => { amountTyped.current = event.currentTarget.value; }}
-            onChange={(value, valid) => setTyped((now) => typeAmount(now, stored, value, valid, amountTyped.current))}
-          />
-        </div>
-        <p id={`${labels}-result`} data-result role={shown('unit') ? 'alert' : undefined}
-          className={errors.unit ? `${styles.result} ${styles.ask}` : styles.result}
-          style={{ background: perUnit ? ingredientTint({ name }) : undefined }}>
-          {errors.unit ? <span>{errors.unit}</span>
-            : perUnit && isOddPrice(content) ? <span><strong>{perUnit}</strong> per {PER[unit!]}. Is that right?</span>
-              : <><span>Price per {unit ? PER[unit] : kind?.by === 'volume' ? 'litre' : 'kg'}</span><strong>{perUnit ?? '–'}</strong></>}
-        </p>
-        <fieldset ref={units} className={styles.units} data-ask={errors.unit ? true : undefined} disabled={Boolean(locked)} aria-describedby={`${labels}-result`}>
-          <legend>Unit</legend>
-          {UNITS.map(([value, text]) => (
-            <label key={value}>
-              <input
-                type="radio" name={`${labels}-unit`} checked={unit === value}
-                onChange={(event) => {
-                  setTyped((now) => chooseUnit(now, stored, value));
-                  // From the unit it was asked at, but never away from a field.
-                  if (units.current?.contains(document.activeElement)) event.currentTarget.focus();
-                }}
-                // The keyboard stays where it is.
-                onMouseDown={(event) => event.preventDefault()}
+          <div className={styles.package}>
+            <NumberField
+              {...keys('amount')} ref={refs.amount} label="Package" resetKey={round}
+              value={amount} error={shown('amount')}
+              // Comes just before `onChange`, which only tells the number.
+              onInput={(event) => { amountTyped.current = event.currentTarget.value; }}
+              onChange={(value, valid) => setTyped((now) => typeAmount(now, stored, value, valid, amountTyped.current))}
+            />
+            <div className={styles.picker}>
+              <UnitPicker
+                ref={picker} label="Unit" options={UNITS} value={unit} ask={errors.unit !== undefined} disabled={Boolean(locked)}
+                describedBy={`${labels}-line`} onChange={pickUnit}
               />
-              <span>{text}</span>
-            </label>
-          ))}
-        </fieldset>
+            </div>
+          </div>
+        </div>
+        <p id={`${labels}-line`} data-result role={shown('unit') ? 'alert' : undefined}
+          className={shown('unit') ? `${styles.line} ${styles.wrong}` : styles.line}>
+          {errors.unit}
+          {perUnit && <><strong>{perUnit}</strong> per {PER[unit!]}{isOddPrice(content) && '. Is that right?'}</>}
+        </p>
         <Field label="Shop or brand">
           {(fieldId) => (
             <input
@@ -327,19 +343,23 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
           </Field>
         )}
         {onDelete && !locked && !deleted && (
-          <Button kind="quiet" icon={Trash2} className={styles.remove} onClick={onDelete}>Delete</Button>
+          <Button kind="quiet" className={styles.quiet} onClick={onDelete}>Delete</Button>
         )}
       </div>
 
-      <Sheet title="Change the unit?" open={question !== null} onClose={() => setQuestion(null)}>
-        <p>
+      <Sheet
+        title="Change the unit?" open={question !== null} onClose={() => setQuestion(null)}
+        footer={(
+          <>
+            <Button kind="quiet" onClick={() => setQuestion(null)}>Go back</Button>
+            <Button onClick={() => submit(question!.more, true)}>Change it</Button>
+          </>
+        )}
+      >
+        <p className={styles.question}>
           {uses.cakes === 1 ? '1 cake uses' : `${uses.cakes} cakes use`} this in {uses.units.join(' and ')}.{' '}
           {uses.cakes === 1 ? 'Its amount' : 'Their amounts'} will need checking.
         </p>
-        <div className={styles.answers}>
-          <Button full onClick={() => submit(question!.more, true)}>Change it</Button>
-          <Button kind="outline" full onClick={() => setQuestion(null)}>Go back</Button>
-        </div>
       </Sheet>
     </Sheet>
   );

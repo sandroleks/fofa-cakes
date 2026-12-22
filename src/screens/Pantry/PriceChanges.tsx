@@ -5,9 +5,7 @@ import { eur } from '../../domain/format';
 import { together } from '../../domain/package';
 import { isLoss } from '../../domain/price';
 import type { ShownCake } from '../../domain/types';
-import { cakeTint } from '../../drawings/choose';
 import { Button } from '../../ui/Button';
-import { CakePicture } from '../../ui/CakePicture';
 import { Sheet } from '../../ui/Sheet';
 import styles from './PriceChanges.module.css';
 
@@ -62,11 +60,8 @@ function Row({ cake, children }: { cake: ShownCake; children?: ReactNode }) {
   return (
     <li>
       <Link href={`/cakes/${cake.id}`} className={styles.row}>
-        <span className={styles.tile} style={{ background: cakeTint(cake) }}><CakePicture cake={cake} size={52} /></span>
-        <span className={styles.text}>
-          <span className={styles.name}>{cake.name}</span>{' '}
-          {children}
-        </span>
+        <span className={styles.name}>{cake.name}</span>{' '}
+        {children}
       </Link>
     </li>
   );

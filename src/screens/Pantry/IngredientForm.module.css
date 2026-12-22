@@ -1,104 +1,44 @@
-.form {
-  /* 3:1 on white, so that a field can be told from the page. */
-  --soft: color-mix(in srgb, var(--muted) 66%, var(--page));
-  container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-/* All fields look the same. The strong colour belongs to the one in use. */
-.form :is(input, textarea) { scroll-margin: 36px 0 12px; border: 2px solid var(--soft); border-radius: 16px; background: var(--ground); }
-.form :is(input, textarea):focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; background: var(--page); }
-.form :is(input, textarea)[aria-invalid] { border-color: var(--lose); }
-.form :is(input, textarea):read-only { border-color: var(--line); background: var(--pale); }
+.form { container-type: inline-size; display: flex; flex-direction: column; gap: 18px; padding-top: 6px; }
+/* What gets the focus shows its label too. */
+.form :is(input, textarea) { scroll-margin: 36px 0 12px; }
 
 .reopened { color: var(--muted); }
-.deleted { color: var(--lose); font-weight: 600; }
-.deleted:empty { margin-bottom: -10px; }
+.notice { color: var(--lose); font-weight: 600; }
+.notice:empty { margin-bottom: -18px; }
 
-/* The drawing has its place from the start, so nothing moves when it comes. */
-.named { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 10px; align-items: start; }
-.tile {
-  display: grid;
-  place-items: center;
-  width: 82px;
-  height: 82px;
-  overflow: hidden;
-  border-radius: 20px;
-  background: var(--pale);
-  transition: background-color 200ms ease-out;
-}
-.tile svg { width: 90%; animation: come 200ms ease-out; }
-/* A pale jar, until there is a name. */
-.tile[data-empty] svg { opacity: 0.35; animation: none; }
-@keyframes come { from { opacity: 0; transform: scale(0.85); } }
 /* One line, and as many more as a long name needs, up to three. */
-.named .name { display: block; max-height: 98px; padding-block: 12px; line-height: 1.4; field-sizing: content; resize: none; }
+.form .name { display: block; max-height: 108px; padding-block: 13px; line-height: 1.4; field-sizing: content; resize: none; }
 
-/* What she types all evening: large. */
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
-.pair div:has(> input) { border: 2px solid var(--soft); border-radius: 16px; background: var(--ground); }
-.pair div:has(> input:focus) { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; background: var(--page); }
-.pair div:has(> input[aria-invalid]) { border-color: var(--lose); }
-.pair div:has(> input:read-only) { border-color: var(--line); background: var(--pale); }
-.pair div > input[type] { border: 0; outline: 0; background: none; font-size: 22px; font-weight: 700; }
-/* The keyboard leaves room for the price per kilo and the units under them. */
-.pair input { scroll-margin-bottom: 116px; }
+/* What she types all evening: large. */
+.pair input[type] { font-size: 22px; font-weight: 700; }
+/* The unit lies at the end of the package's field. */
+.package { --pick: 88px; position: relative; }
+.package input[type] { margin-right: calc(var(--pick) - 14px); scroll-margin-bottom: 44px; }
+.picker { position: absolute; top: 35px; right: 8px; }
 
 /* Always there, so nothing below it moves. */
-.result {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0 12px;
-  min-height: 44px;
-  padding: 4px 16px;
-  border-radius: 16px;
-  background: var(--pale);
-  transition: background-color 200ms ease-out;
-}
-.result strong { font-size: 22px; font-weight: 800; line-height: 1.2; }
-.result > strong { margin-left: auto; }
-.ask { background: var(--tint-raspberry); font-weight: 600; }
+.line { min-height: 23px; margin: -8px 2px 0; color: var(--muted); font-size: 16px; line-height: 1.4; }
+.line strong { color: var(--text); font-weight: 700; }
+.wrong { color: var(--lose); font-weight: 600; }
 
-.units { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(max-content, 1.3fr); gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.units legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.units label { position: relative; display: grid; }
-.units input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.units span {
-  display: grid;
-  place-items: center;
-  min-height: var(--tap);
-  padding: 0 10px;
-  border: 1.5px solid var(--line);
-  border-radius: 999px;
-  background: var(--page);
-  font-size: 16px;
-  font-weight: 600;
-  transition: background-color 120ms, color 120ms;
-}
-.units[data-ask] span { border-color: var(--accent); }
-.units input:checked + span { border-color: var(--text); background: var(--text); color: var(--page); }
-.units input:active:not(:disabled) + span { filter: brightness(0.88); transform: scale(0.97); }
-.units input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
-.units:disabled span { opacity: 0.6; }
-
-.remove { align-self: center; color: var(--lose); }
+.quiet { align-self: center; color: var(--lose); }
 .locked { color: var(--muted); }
-.answers { display: flex; flex-direction: column; gap: 10px; }
+.question { color: var(--muted); }
 
-/* A small phone with its keyboard open. */
+/* A small phone with its keyboard open: name, price, package and the line below are in sight together. */
 @media (max-height: 480px) {
-  .form { gap: 6px; }
-  .result { min-height: 36px; padding-block: 2px; }
-  .pair div:has(> input) { min-height: 48px; }
-  .pair input { scroll-margin-bottom: 104px; }
+  .form { --field-height: 46px; gap: 8px; padding-top: 0; }
+  .form :is(label) { font-size: 14px; line-height: 1.3; }
+  .form :is(label) + * { margin-top: -3px; }
+  .form .name { padding-block: 8px; }
+  .picker { top: 24px; }
+  .form .package input { scroll-margin-bottom: 20px; }
+  .line { margin-top: -4px; }
+  .notice:empty { margin-bottom: -8px; }
 }
 
 /* Very large text, or a very narrow screen. */
 @container (max-width: 15em) {
   .pair { grid-template-columns: minmax(0, 1fr); }
-  .named { grid-template-columns: minmax(0, 1fr); }
-  .units { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

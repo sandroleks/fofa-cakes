@@ -582,3 +582,60 @@ test('the parts have no accessibility problems', async ({ page }) => {
     expect(violations).toEqual([]);
   }
 });
+
+test.describe('fields', () => {
+  const look = (page: Page, label: string) => page.getByLabel(label, { exact: true }).evaluate((input) => {
+    // A number's look is that of the box around it.
+    const box = input.getAttribute('inputmode') === 'decimal' ? input.parentElement! : input;
+    const { backgroundColor, borderTopColor, borderTopWidth } = getComputedStyle(box);
+    return { fill: backgroundColor, line: borderTopColor, width: borderTopWidth, height: box.getBoundingClientRect().height };
+  });
+  const NONE = 'rgba(0, 0, 0, 0)';
+
+  test('text and numbers look the same, and each state differs from the others', async ({ page }) => {
+    await page.goto(`${PARTS}/fields`);
+    const [empty, filled, number, readOnly, readOnlyEmpty, readOnlyNumber, wrong, wrongNumber] = await Promise.all(
+      ['Empty', 'Filled', 'Price paid', 'Read only', 'Read only and empty', 'Read only number', 'Wrong text', 'Wrong number'].map((label) => look(page, label)));
+    expect(empty!.line).toBe(NONE);
+    expect(empty!.fill).not.toBe('rgb(255, 255, 255)');
+    expect(filled).toEqual(empty);
+    expect(number).toEqual(empty);
+    // Not to be filled in: no fill, and a line.
+    expect(readOnly!.fill).toBe(NONE);
+    expect(readOnly!.line).not.toBe(NONE);
+    expect(readOnlyEmpty).toEqual(readOnly);
+    expect(readOnlyNumber).toMatchObject({ fill: NONE, line: readOnly!.line });
+    expect(wrong!.line).toBe('rgb(150, 52, 3)');
+    expect(wrongNumber!.line).toBe(wrong!.line);
+    await page.getByLabel('Empty', { exact: true }).focus();
+    const inUse = await look(page, 'Empty');
+    expect(inUse).toMatchObject({ fill: 'rgb(255, 255, 255)', line: 'rgb(181, 23, 75)', height: empty!.height });
+    await page.getByLabel('Price paid').focus();
+    expect(await look(page, 'Price paid')).toEqual(inUse);
+  });
+
+  test('the unit is chosen in the phone’s own list, and asks only when it is needed', async ({ page }) => {
+    await page.goto(`${PARTS}/fields`);
+    const unit = page.getByRole('combobox', { name: 'Unit' });
+    const shown = page.locator('select + span');
+    expect((await unit.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await expect(shown).toHaveText('Unit');
+    const pale = await shown.evaluate((element) => getComputedStyle(element).backgroundColor);
+    await page.getByLabel('Package').fill('5');
+    await expect(unit).toHaveAttribute('aria-invalid', 'true');
+    await expect.poll(() => shown.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe('rgb(58, 15, 34)');
+    expect(pale).toBe('rgb(255, 255, 255)');
+    await unit.selectOption('piece');
+    await expect(shown).toHaveText('pc');
+    await expect(unit).not.toHaveAttribute('aria-invalid');
+    await expect(unit.locator('option')).toHaveText(['g', 'kg', 'pieces']);
+  });
+
+  test('they have no accessibility problems', async ({ page }) => {
+    await page.goto(`${PARTS}/fields`);
+    await page.getByLabel('Package').fill('5');
+    await page.waitForTimeout(300);
+    const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    expect(violations).toEqual([]);
+  });
+});

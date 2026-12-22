@@ -65,7 +65,7 @@ export function errorsOf({ name, price, amount, unit }: Content): Errors {
   if (name.trim() === '') errors.name = 'Enter a name.';
   if (price === null || price < 0) errors.price = 'Enter what you paid.';
   if (amount === null || amount <= 0) errors.amount = 'Enter the package amount.';
-  else if (unit === null) errors.unit = 'Choose a unit.';
+  else if (unit === null) errors.unit = 'Choose a unit for the package.';
   return errors;
 }
 

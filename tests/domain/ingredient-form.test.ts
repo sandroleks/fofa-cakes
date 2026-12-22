@@ -21,7 +21,7 @@ describe('a new ingredient', () => {
   it('has no unit while it isn’t clear, and then asks for one', () => {
     const five = typeAmount(typed({ name: 'Fermento', price: 0.45 }), undefined, 5, true, '5');
     expect(values(five).unit).toBeNull();
-    expect(errorsOf(values(five))).toEqual({ unit: 'Choose a unit.' });
+    expect(errorsOf(values(five))).toEqual({ unit: 'Choose a unit for the package.' });
     expect(errorsOf(values(chooseUnit(five, undefined, 'g')))).toEqual({});
   });
   it('asks for the amount before the unit', () => {

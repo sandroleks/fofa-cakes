@@ -149,12 +149,15 @@ export function Pantry() {
           locked={form.looking && offline && 'You’re offline. You can look, and change it later.'}
         />
       )}
-      <Sheet title={`Delete ${removing && together(removing.name)}?`} open={removing !== null} onClose={() => setRemoving(null)}>
-        <p>{removing && usedIn(cakesUsing(workspace.cakes, removing.id).map(({ name }) => name))}</p>
-        <div className={styles.answers}>
-          <Button kind="danger" full onClick={() => remove(removing!)}>Delete</Button>
-          <Button kind="outline" full onClick={() => setRemoving(null)}>Keep</Button>
-        </div>
+      <Sheet title={`Delete ${removing && together(removing.name)}?`} open={removing !== null} onClose={() => setRemoving(null)}
+        footer={(
+          <>
+            <Button kind="quiet" onClick={() => setRemoving(null)}>Keep</Button>
+            <Button kind="danger" onClick={() => remove(removing!)}>Delete</Button>
+          </>
+        )}
+      >
+        <p className={styles.question}>{removing && usedIn(cakesUsing(workspace.cakes, removing.id).map(({ name }) => name))}</p>
       </Sheet>
       {changed && (
         <PriceChanges

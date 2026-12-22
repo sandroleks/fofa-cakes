@@ -263,7 +263,7 @@ test.describe('the pantry', () => {
   test('a unit that a cake can’t use is warned about, and the cake is named', async ({ her: { page, client } }) => {
     await open(page, client);
     await row(page, CHEESE).tap();
-    await page.getByRole('radio', { name: 'pieces' }).check();
+    await form(page).getByRole('combobox', { name: 'Unit' }).selectOption('piece');
     await button(page, 'Save').tap();
     await expect(sheet(page, 'Change the unit?')).toContainText('1 cake uses this in g. Its amount will need checking.');
     await toRead(page);
@@ -313,7 +313,7 @@ test.describe('the pantry', () => {
     await button(page, 'Add ingredient').tap();
     await field(page, 'Name').fill('Flour');
     await field(page, 'What did you pay?').fill('0,79');
-    await field(page, 'Package amount').fill('1');
+    await field(page, 'Package').fill('1');
     await field(page, 'Shop or brand').fill('Lidl');
     await button(page, 'Save').tap();
     await expect(rows(page)).toHaveCount(2);
@@ -330,7 +330,7 @@ test.describe('the pantry', () => {
     await expect(page.getByText('Cocoa 200 g wasn’t saved')).toBeVisible();
     await button(page, 'Undo').tap();
     await expect(field(page, 'What did you pay?')).toHaveValue('3,99');
-    await expect(field(page, 'Package amount')).toHaveValue('200');
+    await expect(field(page, 'Package')).toHaveValue('200');
     await button(page, 'Save').tap();
     await expect(row(page, 'Cocoa')).toBeVisible();
   });
@@ -417,7 +417,7 @@ test.describe('the pantry', () => {
     await expect(page.getByText('You were adding Cocoa 200 g.')).toBeVisible();
     await expect(field(page, 'Name')).toHaveValue('Cocoa 200 g');
     await expect(field(page, 'What did you pay?')).toHaveValue('3,99');
-    await expect(field(page, 'Package amount')).toHaveValue('200');
+    await expect(field(page, 'Package')).toHaveValue('200');
 
     const next = await page.context().newPage();
     await page.close();
@@ -593,8 +593,8 @@ test.describe('the pantry', () => {
       await page.goto('/pantry');
       await expect(page.getByText(`You were adding Canela to ${CAKE}.`), `visit ${visit}`).toBeVisible();
     }
-    await field(page, 'Package amount').fill('40');
-    await page.getByRole('radio', { name: 'g', exact: true }).check();
+    await field(page, 'Package').fill('40');
+    await form(page).getByRole('combobox', { name: 'Unit' }).selectOption('g');
     await button(page, 'Save').tap();
     await expect(page).toHaveURL(/\/cakes\/[\w-]+\/edit$/);
     const recipe = page.getByRole('list', { name: 'Recipe' }).getByRole('listitem');

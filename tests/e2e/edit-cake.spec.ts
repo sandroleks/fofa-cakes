@@ -245,8 +245,8 @@ test.describe('on a phone', () => {
     const form = page.getByRole('dialog');
     await expect(form.getByLabel('Name')).toHaveValue('Lemons');
     await form.getByLabel('What did you pay?').fill('1,99');
-    await form.getByLabel(/amount/i).first().fill('500');
-    await form.getByRole('radio', { name: 'g', exact: true }).check();
+    await form.getByLabel('Package').fill('500');
+    await form.getByRole('combobox', { name: 'Unit' }).selectOption('g');
     await form.getByRole('button', { name: 'Save', exact: true }).tap();
     await expect(form).toHaveCount(0);
     await expect(page).toHaveURL('/cakes/new');
@@ -330,8 +330,8 @@ test.describe('on a phone', () => {
     await expect(nameField(page)).toHaveValue('Lemon cake');
     await expect(page.getByText('You were adding Lemons.')).toBeVisible();
     await expect(form.getByLabel('What did you pay?')).toHaveValue('1,99');
-    await form.getByLabel('Package amount').fill('1');
-    await form.getByRole('radio', { name: 'kg' }).check();
+    await form.getByLabel('Package').fill('1');
+    await form.getByRole('combobox', { name: 'Unit' }).selectOption('kg');
     await form.getByRole('button', { name: 'Save', exact: true }).tap();
     await expect(amountOf(page, 'Lemons')).toBeFocused();
     await expect(rows(page)).toHaveCount(2);
@@ -370,8 +370,8 @@ test.describe('on a phone', () => {
       await button(second.page, 'Continue').click();
       await expect(second.page.getByText('You were adding Lemons.')).toBeVisible();
       await expect(second.page.getByLabel('What did you pay?')).toHaveValue('1,99');
-      await second.page.getByLabel('Package amount').fill('1');
-      await second.page.getByRole('radio', { name: 'kg' }).check();
+      await second.page.getByLabel('Package').fill('1');
+      await second.page.getByRole('combobox', { name: 'Unit' }).selectOption('kg');
       await second.page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
       await expect(amountOf(second.page, 'Lemons')).toBeFocused();
       await expect(nameField(second.page)).toHaveValue('Lemon cake');
@@ -389,7 +389,7 @@ test.describe('on a phone', () => {
     await expect(totals(page)).not.toContainText('Suggested price');
     await button(page, 'Enter it now').tap();
     const form = page.getByRole('dialog');
-    await form.getByLabel('Package amount').fill('1');
+    await form.getByLabel('Package').fill('1');
     await form.getByRole('button', { name: 'Save', exact: true }).tap();
     await expect(row(page, SUGAR)).toContainText('0,16 €');
     await expect(rows(page)).toHaveCount(5);
