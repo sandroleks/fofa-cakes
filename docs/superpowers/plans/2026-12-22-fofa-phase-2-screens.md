@@ -25,6 +25,57 @@
 - `legacy/` stays unchanged. It is the reference for prices and posters.
 - Commits only as `sandroleks`. Install the exact versions in task 1.
 
+## The bar: as good as the best apps on her phone
+
+The owner asked for best-in-class UI and UX on 2026-12-22. Use what works in well-known apps, in Fofa's own look; never copy another product's design. Every screen is built and reviewed against these rules. The approved look and texts win where they differ, and no rule here adds a feature by itself.
+
+**It feels instant** (Linear, Things)
+- Every tap shows a response within 100 ms: a pressed state on everything tappable, no grey tap flash.
+- Changes appear at once and save in the background. If a save fails, the screen goes back to the stored value and says so. Exception: the recipe editor, which has its own Save.
+- No full-screen spinners. Show cached content; only a first-ever load may show a quiet placeholder in the shape of the page. A "Saving…" text appears only after 400 ms.
+- Nothing jumps: content never moves under her finger when data, fonts or messages arrive.
+
+**Undo instead of "Are you sure?"** (Gmail)
+- Act first, offer Undo. Ask beforehand only when Undo is impossible, or when others are affected.
+
+**Made for one thumb** (Google Maps, Airbnb)
+- The main action sits in the lower half, or stays reachable while scrolling. Panels open from the bottom, follow the finger, and close when dragged down.
+- Lists keep their scroll position when she comes back. On long pages the title shrinks into a slim bar that stays.
+
+**Numbers are effortless** (Revolut, Wise)
+- The right keypad opens at once, the text in the field is selected on focus, and the result updates with each digit. "You keep" moves smoothly to its new value instead of blinking.
+- The field in use is never hidden behind the keyboard, and `enterkeyhint` names the next step ("next", "done", "search").
+- A handy round price is one tap away: next to "Use this", "Round to 65 €" when the suggested price isn't already round (up to the next whole euro).
+
+**It remembers for her** (Spotify, Google search)
+- Before she types, the ingredient search shows the ones she uses most. The part of a name that matches is bold.
+- Sensible starting values everywhere: her usual costs, the pantry's unit, today's date.
+
+**One clear thing per screen** (Apple, Airbnb)
+- One main button, one number that stands out. Everything else is quieter in size and colour. If two things compete, one of them is wrong.
+- Spacing comes in steps of 4 px. Things that belong together sit closer than things that don't. Edges line up.
+- Rare actions live under "More actions".
+
+**It speaks like a person**
+- Buttons say what happens: "Add cake", not "Submit". Errors say what to do next, beside the field, only after she leaves it or tries to save.
+- Empty screens explain what goes there and offer the first step.
+
+**Motion explains, never decorates**
+- 150 to 250 ms, ease-out. Opening a cake moves forward and going back moves back; panels rise. With "reduce motion" on, changes are immediate.
+
+**It works for everyone**
+- Usable by keyboard and screen reader, at 200 % text size, in bright kitchen light, and with wet or floury hands: big targets, at least 8 px between them, and nothing important behind a swipe or a long press alone.
+
+**How each screen is checked.** Before a screen counts as done, its builder goes through the main job on a 390×844 touch screen, counts the taps, and records them in the report. The reviewer opens the screenshots, does the same job, and gives a verdict on each heading above. "It works" is not enough: anything a careful designer would send back is a finding.
+
+| Job | Target |
+|---|---|
+| Open the app and see what to charge for a cake | 1 tap |
+| Change a price | 2 taps and the digits |
+| Add an ingredient already in the pantry | a few letters, Enter, the amount, Enter |
+| Change what flour costs | 3 taps and the digits |
+| Get a ticket ready to send | 2 taps from the cake |
+
 ## What was already checked
 
 The code listed in full below was written and tested in a scratch copy on 2026-12-22: 50 unit tests and 7 tests against a local Supabase pass, and the planned libraries type-check and build together (about 1 MB for offline use). Two findings shaped the plan:
