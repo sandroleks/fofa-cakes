@@ -13,6 +13,7 @@ import { useLocation } from 'wouter';
 import { dropForm, keepForm, knownForm } from '../../data/forms';
 import { useAccount, useSave, useWorkspace, type SaveOutcome } from '../../data/store';
 import { unitPriceText, unitText } from '../../domain/format';
+import { together } from '../../domain/package';
 import { inPantry, plain } from '../../domain/search';
 import type { Ingredient, Unit } from '../../domain/types';
 import { compatible } from '../../domain/units';
@@ -66,7 +67,7 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
   // wasn't a number isn't kept, so its field is empty now.
   const [reopened, setReopened] = useState(() => {
     const kept = knownForm(account.id, id);
-    return kept ? { typed: { ...kept.typed, wrong: {} }, name: kept.name } : null;
+    return kept ? { typed: withPackage({ ...kept.typed, wrong: {} }, stored), name: kept.name } : null;
   });
   const [typed, setTyped] = useState<Typed>(() => reopened?.typed ?? begin(start, stored));
   /** False when this phone can't keep what she types. */
@@ -271,7 +272,7 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
       )}
     >
       <div ref={form} className={styles.form}>
-        {reopened && <p className={styles.reopened}>You were {stored ? 'changing' : 'adding'} {reopened.name}{goesTo}.</p>}
+        {reopened && <p className={styles.reopened}>You were {stored ? 'changing' : 'adding'} {together(reopened.name)}{goesTo}.</p>}
         <div role="status" className={styles.notice}>
           {!kept && <p>This phone can’t keep what you type. Save before you close Fofa.</p>}
           {deleted && <p>{wasDeleted ? 'Not in your pantry.' : 'Deleted on another device.'} Save brings it back.</p>}

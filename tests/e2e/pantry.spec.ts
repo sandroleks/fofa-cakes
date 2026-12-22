@@ -563,6 +563,20 @@ test.describe('the pantry', () => {
     await expect(next.getByRole('dialog')).toHaveCount(0);
   });
 
+  test('a reopened form reads the name as it is now', async ({ her: { page, client } }) => {
+    await open(page, client);
+    await button(page, 'Add ingredient').tap();
+    await field(page, 'Name').fill('Canela 200 g');
+    await field(page, 'What did you pay?').fill('2');
+    await expect(field(page, 'Package')).toHaveValue('200');
+    // The app goes away before she has left the name.
+    await field(page, 'Name').fill('Canela 50 g');
+    await page.reload();
+    await expect(field(page, 'Name')).toHaveValue('Canela 50 g');
+    await expect(field(page, 'Package')).toHaveValue('50');
+    await expect(form(page)).toContainText('40,00 € per kg');
+  });
+
   test('a form she is typing in is not offered in a second tab', async ({ her: { page, client } }) => {
     await open(page, client);
     await button(page, 'Add ingredient').tap();
