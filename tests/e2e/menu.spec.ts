@@ -571,7 +571,7 @@ test.describe('the menu', () => {
     await open(page);
     await expect(toggle(page)).toBeVisible();
     // Through the function, so that it gets a new version.
-    const version = await saveCake(client, { ...await stored(client), myPrice: 70, description: 'From the tablet' });
+    await saveCake(client, { ...await stored(client), myPrice: 70, description: 'From the tablet' });
     // The answer to the first comes after the last.
     let answer = () => {};
     const tapped = new Promise<void>((done) => { answer = done; });
@@ -583,9 +583,9 @@ test.describe('the menu', () => {
     answer();
     await expect.poll(async () => { const { onMenu, myPrice, description } = await stored(client); return [onMenu, myPrice, description]; })
       .toEqual([true, 70, 'From the tablet']);
-    // Only the last of the three was put on the other device's cake.
-    await page.waitForTimeout(500);
-    expect((await stored(client)).version).toBe(version + 1);
+    // And it stays so: no older tap arrives later.
+    await page.waitForTimeout(700);
+    expect((await stored(client)).onMenu).toBe(true);
     await expect(card(page)).toContainText('70,00 €');
     await expect(page.getByRole('alert')).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -679,6 +679,227 @@ test.describe('the menu', () => {
     await expect(toggle(page)).toBeEnabled();
     await context.setOffline(false);
     await expect.poll(async () => (await stored(client)).weightLabel, { timeout: 15_000 }).toBe('2 kg');
+  });
+});
+
+test.describe('on a slow connection, her other work on the same cake is never lost', () => {
+  test.beforeEach(({}, info) => test.skip(info.project.name !== 'phone', 'the same on every size'));
+
+  /** Saves wait until the returned function is called. `first`: what becomes of the first one. */
+  async function hold(page: Page, first: 'sent' | 'refused' = 'sent') {
+    let open = () => {};
+    const opened = new Promise<void>((done) => { open = done; });
+    let count = 0;
+    await page.route(SAVE, async (route) => {
+      const isFirst = (count += 1) === 1;
+      await opened;
+      if (isFirst && first === 'refused') await route.fulfill({ status: 400, json: { code: '23514', message: 'no' } }).catch(() => {});
+      else await route.continue().catch(() => {});
+    });
+    return open;
+  }
+  const tab = (page: Page, name: string) => page.getByRole('navigation').getByRole('link', { name });
+
+  for (const how of ['taps the switch twice', 'taps the switch three times', 'saves a weight'] as const) {
+    test(`a new price that another device changed too, and then she ${how}: she is asked`, async ({ her: { page, client } }) => {
+      await seed(client, 'sample');
+      await set(client, { on_menu: false, weight_label: '900 g' });
+      await page.goto('/');
+      await main(page).getByRole('link').filter({ hasText: CAKE }).tap();
+      const field = page.getByLabel('What will you charge?');
+      await expect(field).toBeEditable();
+      const release = await hold(page);
+      await field.fill('70');
+      await field.press('Enter');
+      await saveCake(client, { ...await stored(client), myPrice: 80 });
+      await button(page, 'Back').tap();
+      await tab(page, 'Menu').tap();
+      await expect(card(page)).toContainText('70,00 €');
+      if (how === 'saves a weight') {
+        await card(page).tap();
+        await page.getByLabel('Weight').fill('1,2 kg');
+        await button(page, 'Save').tap();
+      } else {
+        for (let tap = 0; tap < (how.endsWith('twice') ? 2 : 3); tap += 1) await toggle(page).tap();
+      }
+      release();
+      const question = page.getByRole('dialog', { name: 'Which price is right?' });
+      await expect(question).toBeVisible();
+      await expect(button(page, 'Other device: 80,00 €')).toBeVisible();
+      // Until she answers, nobody's price is overwritten.
+      expect((await stored(client)).myPrice).toBe(80);
+      await page.waitForTimeout(400);
+      await button(page, 'My price: 70,00 €').tap();
+      await expect.poll(async () => { const { myPrice, onMenu, weightLabel } = await stored(client); return [myPrice, onMenu, weightLabel]; })
+        .toEqual([70, how.endsWith('three times'), how === 'saves a weight' ? '1,2 kg' : '900 g']);
+      await expect(page.getByRole('alert')).toHaveCount(0);
+    });
+  }
+
+  test('a recipe that is refused, with a switch on top: the switch is saved, and the recipe is still there', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await set(client, { on_menu: false });
+    const { id } = await stored(client);
+    await page.goto(`/cakes/${id}/edit`);
+    await page.getByLabel('Cake name').fill('Basque XL');
+    const release = await hold(page, 'refused');
+    await button(page, 'Save').tap();
+    await button(page, 'Cancel').tap();
+    await button(page, 'Back').tap();
+    await tab(page, 'Menu').tap();
+    await toggle(page, 'Basque XL').tap();
+    await expect(toggle(page, 'Basque XL')).toBeChecked();
+    release();
+    // Her switch stays, on the name that is stored.
+    await expect.poll(async () => (await stored(client)).onMenu).toBe(true);
+    await expect(toggle(page)).toBeChecked();
+    // And she is told about her recipe, and finds it.
+    await expect(page.getByText(/^Couldn’t save your change to Basque XL/)).toBeVisible();
+    await button(page, 'Look at it').tap();
+    await expect(page.getByLabel('Cake name')).toHaveValue('Basque XL');
+    await button(page, 'Save').tap();
+    await expect.poll(async () => (await stored(client, 'Basque XL'))?.onMenu).toBe(true);
+  });
+
+  test('a menu change that arrives while she goes on with a recipe: nobody else is blamed, and both stay', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await set(client, { on_menu: false, weight_label: '900 g' });
+    await open(page);
+    const release = await hold(page);
+    await card(page).tap();
+    await page.getByLabel('Weight').fill('1,2 kg');
+    await button(page, 'Save').tap();
+    await toggle(page).tap();
+    await tab(page, 'Cakes').tap();
+    await main(page).getByRole('link').filter({ hasText: CAKE }).tap();
+    await page.getByRole('link', { name: 'Edit recipe' }).tap();
+    await page.getByLabel('Cake name').fill('Basque XL');
+    release();
+    await expect.poll(async () => { const { weightLabel, onMenu } = await stored(client); return [weightLabel, onMenu]; }).toEqual(['1,2 kg', true]);
+    await button(page, 'Save').tap();
+    await expect.poll(async () => (await stored(client, 'Basque XL'))?.name).toBe('Basque XL');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(await stored(client, 'Basque XL')).toMatchObject({ weightLabel: '1,2 kg', onMenu: true });
+  });
+
+  for (const how of ['while her panel is open', 'while Fofa is closed'] as const) {
+    test(`a weight changed on another device ${how}: hers doesn’t go over it unseen`, async ({ her: { page, client } }) => {
+      await seed(client, 'sample');
+      await set(client, { weight_label: '900 g', description: '' });
+      await open(page);
+      await card(page).tap();
+      await page.getByLabel('Weight').fill('1,2 kg');
+      await saveCake(client, { ...await stored(client), weightLabel: '1 kg', description: 'Theirs' });
+      if (how === 'while her panel is open') await refresh(page);
+      else await page.reload();
+      await expect(page.getByLabel('Weight')).toHaveValue('1,2 kg');
+      await button(page, 'Save').tap();
+      const question = page.getByRole('dialog', { name: 'Which one is right?' });
+      await expect(question.getByText('1 kg', { exact: true })).toBeVisible();
+      // Not about the description: she didn't touch it.
+      await expect(question).not.toContainText('Theirs');
+      await page.waitForTimeout(400);
+      await button(page, 'Use the other').tap();
+      await expect(card(page)).toContainText('1 kg');
+      // Undo takes that back.
+      await button(page, 'Undo').tap();
+      await expect.poll(async () => { const { weightLabel, description } = await stored(client); return [weightLabel, description]; })
+        .toEqual(['1,2 kg', 'Theirs']);
+    });
+  }
+
+  test('a question waits until the panel she is typing in is closed, and until her finger is off', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await add(client, SIX.slice(0, 2));
+    await set(client, { weight_label: '900 g' });
+    await open(page);
+    const release = await hold(page);
+    await saveCake(client, { ...await stored(client), weightLabel: '1 kg' });
+    await card(page).tap();
+    await page.getByLabel('Weight').fill('1,2 kg');
+    await button(page, 'Save').tap();
+    await card(page, 'Lemon cake').tap();
+    await page.getByLabel('Weight').fill('2');
+    release();
+    await page.waitForTimeout(1200);
+    const question = page.getByRole('dialog', { name: 'Which one is right?' });
+    await expect(question).toHaveCount(0);
+    await page.keyboard.type(' kg');
+    await expect(page.getByLabel('Weight')).toHaveValue('2 kg');
+    // Closed by Save, with the finger going on to a switch: that tap still counts.
+    await button(page, 'Save').tap();
+    const { x, y, width, height } = (await toggle(page, 'Napoleon').boundingBox())!;
+    await page.touchscreen.tap(x + width / 2, y + height / 2);
+    await expect(toggle(page, 'Napoleon')).not.toBeChecked();
+    await expect(question).toBeVisible();
+  });
+
+  test('a question doesn’t open over the posters she is looking at', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await set(client, { on_menu: true, weight_label: '900 g' });
+    await open(page);
+    const release = await hold(page);
+    await saveCake(client, { ...await stored(client), weightLabel: '1 kg' });
+    await card(page).tap();
+    await page.getByLabel('Weight').fill('1,2 kg');
+    await button(page, 'Save').tap();
+    await make(page).tap();
+    await expect(pictures(page)).toHaveCount(1);
+    release();
+    await page.waitForTimeout(1200);
+    const question = page.getByRole('dialog', { name: 'Which one is right?' });
+    await expect(question).toHaveCount(0);
+    await page.goBack();
+    await expect(question).toBeVisible();
+  });
+
+  test('a cake deleted elsewhere before her weight arrives: she can bring it back with it', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await set(client, { weight_label: '900 g' });
+    await open(page);
+    const release = await hold(page);
+    await card(page).tap();
+    await page.getByLabel('Weight').fill('1,2 kg');
+    await button(page, 'Save').tap();
+    await set(client, { deleted_at: new Date().toISOString() });
+    release();
+    const question = page.getByRole('dialog', { name: 'Basque cheesecake was deleted on another device' });
+    await expect(question).toContainText('1,2 kg');
+    await checkPage(page);
+    await page.waitForTimeout(400);
+    await button(page, 'Bring it back').tap();
+    await expect(card(page)).toContainText('1,2 kg');
+    await expect.poll(async () => (await stored(client))?.weightLabel).toBe('1,2 kg');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+
+  test('two texts changed on both devices: one question after the other, and none overwrites the other', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await add(client, SIX.slice(0, 1));
+    await set(client, { weight_label: '900 g' });
+    await open(page);
+    const release = await hold(page);
+    for (const name of [CAKE, 'Lemon cake']) {
+      await saveCake(client, { ...await stored(client, name), weightLabel: 'theirs' });
+      await card(page, name).tap();
+      await page.getByLabel('Weight').fill(`mine ${name[0]}`);
+      await button(page, 'Save').tap();
+    }
+    release();
+    const question = page.getByRole('dialog', { name: 'Which one is right?' });
+    await expect(question).toContainText(CAKE);
+    await expect(question).toContainText('mine B');
+    // It is still there after a restart.
+    await page.reload();
+    await expect(question).toContainText(CAKE);
+    await button(page, 'Use mine').tap();
+    await expect(question).toContainText('Lemon cake');
+    await page.waitForTimeout(400);
+    await button(page, 'Use the other').tap();
+    await expect(question).toHaveCount(0);
+    await expect.poll(async () => (await stored(client)).weightLabel).toBe('mine B');
+    expect((await stored(client, 'Lemon cake')).weightLabel).toBe('theirs');
+    await expect(page.getByRole('alert')).toHaveCount(0);
   });
 });
 

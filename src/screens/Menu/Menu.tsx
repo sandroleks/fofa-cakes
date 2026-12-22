@@ -24,10 +24,12 @@ import { today } from './day';
 import { fitPoster } from './fitPoster';
 import styles from './Menu.module.css';
 import { MenuDetails } from './MenuDetails';
+import { MenuQuestions } from './MenuQuestions';
 import { PosterPicture } from './PosterPicture';
 import { onReopening, reopenPanel, takeReopening } from './reopening';
 import { Switch } from './Switch';
-import { useMenuChange, type Clash, type MenuFields, type MenuText } from './useMenuChange';
+import { Texts } from './Texts';
+import { useMenuChange, type MenuText } from './useMenuChange';
 
 /** With more cakes than this the list can be searched. */
 const FEW = 8;
@@ -38,10 +40,10 @@ export function Menu() {
   const { account, canSave } = useAccount();
   const { notice } = useConnection();
   const toast = useToast();
-  const { change, clash, answer, refused, giveUp } = useMenuChange();
+  const { flip, write, refused, giveUp } = useMenuChange();
   const [query, setQuery] = useKeptText('find');
   /** The cake whose text is open. `text`: what she had typed before. */
-  const [open, setOpen] = useState<{ id: string; name: string; text?: MenuText; looking: boolean } | null>(null);
+  const [open, setOpen] = useState<{ from: ShownCake; text?: MenuText; looking: boolean } | null>(null);
   /** What she has typed there and not saved. */
   const typed = useRef<MenuText | null>(null);
   /** The cake was deleted on another device while she typed. */
@@ -55,9 +57,6 @@ export function Menu() {
   /** Nothing was on the menu when she came. Decided once: a card that comes or goes would move the switches under her finger. */
   const [began, setBegan] = useState<boolean | null>(null);
   if (began === null && cakes.length > 0) setBegan(cakes.every(({ onMenu }) => !onMenu));
-  // For Undo, which comes later than what it was made from.
-  const latest = useRef(cakes);
-  useLayoutEffect(() => { latest.current = cakes; });
 
   /** While the app is starting there is no notice yet, and what she does is taken. */
   const offline = !canSave && notice !== null;
@@ -78,7 +77,7 @@ export function Menu() {
   const text = searching ? query.trim() : '';
   const found = text === '' ? cakes : searchByName(cakes, text);
   const search = searching && <SearchField label="Find a cake" value={query} onChange={setQuery} />;
-  const opened = open ? cakes.find(({ id }) => id === open.id) : undefined;
+  const opened = open ? cakes.find(({ id }) => id === open.from.id) : undefined;
 
   const finish = ({ id }: ShownCake) => toast({
     text: FINISH, ahead: true, next: { text: 'Edit recipe', on: '', run: () => navigate(`/cakes/${id}/edit`) },
@@ -88,24 +87,24 @@ export function Menu() {
     else if (items.length === 0) finish(chosen[0]!);
     else setDay(today());
   };
-  const flip = (cake: ShownCake, on: boolean) => {
+  const press = (cake: ShownCake, on: boolean) => {
     // "Choose at least one cake" would contradict her now.
     if (on && chosen.length === 0) newsRead();
     if (on && !hasPrice(cake)) finish(cake);
-    else void change(cake.id, { onMenu: on });
+    else flip(cake, on);
   };
-  const type = (id: string, name: string, text: MenuText | null) => {
+  /** `from`: the cake as it was when she began. */
+  const type = (from: ShownCake, text: MenuText | null) => {
     typed.current = text;
-    if (text) keepMenuText(account.id, { id, name, ...text });
-    else void dropMenuText(account.id, id);
+    if (text) keepMenuText(account.id, { cake: from, ...text });
+    else void dropMenuText(account.id, from.id);
   };
-  const show = (id: string, before?: MenuText) => {
-    const last = refused.get(id);
+  const show = (from: ShownCake, before?: MenuText) => {
+    const last = refused.get(from.id);
     const text = before ?? (last && { weightLabel: last.weightLabel, description: last.description });
-    const name = latest.current.find((cake) => cake.id === id)?.name ?? '';
     typed.current = null;
-    if (text) type(id, name, text);
-    setOpen({ id, name, text, looking: offline });
+    if (text) type(from, text);
+    setOpen({ from, text, looking: offline });
   };
   const showing = useRef(show);
   useLayoutEffect(() => { showing.current = show; });
@@ -114,14 +113,14 @@ export function Menu() {
     let left = false;
     const look = () => {
       const again = takeReopening();
-      if (again) showing.current(again.id, again.text);
+      if (again) showing.current(again.from, again.text);
       return again !== null;
     };
     const stop = onReopening(look);
     if (!look()) {
       void readMenuTexts(account.id).then(([kept]) => {
         // Not over a panel she has opened meanwhile.
-        if (kept && !left && !document.querySelector('dialog[open]')) showing.current(kept.id, kept);
+        if (kept && !left && !document.querySelector('dialog[open]')) showing.current(kept.cake, { weightLabel: kept.weightLabel, description: kept.description });
       });
     }
     return () => {
@@ -133,27 +132,25 @@ export function Menu() {
     if (!open || opened) return;
     const text = typed.current;
     setOpen(null);
-    void dropMenuText(account.id, open.id);
-    if (text) setGone({ name: open.name, text });
-    else toast({ text: `${open.name || 'This cake'} was deleted on another device.`, tone: 'problem' });
+    void dropMenuText(account.id, open.from.id);
+    if (text) setGone({ name: open.from.name, text });
+    else toast({ text: `${open.from.name} was deleted on another device.`, tone: 'problem' });
   }, [open, opened, account.id, toast]);
-  const save = async ({ id, name }: ShownCake, fields: MenuFields, seen: MenuText) => {
-    const arrived = await change(id, fields, seen);
-    if (!arrived) return;
-    const before = Object.fromEntries(Object.keys(fields).map((key) => [key, seen[key as keyof MenuText]]));
-    toast({
-      text: arrived === 'saved' ? `${name} saved` : 'Kept on this phone', about: id,
-      undo: () => void change(id, before, { ...seen, ...fields }),
-    });
-  };
-  const close = (cake: ShownCake, unsaved?: MenuText) => {
+  const close = (from: ShownCake, unsaved?: MenuText) => {
     setOpen(null);
-    void dropMenuText(account.id, cake.id);
-    if (unsaved) toast({ text: `Your change to ${cake.name} wasn’t saved`, undo: () => reopenPanel(cake.id, unsaved) });
+    void dropMenuText(account.id, from.id);
+    if (unsaved) toast({ text: `Your change to ${from.name} wasn’t saved`, undo: () => reopenPanel(from, unsaved) });
   };
 
-  const goodbye = gone && <Gone {...gone} onClose={() => setGone(null)} />;
-  if (cakes.length === 0) return <Page title="Menu" pink main wide edge><Empty />{goodbye}</Page>;
+  // Also when the deleted cake was her only one.
+  const asked = (
+    <>
+      {gone && <Gone {...gone} onClose={() => setGone(null)} />}
+      {/* Not over what she is typing. */}
+      <MenuQuestions wait={open !== null || gone !== null || day !== null} />
+    </>
+  );
+  if (cakes.length === 0) return <Page title="Menu" pink main wide edge><Empty />{asked}</Page>;
   return (
     <Page
       title="Menu" pink main wide
@@ -175,7 +172,7 @@ export function Menu() {
               unsaved={refused.has(cake.id)}
               // What she has begun without a connection she can take back.
               locked={offline && cake.after === undefined}
-              onOpen={() => show(cake.id)} onFlip={(on) => flip(cake, on)}
+              onOpen={() => show(cake)} onFlip={(on) => press(cake, on)}
             />
           ))}
         </CardList>
@@ -192,12 +189,12 @@ export function Menu() {
 
       {open && opened && (
         <MenuDetails
-          key={open.id} cake={opened} start={open.text}
+          key={open.from.id} name={opened.name} from={open.from} start={open.text}
           locked={open.looking && offline && 'You’re offline. You can look, and change it later.'}
-          onType={(text) => type(opened.id, opened.name, text)}
-          onSave={(fields, seen) => void save(opened, fields, seen)}
+          onType={(text) => type(open.from, text)}
+          onSave={(fields) => void write(open.from, fields)}
           onSame={() => giveUp(opened.id)}
-          onClose={(unsaved) => close(opened, unsaved)}
+          onClose={(unsaved) => close(open.from, unsaved)}
         />
       )}
       <PictureSheet
@@ -216,9 +213,7 @@ export function Menu() {
           </>
         )}
       />
-      {goodbye}
-      {/* Not over what she is typing. */}
-      <Question clash={open ? null : clash} onAnswer={answer} />
+      {asked}
     </Page>
   );
 }
@@ -289,20 +284,6 @@ function Empty() {
   );
 }
 
-const LABEL = { weightLabel: 'Weight', description: 'Description' } as const;
-
-/** Her weight and description, or one of them, to read. */
-function Texts({ title, text }: { title?: string; text: Partial<MenuText> }) {
-  return (
-    <section className={styles.block}>
-      {title && <h3>{title}</h3>}
-      {(Object.keys(LABEL) as (keyof MenuText)[]).filter((key) => text[key] !== undefined).map((key) => (
-        <p key={key}>{text[key] || `No ${LABEL[key].toLowerCase()}`}</p>
-      ))}
-    </section>
-  );
-}
-
 function Gone({ name, text, onClose }: { name: string; text: MenuText; onClose: () => void }) {
   const toast = useToast();
   const [copied, setCopied] = useState(false);
@@ -318,28 +299,6 @@ function Gone({ name, text, onClose }: { name: string; text: MenuText; onClose: 
     <Sheet title={`${name} was deleted on another device`} open onClose={onClose} footer={<Button icon={copied ? Check : Copy} onClick={() => void copy()}>{copied ? 'Copied' : 'Copy my text'}</Button>}>
       <p>This is what you were typing.</p>
       <Texts text={Object.fromEntries(Object.entries(text).filter(([, value]) => value !== ''))} />
-    </Sheet>
-  );
-}
-
-/** The same text was changed on two devices. Closing it without an answer keeps the other one. */
-function Question({ clash, onAnswer }: { clash: Clash | null; onAnswer: (mine: boolean) => void }) {
-  if (!clash) return null;
-  const { theirs, fields, both } = clash;
-  const only = (from: Partial<MenuText>) => Object.fromEntries(both.map((key) => [key, from[key as keyof MenuText]]));
-  return (
-    <Sheet
-      title="Which one is right?" open onClose={() => onAnswer(false)}
-      footer={(
-        <>
-          <Button kind="quiet" onClick={() => onAnswer(false)}>Use the other</Button>
-          <Button onClick={() => onAnswer(true)}>Use mine</Button>
-        </>
-      )}
-    >
-      <p>{theirs.name} was also changed on another device.</p>
-      <Texts title="Yours" text={only(fields)} />
-      <Texts title="The other device" text={only(theirs)} />
     </Sheet>
   );
 }

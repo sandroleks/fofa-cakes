@@ -124,7 +124,7 @@ const isAboutBringingBack = ({ what, about }: Report, cake: Cake) => what === 'r
 const TAP = 300;
 
 /** False while she is in a text field or taps, and until that tap has done what it does. */
-function useCalm(): boolean {
+export function useCalm(): boolean {
   const inField = useInField();
   const [pressed, setPressed] = useState(false);
   const busy = inField || pressed;
