@@ -1,12 +1,29 @@
 /*
  * One height for the drawing, the waiting and every picture, so that nothing moves when they
- * are there. What is left of the screen after the message's room, the title and the buttons.
+ * are there: all that the message's room, the title and the buttons leave of the screen.
  */
-.pictures { --height: clamp(220px, 100dvh - 350px, 640px); display: flex; flex-direction: column; gap: 10px; }
-.low { --height: clamp(200px, 100dvh - 350px, 400px); }
+.pictures {
+  --around: 244px;
+  --pages: 0px;
+  --note: 0px;
+  --height: clamp(200px, 100dvh - var(--around) - var(--pages) - var(--note) - env(safe-area-inset-top) - env(safe-area-inset-bottom), 780px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: -6px 0 calc(-1 * var(--gutter));
+}
+/* The row with the numbers, and two lines to tell her something. */
+.several { --pages: 46px; }
+.noted { --note: 58px; }
+.low { --height: clamp(200px, 100dvh - 340px, 400px); }
+/* From here on the panel stands in the middle, with as much room below it as above. */
+@media (min-width: 700px) {
+  .pictures { --around: 332px; }
+  .low { --height: clamp(200px, 100dvh - 340px, 420px); }
+}
 .stage {
   display: grid;
-  height: calc(var(--height) + 32px);
+  height: calc(var(--height) + 24px);
   margin: 0 calc(-1 * var(--gutter));
   background: var(--tint-pink);
 }
@@ -24,28 +41,41 @@
   overscroll-behavior-x: contain;
 }
 .strip:focus-visible { outline-offset: -3px; }
-.strip > img {
+.slide { position: relative; flex: none; max-width: calc(100% - 32px); margin: 0 auto; scroll-snap-align: center; }
+.slide > img {
   display: block;
-  flex: none;
   width: auto;
-  max-width: calc(100% - 32px);
+  max-width: 100%;
   height: auto;
   max-height: var(--height);
-  margin: 0 auto;
   border-radius: 3px;
   filter: drop-shadow(0 1px 1px rgb(58 15 34 / 0.12)) drop-shadow(0 8px 14px rgb(58 15 34 / 0.18));
-  scroll-snap-align: center;
 }
 /* Several: the edge of the next one shows that there is more. */
-.strip > img:not(:only-child) { margin: 0; }
-.strip > img:first-child:not(:only-child) { margin-left: max(16px, 50% - var(--height) * 9 / 32); }
-.strip > img:last-child:not(:only-child) { margin-right: max(16px, 50% - var(--height) * 9 / 32); }
+.slide:not(:only-child) { margin: 0; }
+.slide:first-child:not(:only-child) { margin-left: max(16px, 50% - var(--height) * 9 / 32); }
+.slide:last-child:not(:only-child) { margin-right: max(16px, 50% - var(--height) * 9 / 32); }
+.closer { position: absolute; inset: 0; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.closer:active:not(:disabled) { filter: none; transform: none; }
+.closer > span {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.85);
+  box-shadow: 0 1px 4px rgb(58 15 34 / 0.18);
+}
+.closer:active > span { background: var(--pink); }
 .drawing { place-self: center; color: var(--muted); font-weight: 600; }
 
-.pages { display: flex; align-items: center; justify-content: center; gap: 8px; margin: -4px 0 -6px; }
+.pages { display: flex; align-items: center; justify-content: center; gap: 8px; margin: -5px 0 5px; }
 .pages span { min-width: 64px; text-align: center; font-weight: 700; }
 .pages button:disabled { opacity: 0.3; }
-.note { color: var(--muted); font-size: 16px; text-align: center; text-wrap: balance; }
+.note { padding-bottom: 12px; color: var(--muted); font-size: 16px; text-align: center; text-wrap: balance; }
 .failed { padding: 20px 0 28px; color: var(--lose); font-weight: 600; }
 
 .share { white-space: nowrap; }
@@ -54,9 +84,8 @@
   .share { padding-inline: 12px; }
   .save { padding-inline: 6px; }
 }
-/* The panel stands in the middle there, with as much room below it as above. */
-@media (min-width: 700px) {
-  .pictures { --height: clamp(220px, 100dvh - 440px, 640px); }
-  .low { --height: clamp(200px, 100dvh - 440px, 400px); }
+@media (max-width: 260px) {
+  .share { white-space: normal; }
+  .closer > span { right: 4px; bottom: 4px; width: 26px; height: 26px; }
+  .closer svg { width: 14px; }
 }
-@media (max-width: 260px) { .share { white-space: normal; } }

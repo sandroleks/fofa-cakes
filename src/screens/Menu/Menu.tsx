@@ -1,6 +1,7 @@
 // What she sells now: a switch for each cake, the text beside its price, and the posters.
 import { Image, Plus } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
+import { useLocation } from 'wouter';
 import { drawPoster, fileName, packSlides, type PosterItem } from '../../artwork/poster';
 import { useAccount, useConnection, useWorkspace } from '../../data/store';
 import { eur } from '../../domain/format';
@@ -16,9 +17,10 @@ import { Page } from '../../ui/Page';
 import { PictureSheet } from '../../ui/PictureSheet';
 import { SearchField } from '../../ui/SearchField';
 import { Sheet } from '../../ui/Sheet';
-import { useToast } from '../../ui/Toast';
+import { useNewsRead, useToast } from '../../ui/Toast';
 import { useKeptText } from '../../ui/useKeptText';
 import { today } from './day';
+import { fitPoster } from './fitPoster';
 import { dropTyped, keepTyped, typedBefore } from './typed';
 import styles from './Menu.module.css';
 import { MenuDetails } from './MenuDetails';
@@ -29,9 +31,6 @@ import { useMenuChange, type Clash, type MenuFields, type MenuText } from './use
 /** With more cakes than this the list can be searched. */
 const FEW = 8;
 const FINISH = 'Finish the recipe first.';
-
-/** What was on the menu when she asked for posters. */
-interface Posters { items: PosterItem[]; left: string[]; day: string }
 
 export function Menu() {
   const { cakes, costOf } = useWorkspace();
@@ -45,7 +44,12 @@ export function Menu() {
     const typed = typedBefore(account.id);
     return typed && { ...typed, looking: false };
   });
-  const [posters, setPosters] = useState<Posters | null>(null);
+  /** The day she asked for the posters, while they are open. */
+  const [day, setDay] = useState<string | null>(null);
+  /** The cakes whose text had to be cut for them. */
+  const [shortened, setShortened] = useState<string[]>([]);
+  const newsRead = useNewsRead();
+  const [, navigate] = useLocation();
   /** Nothing was on the menu when she came. Decided once: a card that comes or goes would move the switches under her finger. */
   const [began, setBegan] = useState<boolean | null>(null);
   if (began === null && cakes.length > 0) setBegan(cakes.every(({ onMenu }) => !onMenu));
@@ -55,13 +59,17 @@ export function Menu() {
 
   /** While the app is starting there is no notice yet, and what she does is taken. */
   const offline = !canSave && notice !== null;
-  const hasPrice = (cake: ShownCake) => costOf(cake).problems.length === 0;
+  /** Nothing is sold for 0,00 €. */
+  const hasPrice = (cake: ShownCake) => costOf(cake).problems.length === 0 && costOf(cake).price > 0;
   const chosen = cakes.filter(({ onMenu }) => onMenu);
   const priced = chosen.filter(hasPrice);
   const items = priced.map((cake): PosterItem => ({
     id: cake.id, name: cake.name, type: cake.type, weightLabel: cake.weightLabel,
     price: eur(costOf(cake).price), description: cake.description,
   }));
+  // They follow the cakes, also while she looks at them: she never sends an old price.
+  if (day !== null && items.length === 0) setDay(null);
+  const unpriced = chosen.filter((cake) => !hasPrice(cake)).map(({ name }) => name);
   const count = items.length === 0 ? 0 : packSlides(items).length;
 
   const searching = cakes.length > FEW;
@@ -70,13 +78,18 @@ export function Menu() {
   const search = searching && <SearchField label="Find a cake" value={query} onChange={setQuery} />;
   const opened = open ? cakes.find(({ id }) => id === open.id) : undefined;
 
+  const finish = ({ id }: ShownCake) => toast({
+    text: FINISH, ahead: true, next: { text: 'Edit recipe', on: '', run: () => navigate(`/cakes/${id}/edit`) },
+  });
   const make = () => {
-    if (chosen.length === 0) toast({ text: 'Choose at least one cake.' });
-    else if (items.length === 0) toast({ text: FINISH });
-    else setPosters({ items, left: chosen.filter((cake) => !hasPrice(cake)).map(({ name }) => name), day: today() });
+    if (chosen.length === 0) toast({ text: 'Choose at least one cake.', ahead: true });
+    else if (items.length === 0) finish(chosen[0]!);
+    else setDay(today());
   };
   const flip = (cake: ShownCake, on: boolean) => {
-    if (on && !hasPrice(cake)) toast({ text: FINISH });
+    // "Choose at least one cake" would contradict her now.
+    if (on && chosen.length === 0) newsRead();
+    if (on && !hasPrice(cake)) finish(cake);
     else void change(cake.id, { onMenu: on });
   };
   const show = (id: string, typed?: MenuText) => {
@@ -142,11 +155,20 @@ export function Menu() {
         />
       )}
       <PictureSheet
-        title={count === 1 ? 'Poster' : 'Posters'} open={posters !== null} onClose={() => setPosters(null)}
-        draw={() => drawPoster(posters!.items)}
-        name={(index, all) => fileName('menu', posters!.day, all > 1 ? index + 1 : undefined)}
+        title={count === 1 ? 'Poster' : 'Posters'} open={day !== null} onClose={() => setDay(null)} of={JSON.stringify(items)}
+        draw={async () => {
+          const fitted = await fitPoster(items);
+          setShortened(fitted.shortened);
+          return drawPoster(fitted.items);
+        }}
+        name={(index, all) => fileName('menu', day!, all > 1 ? index + 1 : undefined)}
         describe={(index, all) => (all > 1 ? `Menu poster ${index + 1} of ${all}` : 'Menu poster')}
-        note={posters && posters.left.length > 0 && `${listed.format(posters.left)} ${posters.left.length === 1 ? 'isn’t' : 'aren’t'} on it. Finish the recipe first.`}
+        note={(unpriced.length > 0 || shortened.length > 0) && (
+          <>
+            {unpriced.length > 0 && `${listed.format(unpriced)} ${unpriced.length === 1 ? 'isn’t' : 'aren’t'} on it. ${FINISH} `}
+            {shortened.length > 0 && `The text of ${listed.format(shortened)} is shortened to fit.`}
+          </>
+        )}
       />
       {/* Not over what she is typing. */}
       <Question clash={open ? null : clash} onAnswer={answer} />

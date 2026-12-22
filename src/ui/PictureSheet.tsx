@@ -1,13 +1,16 @@
-// A panel with pictures that Fofa draws, to share or to save: the posters and the ticket.
+// A panel with pictures that Fofa draws, to look at, to share or to save: the posters and the ticket.
 //
-//   <PictureSheet title="Ticket" open={open} onClose={close}
+//   <PictureSheet title="Ticket" open={open} onClose={close} of={JSON.stringify(content)}
 //     draw={() => drawTicket(content).then((canvas) => [canvas])}
 //     name={() => 'fofa-lemon-cake.png'} describe={() => 'Ticket for Lemon cake'} />
 //
 // What she sees are the very files that are shared. Nothing leaves the phone before she says so.
-import { ChevronLeft, ChevronRight, Download, Share2 } from 'lucide-react';
+// When `of` changes they are drawn again, and until then nothing can be shared: she never sends
+// an old price.
+import { ChevronLeft, ChevronRight, Download, Maximize2, Share2 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, IconButton } from './Button';
+import { LargePicture } from './LargePicture';
 import styles from './PictureSheet.module.css';
 import { Sheet } from './Sheet';
 import { useToast } from './Toast';
@@ -16,7 +19,9 @@ export interface PictureSheetProps {
   title: string;
   open: boolean;
   onClose: () => void;
-  /** Called once each time it opens. */
+  /** Everything that is on the pictures, as one text. */
+  of: string;
+  /** Called when it opens, and each time `of` changes. */
   draw: () => Promise<HTMLCanvasElement[]>;
   /** The name of the file. `index` counts from 0. */
   name: (index: number, count: number) => string;
@@ -34,38 +39,45 @@ export function PictureSheet({ open, ...rest }: PictureSheetProps) {
 }
 
 interface Picture { file: File; url: string; width: number; height: number }
+/** Some phones never say what became of it. After this long she can press again, in ms. */
+const NO_ANSWER = 3000;
 
-function Pictures({ title, onClose, draw, name, describe, low, note }: Omit<PictureSheetProps, 'open'>) {
+function Pictures({ title, onClose, of, draw, name, describe, low, note }: Omit<PictureSheetProps, 'open'>) {
   const toast = useToast();
-  const [pictures, setPictures] = useState<Picture[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [drawn, setDrawn] = useState<{ of: string; pictures: Picture[] } | null>(null);
+  /** What couldn't be drawn. */
+  const [failed, setFailed] = useState<string | null>(null);
   const [slow, setSlow] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [large, setLarge] = useState(false);
   const strip = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState(0);
+  const again = useRef(false);
 
   useEffect(() => {
     let left = false;
-    let made: Picture[] = [];
     const timer = window.setTimeout(() => setSlow(true), 400);
     void (async () => {
       const canvases = await draw();
       const files = await Promise.all(canvases.map((canvas, index) => fileOf(canvas, name(index, canvases.length))));
       if (left) return;
-      made = files.map((file, index) => ({
-        file, url: URL.createObjectURL(file), width: canvases[index]!.width, height: canvases[index]!.height,
-      }));
-      setPictures(made);
-    })().catch(() => { if (!left) setFailed(true); });
+      setDrawn({
+        of,
+        pictures: files.map((file, index) => ({
+          file, url: URL.createObjectURL(file), width: canvases[index]!.width, height: canvases[index]!.height,
+        })),
+      });
+      if (again.current) toast({ text: 'Something changed, so it was drawn again.', ahead: true });
+      again.current = true;
+    })().catch(() => { if (!left) setFailed(of); });
     return () => {
       left = true;
       window.clearTimeout(timer);
-      made.forEach(({ url }) => URL.revokeObjectURL(url));
     };
-    // Only when it opens: what she looks at doesn't change under her eyes.
-  }, []);
+  }, [of]);
+  useEffect(() => () => drawn?.pictures.forEach(({ url }) => URL.revokeObjectURL(url)), [drawn]);
 
-  if (failed) {
+  if (failed === of) {
     return (
       <Sheet title={title} open onClose={onClose}>
         <p role="alert" className={styles.failed}>Couldn’t draw the picture. Close this and try again.</p>
@@ -73,14 +85,19 @@ function Pictures({ title, onClose, draw, name, describe, low, note }: Omit<Pict
     );
   }
 
+  const pictures = drawn?.pictures;
+  /** What she sees is what is true now. */
+  const ready = drawn?.of === of;
   const count = pictures?.length ?? 0;
-  const shown = pictures?.[at];
+  const here = Math.min(at, Math.max(0, count - 1));
+  const shown = pictures?.[here];
   // Some phones take one file at a time.
   const all = pictures?.map(({ file }) => file) ?? [];
   const shareable = [all, shown ? [shown.file] : []].find((files) => files.length > 0 && canShare(files));
 
   const share = async (files: File[]) => {
     setSharing(true);
+    const timer = window.setTimeout(() => setSharing(false), NO_ANSWER);
     try {
       await navigator.share({ files });
     } catch (problem) {
@@ -89,6 +106,7 @@ function Pictures({ title, onClose, draw, name, describe, low, note }: Omit<Pict
         toast({ text: 'Couldn’t share it. Save the picture instead.', tone: 'problem' });
       }
     } finally {
+      window.clearTimeout(timer);
       setSharing(false);
     }
   };
@@ -97,7 +115,7 @@ function Pictures({ title, onClose, draw, name, describe, low, note }: Omit<Pict
     link.href = url;
     link.download = file.name;
     link.click();
-    toast({ text: `Saved as ${file.name}` });
+    toast({ text: `Saved as ${file.name}`, ahead: true });
   };
   const go = (index: number) => {
     const { offsetLeft, offsetWidth } = strip.current!.children[index] as HTMLElement;
@@ -116,11 +134,11 @@ function Pictures({ title, onClose, draw, name, describe, low, note }: Omit<Pict
     <>
       {/* Quiet beside Share, and the main button where nothing can be shared. */}
       <Button kind={shareable || !pictures ? 'quiet' : 'primary'} icon={shareable || !pictures ? undefined : Download}
-        className={shareable && styles.save} data-meant disabled={!shown} onClick={() => save(shown!)}>
+        className={shareable && styles.save} data-meant disabled={!ready} onClick={() => save(shown!)}>
         Save picture
       </Button>
       {shareable && (
-        <Button icon={Share2} className={styles.share} data-meant disabled={sharing} onClick={() => void share(shareable)}>
+        <Button icon={Share2} className={styles.share} data-meant disabled={!ready || sharing} onClick={() => void share(shareable)}>
           {shareable.length > 1 ? `Share ${shareable.length} pictures` : 'Share'}
         </Button>
       )}
@@ -128,26 +146,33 @@ function Pictures({ title, onClose, draw, name, describe, low, note }: Omit<Pict
   );
   return (
     <Sheet title={title} open onClose={onClose} footer={buttons}>
-      <div className={low ? `${styles.pictures} ${styles.low}` : styles.pictures}>
-        <div className={styles.stage} aria-busy={pictures ? undefined : true}>
+      <div className={[styles.pictures, low && styles.low, count > 1 && styles.several, note && styles.noted].filter(Boolean).join(' ')}>
+        <div className={styles.stage} aria-busy={!ready || undefined}>
           {pictures ? (
             <div ref={strip} className={styles.strip} onScroll={look}
               {...(count > 1 && { role: 'group', 'aria-label': 'Pictures', tabIndex: 0 })}>
               {pictures.map(({ url, width, height }, index) => (
-                <img key={url} src={url} width={width} height={height} alt={describe(index, count)} draggable={false} />
+                <div key={index} className={styles.slide}>
+                  <img src={url} width={width} height={height} alt={describe(index, count)} draggable={false} />
+                  {/* The whole picture is the button. */}
+                  <button type="button" aria-label="Look closer" className={styles.closer} onClick={() => { setAt(index); setLarge(true); }}>
+                    <span><Maximize2 aria-hidden size={18} strokeWidth={2.2} /></span>
+                  </button>
+                </div>
               ))}
             </div>
           ) : <p role="status" className={styles.drawing}>{slow && 'Drawing…'}</p>}
         </div>
         {count > 1 && (
           <div className={styles.pages}>
-            <IconButton label="Previous picture" icon={ChevronLeft} disabled={at === 0} onClick={() => go(at - 1)} />
-            <span aria-live="polite">{at + 1} of {count}</span>
-            <IconButton label="Next picture" icon={ChevronRight} disabled={at === count - 1} onClick={() => go(at + 1)} />
+            <IconButton label="Previous picture" icon={ChevronLeft} disabled={here === 0} onClick={() => go(here - 1)} />
+            <span aria-live="polite">{here + 1} of {count}</span>
+            <IconButton label="Next picture" icon={ChevronRight} disabled={here === count - 1} onClick={() => go(here + 1)} />
           </div>
         )}
         {note && <p className={styles.note}>{note}</p>}
       </div>
+      {large && shown && <LargePicture url={shown.url} name={describe(here, count)} onClose={() => setLarge(false)} />}
     </Sheet>
   );
 }

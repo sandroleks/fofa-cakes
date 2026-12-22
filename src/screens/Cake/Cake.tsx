@@ -44,7 +44,7 @@ function Gone() {
 }
 
 /** What the page of every cake has: the drawing, the name and the button. */
-const cover = (cake: ShownCake) => ({
+const cover = (cake: ShownCake, stopTicket?: () => boolean) => ({
   list: 'cakes',
   id: cake.id,
   title: cake.name,
@@ -56,7 +56,7 @@ const cover = (cake: ShownCake) => ({
   buttons: (
     <>
       <ButtonLink href={`/cakes/${cake.id}/edit`} icon={Pencil} full>Edit recipe</ButtonLink>
-      <TicketButton cake={cake} />
+      <TicketButton cake={cake} stop={stopTicket} />
     </>
   ),
 });
@@ -118,6 +118,14 @@ function Priced({ cake }: { cake: ShownCake }) {
     const same = number === null ? from.myPrice === null : samePrice(number, from.myPrice ?? suggested);
     if (same) typing.drop(from.id);
     else change(from, number);
+  };
+
+  /** No ticket with another price than the one she sees in the field. */
+  const stopTicket = () => {
+    if (!typed || isPrice(typed)) return false;
+    setTyped({ ...typed, wrong: true });
+    field.current?.focus();
+    return true;
   };
 
   /** Another price takes the place of her text. */
@@ -192,7 +200,7 @@ function Priced({ cake }: { cake: ShownCake }) {
 
   return (
     <CoverPage
-      {...cover(cake)}
+      {...cover(cake, stopTicket)}
       lead={(
         <>
           <NumberField
