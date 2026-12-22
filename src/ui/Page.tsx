@@ -29,19 +29,23 @@ export function Page({ title, back, actions, pink, main, children }: PageProps) 
   const hasBar = Boolean(back || main);
   const inHeader = useRef<HTMLDivElement>(null);
   const inBar = useRef<HTMLDivElement>(null);
-  /** The place of the focused action among its neighbours, while they change places. */
-  const focused = useRef(-1);
+  /** The focused action, while the actions change places. */
+  const focused = useRef<string | null>(null);
   const away = useScrolledAway(heading, () => {
-    // Still the old drawing: note which action has the focus. A back page's never move.
-    focused.current = back ? -1 : [inHeader, inBar]
-      .map((place) => focusables(place.current).indexOf(document.activeElement as HTMLElement))
-      .find((at) => at >= 0) ?? -1;
+    // Still the old drawing: note which action has the focus. A back page's never
+    // move, and neither does Settings, which is not among them.
+    const action = back ? undefined : [inHeader, inBar]
+      .flatMap((place) => focusables(place.current))
+      .find((element) => element === document.activeElement);
+    focused.current = action ? identity(action) : null;
   });
   const collapsed = away && hasBar;
   useLayoutEffect(() => {
-    if (focused.current < 0) return;
-    focusables((collapsed ? inBar : inHeader).current)[focused.current]?.focus({ preventScroll: true });
-    focused.current = -1;
+    if (focused.current === null) return;
+    focusables((collapsed ? inBar : inHeader).current)
+      .find((element) => identity(element) === focused.current)
+      ?.focus({ preventScroll: true });
+    focused.current = null;
   }, [collapsed]);
   const tone = [pink && styles.pink, back && styles.sub].filter(Boolean).join(' ');
 
@@ -55,8 +59,8 @@ export function Page({ title, back, actions, pink, main, children }: PageProps) 
             {collapsed
               ? <span className={styles.small} aria-hidden="true">{title}</span>
               : <span className={styles.brand}>{main && 'Fofa'}</span>}
-            <div ref={inBar} className={styles.actions}>
-              {(back || collapsed) && actions}
+            <div className={styles.actions}>
+              <div ref={inBar} className={styles.own}>{(back || collapsed) && actions}</div>
               {main && <Settings />}
             </div>
           </div>
@@ -78,6 +82,10 @@ export function Page({ title, back, actions, pink, main, children }: PageProps) 
 
 const focusables = (place: HTMLElement | null) =>
   Array.from(place?.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [tabindex]') ?? []);
+
+/** What tells an action apart from the others, in either of its two drawings. */
+const identity = (element: HTMLElement) =>
+  [element.tagName, element.getAttribute('href'), element.getAttribute('aria-label') ?? element.textContent].join(' ');
 
 /** True once the element has gone up under the top bar. `beforeChange` runs before that is drawn. */
 function useScrolledAway(element: RefObject<HTMLElement | null>, beforeChange: () => void): boolean {

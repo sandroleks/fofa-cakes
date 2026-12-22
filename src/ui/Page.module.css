@@ -32,7 +32,8 @@
 .row { display: flex; align-items: center; gap: 8px; height: var(--tap); }
 /* Lines the arrow and the icons up with the text. */
 .row > button:first-child { margin-left: -8px; }
-.row .actions > button:last-child:is([aria-label]) { margin-right: -8px; }
+.row .actions > button:last-child:is([aria-label]),
+.row .actions > .own:last-child > button:last-child:is([aria-label]) { margin-right: -8px; }
 .brand, .small { flex: 1; min-width: 0; }
 .brand { font-size: 18px; font-weight: 700; }
 .small {
@@ -45,6 +46,8 @@
 }
 @keyframes fade { from { opacity: 0; } }
 .actions { display: flex; flex: none; align-items: center; gap: 8px; }
+/* Groups the screen's actions apart from Settings, without a box of its own. */
+.own { display: contents; }
 .away { display: flex; flex: none; gap: 8px; visibility: hidden; }
 
 .header { padding: calc(20px + env(safe-area-inset-top)) var(--gutter) 26px; }

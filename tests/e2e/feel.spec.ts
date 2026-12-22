@@ -423,12 +423,92 @@ test.describe('the navigation while she types', () => {
     });
   }
 
+  /** A finger, down and up as two events, so that something can happen between them. */
+  async function finger(page: Page, x: number, y: number) {
+    const touch = await page.context().newCDPSession(page);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    return async (type: 'touchEnd' | 'touchCancel' = 'touchEnd') => {
+      await touch.send('Input.dispatchTouchEvent', { type, touchPoints: [] });
+    };
+  }
+
+  /** Typing, with a button where the navigation would be. */
+  async function typingOverTheStrip(page: Page) {
+    await page.getByLabel('Notes').tap();
+    await keyboard(page, true);
+    await expect(nav(page)).toBeHidden();
+    const target = page.getByRole('button', { name: 'Item 20', exact: true });
+    await scrollTo(page, Math.round((await box(target)).y + await scrollY(page)) - 440);
+    const found = await box(target);
+    return { x: found.x + found.width / 2, y: found.y + found.height / 2 };
+  }
+
+  test('a tap at the bottom while typing reaches what she tapped', async ({ page }) => {
+    const { x, y } = await typingOverTheStrip(page);
+    const lift = await finger(page, x, y);
+    await page.waitForTimeout(80);
+    await lift();
+    await expect(h1(page, 'Done')).toBeVisible();
+    await expect(page).toHaveURL(`${PARTS}/done`);
+  });
+
+  test('it doesn’t appear while a finger is down, even when the keyboard goes', async ({ page }) => {
+    const { y } = await typingOverTheStrip(page);
+    // Beside the items, so that lifting opens nothing.
+    const lift = await finger(page, 300, y);
+    await page.getByLabel('Notes').blur();
+    await keyboard(page, false);
+    // Longer than it waits for the keyboard.
+    await page.waitForTimeout(1300);
+    await expect(nav(page)).toBeHidden();
+    await lift();
+    await expect(nav(page)).toBeVisible();
+  });
+
+  test('after she leaves the field it waits for the keyboard to go', async ({ page }) => {
+    const field = page.getByLabel('Last');
+    await field.tap();
+    await keyboard(page, true);
+    await expect(nav(page)).toBeHidden();
+    await field.blur();
+    await page.waitForTimeout(150);
+    await expect(nav(page)).toBeHidden();
+    await keyboard(page, false);
+    await expect(nav(page)).toBeVisible({ timeout: 500 });
+  });
+
+  for (const end of ['touchEnd', 'touchCancel'] as const) {
+    test(`it never stays away for good: no keyboard signal, and ${end}`, async ({ page }) => {
+      const field = page.getByLabel('Last');
+      await field.tap();
+      await keyboard(page, true);
+      await expect(nav(page)).toBeHidden();
+      const lift = await finger(page, 200, 20);
+      await field.blur();
+      await lift(end);
+      // The window stays short, as if the keyboard had never been the reason.
+      await expect(nav(page)).toBeVisible({ timeout: 3000 });
+    });
+  }
+
   test('from 1024 px it always stays', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.getByLabel('Last').focus();
     await page.setViewportSize({ width: 1280, height: 440 });
     await page.waitForTimeout(150);
     await expect(nav(page)).toBeVisible();
+  });
+});
+
+test.describe('a short window on a computer', () => {
+  test.use({ hasTouch: false, isMobile: false });
+
+  test('keeps the navigation: there is no on-screen keyboard', async ({ page }) => {
+    await page.goto(`${PARTS}/main`);
+    await page.getByLabel('Last').focus();
+    await page.setViewportSize({ width: 390, height: 500 });
+    await page.waitForTimeout(150);
+    await expect(page.locator('nav')).toBeVisible();
   });
 });
 
@@ -447,6 +527,18 @@ test.describe('the slim bar’s actions', () => {
       expect(bottom - (action.y + action.height)).toBeCloseTo(action.y, 0);
     });
   }
+
+  test('keyboard focus stays on Settings, and never jumps to an action', async ({ page }) => {
+    await page.goto(`${PARTS}/main`);
+    const settings = button(page, 'Settings');
+    await settings.focus();
+    for (const top of [600, 0, 600]) {
+      await scrollTo(page, top);
+      if (top) await expect(bar(page)).toHaveAttribute('data-collapsed');
+      else await expect(bar(page)).not.toHaveAttribute('data-collapsed');
+      await expect(settings).toBeFocused();
+    }
+  });
 
   test('keyboard focus stays on an action while the bar comes and goes', async ({ page }) => {
     await page.goto(`${PARTS}/main`);
