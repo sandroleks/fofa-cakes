@@ -89,7 +89,7 @@ window.Settings = (function () {
     function showError(message) {
       box.hidden = false;
       UI.clear(box);
-      box.appendChild(el('div', { class: 'blockmsg', style: 'margin:0' }, [
+      box.appendChild(el('div', { class: 'blockmsg space-flush' }, [
         document.createTextNode(message)
       ]));
     }
@@ -100,12 +100,12 @@ window.Settings = (function () {
       var now = S.get();
       box.appendChild(el('div', {}, [
         el('b', { text: fileName }),
-        el('div', { style: 'margin-top:6px' }, [
+        el('div', { class: 'space-top-sm' }, [
           document.createTextNode(
             preview.ingredients.length + ' ingredients, ' + preview.recipes.length + ' cakes.'
           )
         ]),
-        el('div', { style: 'margin-top:6px' }, [
+        el('div', { class: 'space-top-sm' }, [
           document.createTextNode(
             'Replaces what is on this device now (' + now.ingredients.length +
             ' ingredients, ' + now.recipes.length + ' cakes). This cannot be undone.'

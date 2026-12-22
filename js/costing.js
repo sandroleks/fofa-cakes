@@ -54,6 +54,10 @@ window.C = (function () {
       return { cost: 0, ok: false, problem: 'negative', ingredient: ing, name: ing.name,
         message: 'Amount cannot be negative.' };
     }
+    if (line.amount === 0) {
+      return { cost: 0, ok: false, problem: 'no-amount', ingredient: ing, name: ing.name,
+        message: 'Enter an amount above 0.' };
+    }
     var base = U.toBase(line.amount, line.unit);
     return { cost: per * base, ok: true, problem: null, ingredient: ing, name: ing.name, perBase: per };
   }

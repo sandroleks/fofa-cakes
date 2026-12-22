@@ -298,15 +298,9 @@ window.UI = (function () {
 
   /* ── toasts ────────────────────────────────────────────── */
   var toastInsetTimer;
-  var toastAnchorObserver;
 
   function syncToastInset() {
-    var inset = 12;
-    if (window.matchMedia('(max-width:899px)').matches && document.body.classList.contains('is-recipe')) {
-      var out = document.getElementById('out');
-      if (out) inset = Math.ceil(out.getBoundingClientRect().height) + 8;
-    }
-    document.documentElement.style.setProperty('--toast-inset', inset + 'px');
+    document.documentElement.style.setProperty('--toast-inset', '12px');
   }
 
   function scheduleToastInset() {
@@ -314,25 +308,6 @@ window.UI = (function () {
     requestAnimationFrame(syncToastInset);
     clearTimeout(toastInsetTimer);
     toastInsetTimer = setTimeout(syncToastInset, 320);
-  }
-
-  function watchToastAnchor(node) {
-    if (toastAnchorObserver) {
-      toastAnchorObserver.disconnect();
-      toastAnchorObserver = null;
-    }
-    if (!node || !window.ResizeObserver) return;
-    toastAnchorObserver = new ResizeObserver(function () { syncToastInset(); });
-    toastAnchorObserver.observe(node);
-    scheduleToastInset();
-  }
-
-  function unwatchToastAnchor() {
-    if (toastAnchorObserver) {
-      toastAnchorObserver.disconnect();
-      toastAnchorObserver = null;
-    }
-    scheduleToastInset();
   }
 
   function initToasts() {
@@ -462,7 +437,6 @@ window.UI = (function () {
     dateField: dateField, select: select, segmented: segmented,
     openSheet: openSheet, closeSheet: closeSheet, initSheet: initSheet, isSheetOpen: isSheetOpen,
     initToasts: initToasts, syncToastInset: syncToastInset, scheduleToastInset: scheduleToastInset,
-    watchToastAnchor: watchToastAnchor, unwatchToastAnchor: unwatchToastAnchor,
     initChrome: initChrome, syncChrome: syncChrome, watchChrome: watchChrome,
     toast: toast, showView: showView, subhead: subhead, emptyState: emptyState
   };

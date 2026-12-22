@@ -80,6 +80,7 @@ window.S = (function () {
 
   var state = null;
   var listeners = [];
+  var saveErrorListeners = [];
 
   /* ── ids ─────────────────────────────────────────────── */
   var seq = 0;
@@ -103,14 +104,26 @@ window.S = (function () {
   }
 
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); }
-    catch (e) { /* private mode / full disk — the app still works this session */ }
+    try {
+      localStorage.setItem(KEY, JSON.stringify(state));
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
 
   function emit() { listeners.forEach(function (fn) { fn(); }); }
   function onChange(fn) { listeners.push(fn); }
+  function onSaveError(fn) { saveErrorListeners.push(fn); }
 
-  function commit() { save(); emit(); }
+  /* The change stays usable for this session either way, so the screen always
+     refreshes. A failed write is reported instead of passing for a saved one. */
+  function commit() {
+    var ok = save();
+    emit();
+    if (!ok) saveErrorListeners.forEach(function (fn) { fn(); });
+    return ok;
+  }
 
   /* ── validation of anything coming from outside ───────── */
   function n(v, fallback) {
@@ -287,16 +300,16 @@ window.S = (function () {
   }
 
   /* ── recipes ─────────────────────────────────────────── */
-  function addRecipe() {
+  function recipeTemplate() {
     var st = state.settings;
-    var r = {
+    return {
       id: uid('r'),
       name: '',
       type: DEFAULT_RECIPE_TYPE,
       tinCm: 18,
       description: '',
       weightLabel: '',
-      menuVisible: true,
+      menuVisible: false,
       lines: [],
       box: st.box,
       energy: st.energy,
@@ -305,9 +318,47 @@ window.S = (function () {
       markup: st.markup,
       myPrice: null
     };
+  }
+
+  function addRecipe() {
+    var r = recipeTemplate();
     state.recipes.push(r);
     commit();
     return r;
+  }
+
+  /* The editor works on detached copies. Nothing reaches durable state until
+     saveRecipe succeeds, so Cancel can be a true discard action. */
+  function recipeDraft(id) {
+    var source = id ? recipe(id) : null;
+    return JSON.parse(JSON.stringify(source || recipeTemplate()));
+  }
+
+  function saveRecipe(candidate) {
+    if (!candidate || typeof candidate !== 'object') return null;
+
+    var cleaned = normalise({
+      settings: state.settings,
+      ingredients: state.ingredients,
+      recipes: [candidate]
+    }).recipes[0];
+    if (!cleaned) return null;
+
+    var previous = state.recipes;
+    var next = previous.slice();
+    var idx = -1;
+    for (var i = 0; i < next.length; i++) {
+      if (next[i].id === cleaned.id) { idx = i; break; }
+    }
+    if (idx < 0) next.push(cleaned); else next[idx] = cleaned;
+
+    state.recipes = next;
+    if (!save()) {
+      state.recipes = previous;
+      return null;
+    }
+    emit();
+    return cleaned;
   }
 
   var NON_NEGATIVE_RECIPE_FIELDS = ['tinCm', 'box', 'energy', 'delivery', 'labourHours', 'markup', 'myPrice'];
@@ -469,13 +520,14 @@ window.S = (function () {
   return {
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
     RECIPE_TYPES: RECIPE_TYPES,
-    load: load, onChange: onChange, get: get,
+    load: load, onChange: onChange, onSaveError: onSaveError, get: get,
     settings: settings, ingredients: ingredients, recipes: recipes,
     ingredient: ingredient, recipe: recipe, recipesUsing: recipesUsing,
     setSetting: setSetting,
     addIngredient: addIngredient, updateIngredient: updateIngredient,
     removeIngredient: removeIngredient, restoreIngredient: restoreIngredient,
-    addRecipe: addRecipe, updateRecipe: updateRecipe, duplicateRecipe: duplicateRecipe,
+    addRecipe: addRecipe, recipeDraft: recipeDraft, saveRecipe: saveRecipe,
+    updateRecipe: updateRecipe, duplicateRecipe: duplicateRecipe,
     removeRecipe: removeRecipe, restoreRecipe: restoreRecipe,
     addLine: addLine, setLineIngredient: setLineIngredient,
     updateLine: updateLine, removeLine: removeLine, restoreLine: restoreLine,

@@ -178,10 +178,10 @@ window.Pantry = (function () {
         onclick: function () { submit(); }
       });
 
-      body.appendChild(el('div', { class: 'row', style: 'margin-top:20px' }, [saveBtn]));
+      body.appendChild(el('div', { class: 'row space-top-lg' }, [saveBtn]));
 
       if (!isNew) {
-        body.appendChild(el('div', { class: 'row row--end', style: 'margin-top:6px' }, [
+        body.appendChild(el('div', { class: 'row row--end space-top-sm' }, [
           el('button', {
             class: 'linkbtn linkbtn--danger', type: 'button',
             text: 'Remove',

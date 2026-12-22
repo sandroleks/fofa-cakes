@@ -16,6 +16,17 @@
     Pantry.render();
   });
 
+  /* Typing can fail to save on every keystroke, so keep a single message up. */
+  var dismissSaveError = null;
+  S.onSaveError(function () {
+    if (dismissSaveError) dismissSaveError();
+    dismissSaveError = UI.toast({
+      title: 'Not saved on this device',
+      body: 'Storage is full or blocked. Your latest changes may be lost when you close the app.',
+      ms: 9000
+    });
+  });
+
   UI.$$('#tabs .tab').forEach(function (tab) {
     tab.addEventListener('click', function () {
       var view = tab.getAttribute('data-view');
