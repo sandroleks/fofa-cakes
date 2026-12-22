@@ -2,9 +2,9 @@
 // what two tabs share. Every step can be watched or made to fail.
 import type { Broken, Entry, Finished, Outbox } from '../../src/data/outbox';
 import { sameCake } from '../../src/domain/recipe';
-import type { ShownCake } from '../../src/domain/types';
+import type { Cake, ShownCake } from '../../src/domain/types';
 
-export interface KeptDraft { cake: ShownCake; source: string; changedAt: string }
+export interface KeptDraft { cake: ShownCake; source: string; changedAt: string; base?: Cake }
 
 export function phone() {
   const entries = new Map<string, Entry>();
@@ -79,6 +79,9 @@ export function phone() {
         const same = [...drafts.values()].filter((draft) => draft.cake.id === cakeId && sameCake(draft.cake, cake));
         same.forEach((draft) => drafts.delete(`${cakeId}/${draft.source}`));
         return same.map((draft) => draft.source);
+      },
+      change: async (cakeId: string, change: (draft: KeptDraft) => KeptDraft) => {
+        drafts.forEach((draft, id) => { if (draft.cake.id === cakeId) drafts.set(id, structuredClone(change(draft))); });
       },
       drop: async (cakeId: string, source: string) => { drafts.delete(`${cakeId}/${source}`); },
     },

@@ -17,10 +17,11 @@ import { cachePersister, closeCache, ownsCache, purgeCaches } from './cache';
 import { dropStoredSession, forgetRefreshFailure, storedUserId, supabase } from './client';
 import { createDamaged, type DamagedWork } from './damaged';
 import { clearForms, readForms } from './forms';
-import { dropAllDrafts, dropDraft, dropIfSame, isUnsaved, keepDraft, readDrafts } from './drafts';
+import { changeDrafts, dropAllDrafts, dropDraft, dropIfSame, isUnsaved, keepDraft, readDrafts } from './drafts';
 import { withLimit } from './limit';
 import { deviceOutbox } from './outbox';
-import type { PriceQuestion } from './conflicts';
+import type { MenuQuestion, PriceQuestion } from './conflicts';
+import type { MenuFields } from './fields';
 import type { Report, SaveProblem } from './reports';
 import { createSaver, UNREADABLE, type Saver, type SaveState } from './saver';
 import { sendChange } from './send';
@@ -30,7 +31,8 @@ import { isMember, loadWorkspace, type Workspace } from './workspace';
 
 export type { Kind } from './layers';
 export { explain, type Report, type SaveOutcome, type SaveProblem } from './reports';
-export type { PriceQuestion } from './conflicts';
+export type { MenuQuestion, PriceQuestion } from './conflicts';
+export type { MenuFields } from './fields';
 export type { SaveState } from './saver';
 export type { Typed } from './typed';
 
@@ -251,6 +253,7 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
       keep: (cake, source, changedAt) => keepDraft(account.id, cake, source, changedAt),
       drop: (cakeId, source) => dropDraft(account.id, cakeId, source),
       dropIfSame: (cakeId, saved) => dropIfSame(account.id, cakeId, saved),
+      change: (cakeId, change) => changeDrafts(account.id, cakeId, change),
     },
     // Another tab may have signed someone else in: nothing of hers goes out as them.
     owner: async () => (await supabase.auth.getSession()).data.session?.user.id === account.id,
@@ -478,6 +481,13 @@ export function useSave() {
         typing.done(from.id);
         return outcome;
       },
+      /**
+       * The switch, the weight and the description: only the ones she changed. `from` is the cake
+       * as it was when she began; for Undo, the one the save returned. An unfinished recipe of the
+       * cake gets them too. When another device changed the same text, nothing is overwritten:
+       * see `useMenuQuestions`. Those never go to `onProblem`, only a refusal does.
+       */
+      menu: (from: ShownCake, fields: MenuFields, options: SaveOptions = {}) => saver.menu(from, fields, whileHere(options)),
       /** The stored version after all: the problem of `mine` is settled, and its draft goes. */
       giveUp: (mine: ShownCake) => saver.giveUp(mine),
       /** Her version after all, over the one `changed-elsewhere` returned. */
@@ -530,6 +540,16 @@ export function usePriceQuestions(): readonly PriceQuestion[] {
   const { saver } = useStore();
   useEffect(() => saver.askPrices(), [saver]);
   return useSyncExternalStore(saver.subscribe, saver.questions);
+}
+
+/**
+ * The same for the texts of the menu. `fields` says which ones both changed, with hers. `theirs`
+ * is null when the cake was deleted. While no screen uses this, the shell asks.
+ */
+export function useMenuQuestions(): readonly MenuQuestion[] {
+  const { saver } = useStore();
+  useEffect(() => saver.askMenu(), [saver]);
+  return useSyncExternalStore(saver.subscribe, saver.menuQuestions);
 }
 
 /** What is still on its way. */

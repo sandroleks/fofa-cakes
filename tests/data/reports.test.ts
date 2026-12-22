@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { MenuFields } from '../../src/data/fields';
 import type { Change } from '../../src/data/layers';
 import type { Failure } from '../../src/data/outbox';
 import { brokenReport, reportOf } from '../../src/data/reports';
@@ -27,7 +28,7 @@ describe('what a report is about', () => {
   const lemon = { ...newCake('lemon', DEFAULT_SETTINGS), name: 'Lemon cake' };
   it.each<[string, Change, string | undefined]>([
     ['cake', { type: 'cake', cake: lemon }, 'lemon'],
-    ['price', { type: 'cake', cake: lemon, wasPrice: null }, 'lemon'],
+    ['price', { type: 'cake', cake: lemon, was: { myPrice: null } }, 'lemon'],
     ['ingredient', { type: 'ingredient', item: flour, from: null }, 'flour'],
     ['settings', { type: 'settings', settings: DEFAULT_SETTINGS, from: DEFAULT_SETTINGS }, undefined],
     ['remove', { type: 'remove', kind: 'ingredients', id: 'flour', from: flour }, 'flour'],
@@ -38,7 +39,7 @@ describe('what a report is about', () => {
   });
 
   it('with the price, when it is only that', () => {
-    expect(report({ type: 'cake', cake: { ...lemon, myPrice: 66 }, wasPrice: null }, refused, 'Name')).toMatchObject({ what: 'price', price: 66 });
+    expect(report({ type: 'cake', cake: { ...lemon, myPrice: 66 }, was: { myPrice: null } }, refused, 'Name')).toMatchObject({ what: 'price', price: 66 });
     expect(report({ type: 'cake', cake: { ...lemon, myPrice: 66 } }, refused, 'Name')).not.toHaveProperty('price');
   });
 
@@ -63,6 +64,17 @@ describe('a refused change says what she would lose', () => {
   it('for a new ingredient', () => {
     expect(report({ type: 'ingredient', item: { ...flour, name: 'Butter', price: 9 }, from: null }, refused, 'Butter').text)
       .toBe('Couldn’t add Butter. Yours: price 9,00 €, package 1 kg.');
+  });
+
+  it('for the menu, where she can try again', () => {
+    const lemon = { ...newCake('lemon', DEFAULT_SETTINGS), name: 'Lemon cake' };
+    const menu = (mine: MenuFields, was: MenuFields) => report({ type: 'cake', cake: { ...lemon, ...mine }, was }, refused, 'Lemon cake');
+    expect(menu({ onMenu: true }, { onMenu: false })).toMatchObject({
+      what: 'menu', about: 'lemon', text: 'Couldn’t put Lemon cake on the menu.', keepOpen: false, choice: { mine: 'Try again', theirs: 'Leave it' },
+    });
+    expect(menu({ onMenu: false }, { onMenu: true }).text).toBe('Couldn’t take Lemon cake off the menu.');
+    expect(menu({ weightLabel: '1 kg', description: 'Fresh' }, { weightLabel: '', description: '' }).text)
+      .toBe('Couldn’t save the text of Lemon cake. Yours: weight “1 kg”, description “Fresh”.');
   });
 
   it('for her usual costs', () => {

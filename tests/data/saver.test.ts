@@ -1744,6 +1744,163 @@ describe('a price', () => {
   });
 });
 
+describe('what the menu shows', () => {
+  const elsewhere = (version: number, fields: Partial<Cake>): Result => ({ kind: 'changed-elsewhere', theirs: { ...lemon, version, ...fields } });
+  const asking = () => {
+    const made = setup();
+    made.saver.askPrices();
+    made.saver.askMenu();
+    return made;
+  };
+  const cakeSent = (made: ReturnType<typeof setup>) => (made.last().change as { cake: Cake }).cake;
+
+  it('changes only its own fields, and never settles a price below it', async () => {
+    for (const how of ['switches', 'a weight']) {
+      const made = asking();
+      const { saver, shown, answer, texts } = made;
+      void saver.price(shown(), 70);
+      await settle();
+      if (how === 'switches') for (let tap = 0; tap < 3; tap += 1) void saver.menu(shown(), { onMenu: !shown().onMenu });
+      else void saver.menu(shown(), { weightLabel: '1,2 kg' });
+      await answer(elsewhere(2, { myPrice: 80 }));
+      const on = how === 'switches' ? { onMenu: true } : { weightLabel: '1,2 kg' };
+      for (let version = 2; saver.state().kind !== 'idle'; version += 1) {
+        expect(cakeSent(made)).toMatchObject({ myPrice: 80, version });
+        await answer(saved(version + 1));
+      }
+      expect(shown()).toMatchObject({ myPrice: 80, ...on });
+      expect(saver.questions()).toMatchObject([{ mine: { myPrice: 70 }, theirs: { myPrice: 80 } }]);
+      expect(texts()).toEqual([]);
+      // Her answer goes on the cake as it is by now.
+      void saver.keepMine(saver.questions()[0]!.mine, saver.questions()[0]!.theirs);
+      expect(shown()).toMatchObject({ myPrice: 70, ...on });
+    }
+  });
+
+  it('goes on the stored cake when the recipe below it fails, which keeps it for her', async () => {
+    const made = asking();
+    const { saver, shown, answer, fail, texts, device } = made;
+    void saver.cake({ ...shown(), name: 'Lemon tart' });
+    void saver.menu(shown(), { weightLabel: '1,2 kg' });
+    void saver.menu(shown(), { onMenu: true });
+    await settle();
+    await fail(refusal());
+    expect(cakeSent(made)).toMatchObject({ name: 'Lemon cake', weightLabel: '1,2 kg', onMenu: false, version: 1 });
+    await answer(saved(2));
+    expect(cakeSent(made)).toMatchObject({ name: 'Lemon cake', weightLabel: '1,2 kg', onMenu: true, version: 2 });
+    await answer(saved(3));
+    expect(device.kept()).toMatchObject([{ name: 'Lemon tart', weightLabel: '1,2 kg', onMenu: true }]);
+    expect(texts()).toEqual(['Couldn’t save your change to Lemon tart.']);
+  });
+
+  it('stays when the other device changed another text', async () => {
+    const made = asking();
+    const { saver, shown, answer, texts } = made;
+    void saver.price(shown(), 70);
+    void saver.menu(shown(), { onMenu: true });
+    await settle();
+    await answer(elsewhere(2, { description: 'Theirs' }));
+    await answer(saved(3));
+    expect(cakeSent(made)).toMatchObject({ myPrice: 70, description: 'Theirs', onMenu: true });
+    await answer(saved(4));
+    expect(shown()).toMatchObject({ myPrice: 70, description: 'Theirs', onMenu: true });
+    expect(texts()).toEqual([]);
+  });
+
+  it('asks about two clashes in a row, and the rest is saved at once', async () => {
+    const made = asking();
+    const { saver, shown, answer } = made;
+    void saver.menu(shown(), { weightLabel: 'hers', description: 'Hers' });
+    void saver.price(shown(), 70);
+    await settle();
+    const theirs = { weightLabel: 'theirs', myPrice: 80 };
+    await answer(elsewhere(2, theirs));
+    expect(cakeSent(made)).toMatchObject({ ...theirs, description: 'Hers', version: 2 });
+    await answer(saved(3));
+    await answer(elsewhere(3, { ...theirs, description: 'Hers' }));
+    expect(saver.menuQuestions()).toMatchObject([{ fields: { weightLabel: 'hers' }, theirs: { weightLabel: 'theirs' } }]);
+    expect(saver.questions()).toMatchObject([{ mine: { myPrice: 70 }, theirs: { myPrice: 80 } }]);
+    // One answer leaves the other question.
+    const [{ mine, theirs: other }] = saver.menuQuestions() as [ReturnType<typeof saver.menuQuestions>[number]];
+    void saver.keepMine(mine, other);
+    await settle();
+    expect(cakeSent(made)).toMatchObject({ weightLabel: 'hers', description: 'Hers', myPrice: 80 });
+    await answer(saved(4));
+    expect(saver.menuQuestions()).toEqual([]);
+    expect(saver.questions()).toHaveLength(1);
+  });
+
+  it('takes an unfinished recipe along in the same moment, and the copy in an open editor', async () => {
+    const { saver, shown, answer, versions, device } = asking();
+    const copy = { ...shown(), name: 'Lemon tart' };
+    device.keptDrafts.set('lemon/edit', { cake: copy, source: 'edit', changedAt: '', base: lemon });
+    void saver.menu(shown(), { weightLabel: '1,2 kg' });
+    const [draft] = [...device.keptDrafts.values()];
+    expect(draft).toMatchObject({ cake: { name: 'Lemon tart', weightLabel: '1,2 kg', after: shown().after }, base: { weightLabel: '1,2 kg' } });
+    void saver.menu(shown(), { onMenu: true });
+    // The editor saves the copy it began with.
+    void saver.cake(copy);
+    expect(shown()).toMatchObject({ name: 'Lemon tart', weightLabel: '1,2 kg', onMenu: true });
+    await settle();
+    await answer(saved(2));
+    await answer(saved(3));
+    await answer(saved(4));
+    expect(versions()).toEqual([1, 2, 3]);
+    expect(shown()).toMatchObject({ name: 'Lemon tart', weightLabel: '1,2 kg', onMenu: true, version: 4 });
+  });
+
+  it('can be undone, also over a refused text, which no recipe keeps', async () => {
+    const { saver, shown, answer, fail, texts, device } = asking();
+    device.keptDrafts.set('lemon/edit', { cake: { ...lemon, name: 'Lemon tart' }, source: 'edit', changedAt: '' });
+    const first = saver.menu(shown(), { weightLabel: '1 kg' });
+    await settle();
+    await answer(saved(2));
+    const { cake } = await first as Extract<SaveOutcome, { kind: 'saved' }>;
+    void saver.menu(cake!, { weightLabel: '' });
+    await settle();
+    await answer(saved(3));
+    expect(shown()).toMatchObject({ weightLabel: '', version: 3 });
+
+    void saver.menu(shown(), { weightLabel: 'far too long' });
+    await settle();
+    await fail(refusal());
+    expect(device.kept()).toMatchObject([{ name: 'Lemon tart', weightLabel: '' }]);
+    expect(texts()).toEqual(['Couldn’t save the weight of Lemon cake. Yours was “far too long”.']);
+    void saver.menu(shown(), { weightLabel: '2 kg' });
+    expect(texts()).toEqual([]);
+  });
+
+  it('is asked about by the shell when no screen does, also after a restart', async () => {
+    const device = phone();
+    const { saver, shown, answer } = setup({ device });
+    void saver.menu(shown(), { weightLabel: 'hers' });
+    await settle();
+    await answer(elsewhere(2, { weightLabel: 'theirs' }));
+    saver.stop();
+    const again = setup({ device });
+    await settle();
+    expect(again.texts()).toEqual(['The weight of Lemon cake is now “theirs”, changed on another device. Yours was “hers”.']);
+    await again.saver.insist(again.saver.reports()[0]!.id);
+    await settle();
+    expect(again.last().change).toMatchObject({ cake: { weightLabel: 'hers', version: 2 } });
+    expect(again.texts()).toEqual([]);
+  });
+
+  it('can bring back a cake that was deleted on the other device', async () => {
+    const made = setup();
+    const { saver, shown, answer, texts, last } = made;
+    void saver.menu(shown(), { weightLabel: 'hers' });
+    await settle();
+    await answer({ kind: 'changed-elsewhere', theirs: null });
+    expect(texts()).toEqual(['Lemon cake was deleted on another device. Yours was “hers”.']);
+    void saver.insist(saver.reports()[0]!.id);
+    await settle();
+    expect(last().change.type).toBe('restore');
+    await answer({ kind: 'saved', version: 5, cake: { ...lemon, version: 5, weightLabel: 'old', description: 'Theirs' } });
+    expect(cakeSent(made)).toMatchObject({ version: 5, weightLabel: 'hers', description: 'Theirs' });
+  });
+});
+
 describe('whose changes', () => {
   it('sends nothing as someone else, and keeps it', async () => {
     const { saver, calls, device } = setup({ owner: async () => false });

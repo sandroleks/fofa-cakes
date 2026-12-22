@@ -1,7 +1,8 @@
 // Who tells her about a change that failed: the screen that took the problem, the
-// screen that asks about prices, or else the shell. It reads the saver's queue and
+// screen that asks about prices or the menu, or else the shell. It reads the saver's queue and
 // never changes it.
-import { contained, questionOf, type PriceQuestion } from './conflicts';
+import { questionOf, type MenuQuestion } from './conflicts';
+import { isMenu } from './fields';
 import type { Entry } from './outbox';
 import { reportOf, type Report, type SaveProblem } from './reports';
 
@@ -16,20 +17,23 @@ interface Told {
   /** The screen that does. Once it is gone, the shell does. */
   by?: object;
   /** The same object each time, so that a screen can go by it. */
-  question?: PriceQuestion;
+  question?: MenuQuestion;
 }
 
 export type Problems = ReturnType<typeof createProblems>;
+/** What a question is about. */
+export type Topic = 'price' | 'menu';
+const topicOf = ({ change }: Entry): Topic => (isMenu(change) ? 'menu' : 'price');
 
 /** `changed`: there may be something else to say now. */
 export function createProblems(changed: () => void) {
   const told = new WeakMap<Entry, Told>();
   /** The screens that are there, of those that take problems. */
   const screens = new Set<object>();
-  /** How many screens ask her about prices. */
-  let askers = 0;
+  /** How many screens ask her about each. */
+  const askers = { price: 0, menu: 0 };
   let reports: readonly Report[] = [];
-  let questions: readonly PriceQuestion[] = [];
+  const questions: Record<Topic, readonly MenuQuestion[]> = { price: [], menu: [] };
 
   /** A screen that fails to take a problem hasn't taken it. */
   function take(taker: Taker | undefined, problem: SaveProblem): boolean {
@@ -46,7 +50,10 @@ export function createProblems(changed: () => void) {
   return {
     /** Finds out who tells her. `kept`: without that, the shell tells her as well. */
     tell(entry: Entry, taker: Taker | undefined, problem: SaveProblem, kept: boolean) {
-      told.set(entry, { by: take(taker, problem) && kept ? taker!.screen : undefined, question: questionOf(entry) });
+      const question = questionOf(entry);
+      // A question about the menu is asked by whoever asks those, also after a restart.
+      const takes = question && isMenu(entry.change) ? undefined : taker;
+      told.set(entry, { by: take(takes, problem) && kept ? taker!.screen : undefined, question });
     },
     /** It failed before the last restart. */
     remember(entry: Entry) {
@@ -60,18 +67,18 @@ export function createProblems(changed: () => void) {
         const how = told.get(entry);
         return how ? [{ entry, ...how }] : [];
       });
-      reports = [...broken, ...failed.filter(({ by, question }) =>
-        !(by && screens.has(by)) && !(question && askers > 0)).map(({ entry }) => reportOf(entry))];
-      // A newer price that is still on its way contains an older one, and speaks for both.
-      const open = failed
-        .filter(({ entry }) => !queue.some((other) => !told.has(other) && contained(other.change).includes(entry.id)))
-        .flatMap(({ question }) => question ?? []);
-      if (open.length !== questions.length || open.some((one, index) => one !== questions[index])) questions = open;
+      reports = [...broken, ...failed.filter(({ entry, by, question }) =>
+        !(by && screens.has(by)) && !(question && askers[topicOf(entry)] > 0)).map(({ entry }) => reportOf(entry))];
+      for (const topic of ['price', 'menu'] as const) {
+        const open = failed.filter(({ entry }) => topicOf(entry) === topic).flatMap(({ question }) => question ?? []);
+        const before = questions[topic];
+        if (open.length !== before.length || open.some((one, index) => one !== before[index])) questions[topic] = open;
+      }
     },
     /** What the shell tells her: failures that no screen took. */
     reports: () => reports,
-    /** Prices that another device changed too, oldest first. Also from before a restart. */
-    questions: () => questions,
+    /** What another device changed too, oldest first. Also from before a restart. */
+    questions: (topic: Topic) => questions[topic],
 
     enter(screen: object) {
       screens.add(screen);
@@ -82,11 +89,11 @@ export function createProblems(changed: () => void) {
       changed();
     },
     /** A screen that asks about them is there, until it calls what this returns. Without one, the shell reports them. */
-    askPrices(): () => void {
-      askers += 1;
+    ask(topic: Topic): () => void {
+      askers[topic] += 1;
       changed();
       return () => {
-        askers -= 1;
+        askers[topic] -= 1;
         changed();
       };
     },

@@ -2,6 +2,7 @@
 // Nothing here knows about React, storage or the network.
 import { bareCake, type Cake, type Ingredient, type Settings, type ShownCake } from '../domain/types';
 import type { Result } from './changes';
+import type { Fields } from './fields';
 import type { Workspace } from './workspace';
 
 export type Kind = 'cakes' | 'ingredients';
@@ -10,10 +11,11 @@ export type Kind = 'cakes' | 'ingredients';
 export type Change =
   /**
    * `replaces`: a failed change that this one contains, when `after` doesn't name it.
-   * `wasPrice`: only the price is hers, and this is the one she saw before. `merged`:
-   * it has been put on the other device's newer cake.
+   * `was`: only these fields are hers, and this is what she saw there before (fields.ts).
+   * `merged`: it has been put on another cake than the one she saw, such as the other
+   * device's newer one.
    */
-  | { type: 'cake'; cake: ShownCake; replaces?: string; wasPrice?: number | null; merged?: boolean }
+  | { type: 'cake'; cake: ShownCake; replaces?: string; was?: Fields; merged?: boolean }
   /** `from` is null for a new one. */
   | ({ type: 'ingredient'; item: Ingredient; from: Ingredient | null } & Compared)
   | ({ type: 'settings'; settings: Settings; from: Settings } & Compared)
