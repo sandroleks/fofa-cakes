@@ -1,7 +1,7 @@
 // How changes relate: what a newer one contains, and what becomes of one when
 // another device changed the same. Nothing here knows about storage or sending.
 import type { Cake, ShownCake } from '../domain/types';
-import { clashing, hersOf, isFields, putOn, type CakeChange, type MenuFields } from './fields';
+import { clashing, hersOf, isFields, putOn, type CakeChange, type Fields, type MenuFields } from './fields';
 import { rowOf, type Change } from './layers';
 import type { Entry } from './outbox';
 import { isRow, onTheirs, type Row } from './rows';
@@ -43,9 +43,13 @@ export interface Question {
   /** The other device's cake with what she changed. */
   mine: ShownCake;
   theirs: Cake | null;
+  /**
+   * What both changed, with her values. When the cake was deleted, all she has changed: there is
+   * only one question about it, and that is one about the price when the price is among them.
+   */
+  fields: Fields;
 }
 export type PriceQuestion = Question;
-/** `fields`: what both changed, with her values. */
 export interface MenuQuestion extends Question {
   fields: MenuFields;
 }
@@ -65,7 +69,7 @@ export function rebased(change: Change, theirs: unknown): Change | undefined {
 }
 
 /** Undefined for everything that isn't about a few fields that both changed. */
-export function questionOf({ id, change, failed }: Entry): MenuQuestion | undefined {
+export function questionOf({ id, change, failed }: Entry): Question | undefined {
   if (!isFields(change) || failed?.kind !== 'changed-elsewhere') return undefined;
   const theirs = failed.theirs as Cake | null;
   const fields = hersOf(change);

@@ -969,32 +969,69 @@ test.describe('a price is never lost, and never sent half typed', () => {
     await expect(unfinished(page)).toHaveCount(0);
   });
 
+  /**
+   * The next size only once the page has heard of this one. A busy browser reports two quick
+   * changes as one, and the page would never know of the first.
+   */
+  async function resized(page: Page, width: number, height: number) {
+    await page.evaluate(() => {
+      const heard = window as unknown as { size?: string };
+      if (heard.size === undefined) window.visualViewport!.addEventListener('resize', () => { heard.size = `${window.innerWidth} ${window.visualViewport!.height}`; });
+      heard.size = '';
+    });
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction((size) => (window as unknown as { size?: string }).size === size, `${width} ${height}`);
+  }
+
   test('turning the phone, or going to another app, doesn’t count as hiding the keyboard', async ({ her: { page, client } }) => {
     const sent = sentPrices(page);
     await open(page, client, 65);
     // Lying on its side there is a keyboard too: the screen has been seen without one.
-    await page.setViewportSize({ width: 844, height: 390 });
-    await page.setViewportSize({ width: 390, height: 844 });
+    await resized(page, 844, 390);
+    await resized(page, 390, 844);
     await field(page).tap();
-    await page.setViewportSize({ width: 390, height: 500 });
+    await resized(page, 390, 500);
     await page.keyboard.type('7');
-    await page.setViewportSize({ width: 844, height: 180 });
+    await resized(page, 844, 180);
     await page.waitForTimeout(700);
     // Turned, and the phone takes the keyboard away while it does.
-    await page.setViewportSize({ width: 390, height: 500 });
-    await page.setViewportSize({ width: 844, height: 390 });
+    await resized(page, 390, 500);
+    await resized(page, 844, 390);
     await page.waitForTimeout(700);
     await expect(field(page)).toBeFocused();
-    await page.setViewportSize({ width: 390, height: 500 });
+    await resized(page, 390, 500);
     await page.waitForTimeout(700);
     await expect(field(page)).toBeFocused();
     // The home gesture: the keyboard goes, the app goes, and it comes back without a keyboard.
     await page.evaluate(() => window.dispatchEvent(new Event('blur')));
-    await page.setViewportSize({ width: 390, height: 844 });
+    await resized(page, 390, 844);
     await page.waitForTimeout(700);
     await expect(field(page)).toBeFocused();
     await expect(field(page)).toHaveValue('7');
     expect(sent).toEqual([]);
+  });
+
+  test('a keyboard that goes while the phone is turning isn’t put away by her, and later it is', async ({ her: { page, client } }) => {
+    const sent = sentPrices(page);
+    await open(page, client, 65);
+    await resized(page, 844, 390);
+    await resized(page, 390, 844);
+    await field(page).tap();
+    await resized(page, 390, 500);
+    await page.keyboard.type('7');
+    // It is there for a moment on the turned phone, and then the phone takes it away.
+    await resized(page, 844, 180);
+    await resized(page, 844, 390);
+    await page.waitForTimeout(700);
+    await expect(field(page)).toBeFocused();
+    expect(sent).toEqual([]);
+    // She taps the field, finishes, and puts it away herself.
+    await resized(page, 844, 180);
+    await page.keyboard.type('5');
+    await page.waitForTimeout(1100);
+    await resized(page, 844, 390);
+    await expect(field(page)).toHaveValue('75,00');
+    await expect.poll(() => price(client)).toBe(75);
   });
 
   test('Back with the cursor still in the field saves the price, also when the browser reports no blur', async ({ her: { page, client } }) => {

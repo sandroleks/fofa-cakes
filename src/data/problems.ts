@@ -1,7 +1,7 @@
 // Who tells her about a change that failed: the screen that took the problem, the
 // screen that asks about prices or the menu, or else the shell. It reads the saver's queue and
 // never changes it.
-import { questionOf, type MenuQuestion } from './conflicts';
+import { questionOf, type Question } from './conflicts';
 import { isMenu } from './fields';
 import type { Entry } from './outbox';
 import { reportOf, type Report, type SaveProblem } from './reports';
@@ -17,7 +17,7 @@ interface Told {
   /** The screen that does. Once it is gone, the shell does. */
   by?: object;
   /** The same object each time, so that a screen can go by it. */
-  question?: MenuQuestion;
+  question?: Question;
 }
 
 export type Problems = ReturnType<typeof createProblems>;
@@ -33,7 +33,7 @@ export function createProblems(changed: () => void) {
   /** How many screens ask her about each. */
   const askers = { price: 0, menu: 0 };
   let reports: readonly Report[] = [];
-  const questions: Record<Topic, readonly MenuQuestion[]> = { price: [], menu: [] };
+  const questions: Record<Topic, readonly Question[]> = { price: [], menu: [] };
 
   /** A screen that fails to take a problem hasn't taken it. */
   function take(taker: Taker | undefined, problem: SaveProblem): boolean {
