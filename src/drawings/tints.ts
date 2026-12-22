@@ -38,6 +38,7 @@ export const CAKE_TINTS: Record<CakeDrawingName, Tint> = {
   tiramisu: 'coffee',
   fruitTart: 'pistachio',
   custardTart: 'raspberry',
+  pudim: 'pistachio',
   brownie: 'coffee',
   pavlova: 'raspberry',
   mousse: 'pistachio',

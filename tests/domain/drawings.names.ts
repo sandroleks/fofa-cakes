@@ -219,6 +219,37 @@ Apple pie|apple
 Яблочный пирог|apple
 Tarte de chocolate|chocolate
 Tarte Tatin|apple
+Tarte de morango com natas|fruitTart
+Tarte de maçã com natas|apple
+Tarte de limão e natas|lemon
+Tarte de limão com base de bolacha|lemon
+Tarte de limão com natas e bolacha|lemon
+Tarte de natas|custardTart
+Tarte de natas e morango|fruitTart
+Tarte de abóbora com natas|cake
+Tarte fria de queijo|cheesecake
+Bolo de café e bolacha|cake
+Bolo de chocolate com bolacha Oreo|chocolate
+Bolo de morango e bolacha|strawberry
+Bolo de laranja com cobertura de bolacha|orange
+Торт з печива|biscuitCake
+Торт из печенья|biscuitCake
+Шоколадный торт с печеньем|chocolate
+Bolo com creme de leite|cake
+Bolo de leite creme|cake
+Bolo de pudim|cake
+Bolo de pudim de chocolate|chocolate
+Bolo de pastel de nata|cake
+Bolo de baba de camelo|caramel
+Bolo rolo|roll
+Bolo de rolo|roll
+Bolo de limão com leite de coco|lemon
+Bolo sem leite de coco|cake
+Bolo de laranja sem leite de coco|orange
+Bolo sem pepitas de chocolate|cake
+Bolo sem glúten de chocolate|chocolate
+Bolo sem ovos de laranja|orange
+Cake without coconut milk|cake
 Bolo de cacau e caramelo|chocolate
 Tarte de coco|coconut
 Bolo de aniversário da Clara de chocolate|chocolate
@@ -238,9 +269,9 @@ Tarte de natas|custardTart
 Pastéis de nata|custardTart
 Natas do céu|mousse
 Baba de camelo|caramelMousse
-Pudim flan|custardTart
-Pudim Abade de Priscos|custardTart
-Leite creme|custardTart
+Pudim flan|pudim
+Pudim Abade de Priscos|pudim
+Leite creme|pudim
 Arroz doce|dessert
 Aletria|dessert
 Serradura|mousse
@@ -300,10 +331,22 @@ Pavlova|pavlova
 Pavlova de limão|pavlova
 Десерт «Павлова» з полуницею|pavlova
 Pastel de nata|custardTart
-Leite-creme|custardTart
-Crème brûlée|custardTart
-Pudim de ovos|custardTart
-Pudim de chocolate|dessert
+Pastel de nata de chocolate|custardTart
+Pastéis de Belém|custardTart
+Custard tart|custardTart
+Tarte de nata|custardTart
+Pudim|pudim
+Pudim de laranja|pudim
+Pudim de leite condensado|pudim
+Flan|pudim
+Crème caramel|pudim
+Крем-брюле|pudim
+Мус маракуєвий|passionMousse
+Mousse de leite condensado|mousse
+Leite-creme|pudim
+Crème brûlée|pudim
+Pudim de ovos|pudim
+Pudim de chocolate|chocolateMousse
 Panna cotta|mousse
 Панакота|mousse
 Panna cotta de morango|berryMousse
@@ -639,6 +682,32 @@ Peanuts|peanut
 Арахис жареный|peanut
 Maracujá congelado|passionFruit
 Маракуйя|passionFruit
+Пюре маракуєве|passionFruit
+Manga pasteleira|box
+Manga de pasteleiro descartável|box
+Mangas pasteleiras|box
+Saco de manga|box
+Polpa de manga|mango
+Doce de coco|coconut
+Natas sem leite de coco|cream
+Chocolate sem óleo de coco nem manteiga de cacau|chocolate
+Вершки без кокосового молока|cream
+Leite com cacau|cocoa
+Горіх лісовий|hazelnut
+Кислота лимонна|bakingPowder
+Масло рафинированное подсолнечное|oil
+Масло «Олейна» растительное|oil
+Сгущённое молоко варёное|caramel
+Без олії шоколад|chocolate
+Вершки без кокосової олії|cream
+Цукор кокосовий|sugar
+Creme de leite|cream
+Topo para bolo|sprinkles
+Papel de forno|bakingPaper
+Folha de alumínio|bakingPaper
+Massa fresca folhada|pastry
+Frutos do bosque|raspberry
+Leite Mimosa condensado|condensedMilk
 Пюре манго|mango
 Pêssegos|peach
 Персики|peach

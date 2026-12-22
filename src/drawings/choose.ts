@@ -13,21 +13,37 @@ import { ingredientWords, cakeWords } from './words';
 /** Where in a name something is mentioned first, or -1. */
 type Find = (words: readonly string[]) => number;
 
+/** The little words inside a phrase: "bolo de bolacha", "cream of tartar", "торт з печива". */
+const LINKS = new Set(['de', 'do', 'da', 'dos', 'das', 'of', 'з', 'із', 'зі', 'из'].map(plain));
+
 /**
- * Finds any of these, separated by commas. Each is a word, or several that must all be there in any
- * order. `choc*` is every word that begins with it; without the star it is the whole word, so "egg"
- * is not in "eggnog". Capitals and accents don't matter, also й and и, ї and і, ё and е.
+ * Finds any of these, separated by commas. Each is a word or a phrase: its words in this order, with
+ * at most a "de" or the like between them, so "tarte de natas" is not in "tarte de maçã com natas".
+ * `choc*` is every word that begins with it; without the star it is the whole word, so "egg" is not
+ * in "eggnog". `масл* & подсолн*` are two words in any order, with anything between: Russian and
+ * Ukrainian move them around. Capitals and accents don't matter, also й and и, ї and і, ё and е.
  */
 function find(list: string): Find {
-  const wanted = list.split(',').map((one) => plain(one).split(/\s+/).map((word) => (
+  const phraseOf = (text: string) => plain(text).split(/\s+/).map((word) => (
     word.endsWith('*')
       ? (seen: string) => seen.startsWith(word.slice(0, -1))
       : (seen: string) => seen === word
-  )));
+  ));
+  /** Each is one phrase, or several that must all be there. */
+  const wanted = list.split(',').map((one) => one.split('&').map(phraseOf));
+  const startsAt = (words: readonly string[], phrase: ReturnType<typeof phraseOf>, start: number) => {
+    let at = start;
+    return phrase.every((fits, i) => {
+      if (i > 0) while (LINKS.has(words[at] ?? '') && !fits(words[at]!)) at += 1;
+      const word = words[at];
+      at += 1;
+      return word !== undefined && fits(word);
+    });
+  };
   return (words) => {
     let first = -1;
-    for (const parts of wanted) {
-      const places = parts.map((fits) => words.findIndex(fits));
+    for (const phrases of wanted) {
+      const places = phrases.map((phrase) => words.findIndex((_, start) => startsAt(words, phrase, start)));
       const place = places.includes(-1) ? -1 : Math.min(...places);
       if (place !== -1 && (first === -1 || place < first)) first = place;
     }
@@ -54,15 +70,15 @@ function mentionedFirst<Drawing>(rules: Rules<Drawing>, words: readonly string[]
 
 // Cakes
 
-const CHEESECAKE = find('cheesecake*, cheese cake*, tarte queijo, чизкейк*, чізкейк*, сирник');
+const CHEESECAKE = find('cheesecake*, cheese cake*, tarte queijo, tarte fria queijo, чизкейк*, чізкейк*, сирник');
 const CAKE = find('cake*, bolo*, торт*, tarte*');
 const TART = find('tart, tarts, tarte*, tartelet*, tartlet*, тарт, тарти, тарты, тартал*');
 
 const PISTACHIO = find('pistach*, pistac*, фісташ*, фисташ*');
 const LEMON = find('lemon, lemons, lemony, limao, limoes, lime, limes, lima, limas, лимон*, лайм*');
 const ORANGE = find('orange*, laranja*, tangerin*, clementin*, mandarin*, апельсин*, помаранч*, мандарин*');
-const PASSION = find('passion fruit*, passionfruit*, maracuja*, маракуй*');
-const CARAMEL = find('caramel, caramels, caramelo*, карамел*, toffee, doce leite, dulce leche, butterscotch, snickers, снікерс*, сникерс*, згущ*, сгущ*');
+const PASSION = find('passion fruit*, passionfruit*, maracuja*, маракуй*, маракує*');
+const CARAMEL = find('caramel, caramels, caramelo*, карамел*, toffee, doce leite, dulce leche, baba camelo, butterscotch, snickers, снікерс*, сникерс*, згущ*, сгущ*');
 const COCONUT = find('coconut*, coco, кокос*, raffaello, рафаел*, раффаэл*, рафаэл*');
 const COFFEE = find('coffee*, cafe, espresso*, mocha, moka, cappuccino*, кава, кавов*, кофе, кофейн*, капучин*');
 const CHOCOLATE = find('choc*, cacau, cacao, cocoa, brigadeiro*, sacher*, шоколад*, какао, трюфел*, truffle*, trufa*, захер*, прага, празьк*, пражск*, спартак, чорн* принц*, черн* принц*, opera, опера, ferrero*, ферреро, kinder*, кіндер*, киндер*, nutella, нутелла');
@@ -108,7 +124,7 @@ function cheesecakeDrawing(words: readonly string[]): CakeDrawingName {
   return flavour ?? (PLAIN(words) === -1 ? 'cheesecake' : 'plainCheesecake');
 }
 
-const GLASS = find('panna cotta*, pannacotta*, panacota*, панна кота, панна котта, панакота, паннакотта, mousse*, мус, мусс, trifle*, трайфл*, verrine*, serradura, natas ceu');
+const GLASS = find('panna cotta*, pannacotta*, panacota*, панна кота, панна котта, панакота, паннакотта, mousse*, мус, мусс, trifle*, трайфл*, verrine*, serradura, natas ceu, baba camelo');
 const IN_A_GLASS: Rules<CakeDrawingName> = [
   ['chocolateMousse', CHOCOLATE],
   ['caramelMousse', CARAMEL],
@@ -125,19 +141,20 @@ const CUPCAKE = find('cupcake*, cup cake*, muffin*, queque*, капкейк*, м
 const SMALL = find('cookie*, macaron*, eclair*, эклер*, еклер*, cake pop*, кейк попс*, donut*, doughnut*, profiterole*, croissant*, gelado*, sorvete*, ice cream*, морозив*, морожен*, трубочк*, картошка, queijada*, semifrio*, bavaroise*, quindi*');
 const SMALL_UNLESS_CAKE = find('salame*, brigadeiros, beijinho*, горішк*, орешк*');
 
-const CUSTARD = find('pastel nata*, pasteis nata*, tarte nata*, tartes nata*, custard*, pudim*, flan, leite creme, leite queimado, creme brulee, крем брюле');
+const PASTEL_DE_NATA = find('pastel nata*, pasteis nata*, pastel belem, pasteis belem, custard tart*, egg tart*');
+const TARTE_DE_NATA = find('tarte nata*, tartes nata*');
+const PUDIM = find('pudim*, pudins, flan, flans, creme caramel, creme brulee, leite creme, крем брюле, крем карамель');
 
 /** What is known by its shape or its own name, before its flavour. */
 const KNOWN: Rules<CakeDrawingName> = [
   ['tiramisu', find('tiramis*, тірамісу, тирамису')],
-  ['roll', find('torta, tortas, swiss roll*, roulade*, rocambole*, рулет*')],
+  ['roll', find('torta, tortas, swiss roll*, roulade*, rocambole*, bolo rolo*, рулет*')],
   ['pavlova', find('pavlova*, павлов*')],
   ['brownie', find('brownie*, брауні*, брауни*')],
   ['napoleon', find('napoleon*, napoleao, наполеон*, millefeuille*, mille feuille*, mil folhas, мільфей*, мильфей*')],
-  ['caramelMousse', find('baba camelo')],
 ];
 const KNOWN_CAKES: Rules<CakeDrawingName> = [
-  ['biscuitCake', find('bolo bolacha*, tarte bolacha*, bolo biscoito*, biscuit cake*, торт печив*, торт печень*')],
+  ['biscuitCake', find('bolo bolacha*, tarte bolacha*, bolo biscoito*, biscuit cake*, торт печива, торт печенья')],
   ['redVelvet', find('red velvet, veludo vermelho, червон* оксамит*, красн* бархат*, ред вельвет')],
   ['carrot', find('carrot*, cenoura*, cenoira*, моркв*, морков*')],
   ['basque', BASQUE],
@@ -169,8 +186,10 @@ export const cakeDrawing = once(({ name, type }: { name: string; type: CakeType 
   if (known) return known;
   // A mousse cake is a cake; a mousse is in a glass.
   if (has(GLASS) && !has(CAKE)) return mentionedFirst(IN_A_GLASS, words) ?? 'mousse';
+  if (has(PASTEL_DE_NATA) && !has(CAKE)) return 'custardTart';
+  if (has(PUDIM) && !has(CAKE)) return has(CHOCOLATE) ? 'chocolateMousse' : 'pudim';
   const flavour = mentionedFirst(FLAVOURS, words);
-  if (has(CUSTARD)) return flavour ? type : 'custardTart';
+  if (has(TARTE_DE_NATA) && !flavour) return 'custardTart';
   // Bolo de mel da Madeira is a dark spice cake, not a medovik.
   if (has(HONEY) && !words.includes('madeira')) return 'honey';
   const cake = firstOf(KNOWN_CAKES, words);
@@ -193,11 +212,12 @@ const MERINGUE = find('meringue*, merengue*, suspiro*, меренг*, безе')
 const INGREDIENTS: Rules<IngredientDrawingName> = ([
   // Names that contain the name of something else.
   ['jar', 'ice cream*, gelado*, sorvete*, морозив*, морожен*, creme pasteleiro, pastry cream, ovos moles, doce ovos, vinagre*, vinegar*, оцет, уксус*, licor*, liqueur*, corante*, food colo*, барвник*, краситель*, cashew*, caju, кешью, macadamia*, макадам*, кедров*, pine nut*'],
-  ['bakingPowder', 'cream tartar, creme tartaro, cremor*, citric*, acido citrico, лимонн* кислот*'],
+  ['bakingPowder', 'cream tartar, creme tartaro, cremor*, citric*, acido citrico, лимонн* & кислот*'],
   ['peanut', 'peanut*, amendoim, amendoins, арахіс*, арахис*'],
-  ['pastry', 'massa folhada*, massa quebrada*, massa areada*, massa filo, pastry, shortcrust, filo, phyllo, тісто, тесто'],
-  ['bakingPaper', 'baking paper, parchment, greaseproof, papel vegetal, papel manteiga, papel aluminio, pelicula*, cling film, foil, пергамент*, плівк*, пленк*, фольг*'],
-  ['sprinkles', 'sprinkle*, granulado colorido, granulado chocolate, perolas acucar, sugar pearl*, confeti*, confetti*, decoracao, decoracoes, vela, velas, candle*, topper*, topo bolo, посипк*, посыпк*, свічк*, свечк*, свечи, топер*, топпер*'],
+  ['box', 'manga pasteleir*, mangas pasteleir*, saco manga'],
+  ['pastry', 'massa & folhada*, massa quebrada*, massa areada*, massa filo, pastry, shortcrust, filo, phyllo, тісто, тесто'],
+  ['bakingPaper', 'baking paper, parchment, greaseproof, papel vegetal, papel manteiga, papel forno, papel aluminio, folha aluminio, pelicula*, cling film, foil, пергамент*, плівк*, пленк*, фольг*'],
+  ['sprinkles', 'sprinkle*, granulado colorido, granulado chocolate, perolas acucar, sugar pearl*, confeti*, confetti*, decoracao, decoracoes, vela, velas, candle*, topper*, topo, topos, посипк*, посыпк*, свічк*, свечк*, свечи, топер*, топпер*'],
   ['yoghurt', 'yogurt*, yoghurt*, iogurte*, iorgurte*, йогурт*, skyr'],
   ['jam', 'jam, jams, compota*, geleia*, marmelada*, marmalade*, джем*, варення, варенье, варенья, повидл*, конфітюр*, конфитюр*'],
   ['biscuits', 'biscuit*, bolacha*, biscoito*, cookie*, oreo*, digestive*, graham*, ladyfinger*, lady finger*, savoiardi, palito*, lotus, biscoff, speculoos, печив*, печень*, савоярд*, крекер*, cracker*'],
@@ -206,13 +226,13 @@ const INGREDIENTS: Rules<IngredientDrawingName> = ([
   ['creamCheese', 'cheese*, queijo*, philadelphia, ricotta*, ricota*, quark, requeijao, сир, сиру, сыр, сыра, крем чиз, кремчиз, творог*, творож*, рікот*, рикот*, філадельф*, филадельф*'],
   ['chocolate', 'choc*, шоколад*, nutella, нутелла'],
   ['cocoa', 'cocoa, cacau, cacao, какао'],
-  ['caramel', 'caramel, caramels, caramelo*, toffee*, butterscotch, leite condensado cozido, doce leite, dulce leche, карамель, карамелі, карамели, карамельн*, згущ* варен*, сгущ* варен*'],
-  ['condensedMilk', 'leite condensado, condensed, evaporated milk, leite evaporado, згущ*, сгущ*'],
-  ['sugar', 'acucar coco, coconut sugar, кокос* цукор, кокос* сахар'],
+  ['caramel', 'caramel, caramels, caramelo*, toffee*, butterscotch, leite condensado cozido, doce leite, dulce leche, карамель, карамелі, карамели, карамельн*, згущ* & варен*, сгущ* & варен*'],
+  ['condensedMilk', 'condensado, condensed, evaporated milk, leite evaporado, згущ*, сгущ*'],
+  ['sugar', 'acucar coco, coconut sugar, кокос* & цукор, кокос* & сахар'],
   ['coconut', 'coconut*, coco, кокос*'],
   ['pistachio', 'pistach*, pistac*, фісташ*, фисташ*'],
   ['almond', 'almond*, amendoa*, macapao, marzipan*, марципан*, мигдал*, миндал*'],
-  ['hazelnut', 'hazelnut*, avela*, фундук*, лісов* горіх*, лесн* орех*'],
+  ['hazelnut', 'hazelnut*, avela*, фундук*, лісов* & горіх*, лесн* & орех*'],
   ['cinnamon', 'cinnamon*, canela*, кориц*, spice*, especiaria*, спеції, спецій, специи, специй, прянощ*, прянос*, nutmeg, moscada, мускатн*, ginger*, gengibre, імбир*, имбир*, cardamom*, кардамон*, clove*, cravinho*, cravo*, гвоздик*, anis*, erva doce, аніс*, анис*, бадьян*'],
   ['walnut', 'walnut*, noz, nozes, pecan*, горіх*, орех*'],
   ['vanilla', 'vanil*, baunilha*, ваніл*, ванил*'],
@@ -220,9 +240,9 @@ const INGREDIENTS: Rules<IngredientDrawingName> = ([
   ['coffee', 'coffee*, cafe, espresso*, nescafe, кава, кави, каву, кавов*, кофе, кофейн*, еспресо, эспрессо'],
   ['gelatine', 'gelatin*, желатин*, agar*, агар*, pectin*, пектин*'],
   // "Масло" is butter, unless it says which plant it comes from.
-  ['oil', 'oil, oils, oleo*, azeite*, олія, олії, олію, масл* подсолн*, масл* растит*, масл* оливк*, масл* соняшн*, масл* рослин*'],
+  ['oil', 'oil, oils, oleo*, azeite*, олія, олії, олію, масл* & подсолн*, масл* & растит*, масл* & оливк*, масл* & соняшн*, масл* & рослин*'],
   ['butter', 'butter, manteiga*, margarin*, маргарин*, ghee, becel, vaqueiro, creme vegetal, масло, масла'],
-  ['passionFruit', 'passion fruit*, passionfruit*, maracuja*, маракуй*'],
+  ['passionFruit', 'passion fruit*, passionfruit*, maracuja*, маракуй*, маракує*'],
   ['mango', 'mango*, manga, mangas, манго'],
   ['peach', 'peach*, pessego*, nectarin*, персик*, нектарин*'],
   ['strawberry', 'strawberr*, morango*, полуни*, клубни*, суни*, земляни*'],
@@ -230,7 +250,7 @@ const INGREDIENTS: Rules<IngredientDrawingName> = ([
   ['blackberry', 'blackberr*, amora*, ожин*, ежевик*'],
   ['blueberry', 'blueberr*, bilberr*, mirtilo*, чорниц*, черник*, лохин*, голубик*'],
   ['cherry', 'cherr*, cereja*, вишн*, вишен*, черешн*, черешен*'],
-  ['raspberry', 'berry, berries, frutos vermelhos, frutos silvestres, ягод*, ягід*'],
+  ['raspberry', 'berry, berries, frutos vermelhos, frutos silvestres, frutos bosque, ягод*, ягід*'],
   ['banana', 'banana*, банан*'],
   ['apple', 'apple*, maca, macas, яблу*, яблок*, яблоч*'],
   ['lemon', 'lemon, lemons, limao, limoes, lime, limes, lima, limas, лимон*, лайм*'],
@@ -249,8 +269,8 @@ const INGREDIENTS: Rules<IngredientDrawingName> = ([
 /** The drawing for an ingredient: from words in its name, otherwise a jar. */
 export const ingredientDrawing = once(({ name }: { name: string }): IngredientDrawingName => {
   const words = ingredientWords(name);
-  // "Doce de morango" is jam; "batata doce" is not, and "doce de leite" is caramel.
-  if (words[0] === 'doce' && words.length > 1 && !words.includes('leite') && !words.includes('ovos')) return 'jam';
+  // "Doce de morango" is jam; "batata doce" is not, and these three have drawings of their own.
+  if (words[0] === 'doce' && words.length > 1 && !['leite', 'ovos', 'coco'].some((word) => words.includes(word))) return 'jam';
   return firstOf(INGREDIENTS, words) ?? 'jar';
 }, ({ name }) => name);
 

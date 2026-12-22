@@ -22,6 +22,7 @@ import orange from './cakes/orange';
 import pavlova from './cakes/pavlova';
 import pistachio from './cakes/pistachio';
 import plainCheesecake from './cakes/plainCheesecake';
+import pudim from './cakes/pudim';
 import raspberryCake from './cakes/raspberryCake';
 import redVelvet from './cakes/redVelvet';
 import roll from './cakes/roll';
@@ -34,7 +35,7 @@ import * as glasses from './cakes/glasses';
 export const CAKES = {
   basque, plainCheesecake, berryCheesecake, pistachio, ...cheesecakes,
   lemon, orange, chocolate, chocolateRaspberry, strawberry, raspberryCake, apple, carrot, honey, redVelvet, coconut,
-  caramel, nut, biscuitCake, napoleon, roll, tiramisu, fruitTart, custardTart, brownie, pavlova, ...glasses,
+  caramel, nut, biscuitCake, napoleon, roll, tiramisu, fruitTart, custardTart, pudim, brownie, pavlova, ...glasses,
   cheesecake, cake, dessert,
 } satisfies Record<string, () => ReactElement>;
 

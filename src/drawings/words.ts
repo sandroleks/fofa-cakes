@@ -10,6 +10,18 @@ const ADDED = new Set(['adicao', 'de', 'added', 'any', 'додавання', 'д
 /** What people leave out, so "zero açúcar" and "no sugar" are about that and not about the rest. */
 const LEFT_OUT = /^(acucar|sugar|gluten|glutens|lactose|lactos|dairy|gordura|fat|цук|сахар|глютен|лактоз)/;
 
+/** What comes before the thing itself: "sem leite de coco" is without coconut too. */
+const KINDS: Record<string, RegExp> = {
+  leite: /^(coco|amendoa|soja|aveia|arroz|vaca|cabra)/,
+  farinha: /^(trigo|amendoa|coco|arroz|milho|aveia)/,
+  oleo: /^(coco|amendoim|girassol|palma)/,
+  manteiga: /^(cacau|amendoim)/,
+  doce: /^leite/,
+};
+const PARTS = /^(cobertura|recheio|pepitas|raspas|molho|creme|calda|aroma|essencia|base)$/;
+/** The same where the thing itself comes last: "without coconut milk", "без кокосового молока". In plain letters, so ї is і. */
+const THING = /^(milk|flour|oil|butter|cream|sauce|chips|молока|борошна|муки|масла|оліі)$/;
+
 const FOR = new Set(['para', 'for', plain('для')]);
 const OF = new Set(['da', 'do', 'das', 'dos']);
 const ARTICLES = new Set(['a', 'o', 'as', 'os', 'the', 'my']);
@@ -28,6 +40,15 @@ function split(name: string): Word[] {
     .map((word) => ({ text: plain(word), capital: word.charAt(0) !== word.charAt(0).toLowerCase() }));
 }
 
+/** The last word of what begins here. After sugar and gluten it is the cake again: "sem glúten de chocolate". */
+function endOfThing(words: readonly Word[], start: number): number {
+  const text = words[start]?.text ?? '';
+  const next = words[start + 1]?.text ?? '';
+  const kind = words[start + 2]?.text ?? '';
+  if (next === 'de' && (PARTS.test(text) || KINDS[text]?.test(kind))) return start + 2;
+  return THING.test(next) && !LEFT_OUT.test(text) ? start + 1 : start;
+}
+
 /** Leaves out what a thing is made without: "natas sem açúcar" is cream. */
 function dropMissing(words: readonly Word[]): Word[] {
   const kept: Word[] = [];
@@ -37,7 +58,8 @@ function dropMissing(words: readonly Word[]): Word[] {
     if (WITHOUT.has(text) || ((text === 'no' || text === 'zero' || text === '0') && (LEFT_OUT.test(next) || next === 'added'))) {
       i += 1;
       while (ADDED.has(words[i]?.text ?? '')) i += 1;
-      while (NOR.has(words[i + 1]?.text ?? '')) i += 2;
+      i = endOfThing(words, i);
+      while (NOR.has(words[i + 1]?.text ?? '')) i = endOfThing(words, i + 2);
     } else if (text === 'free' && next !== 'range') {
       kept.pop();
     } else if (text === 'zero') {
