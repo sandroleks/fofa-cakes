@@ -8,8 +8,12 @@ export type Kind = 'cakes' | 'ingredients';
 
 /** `from` is what she saw before. A change that had to wait is only written over that. */
 export type Change =
-  /** `replaces`: a failed change that this one contains, when `after` doesn't name it. */
-  | { type: 'cake'; cake: ShownCake; replaces?: string }
+  /**
+   * `replaces`: a failed change that this one contains, when `after` doesn't name it.
+   * `wasPrice`: only the price is hers, and this is the one she saw before. `merged`:
+   * it has been put on the other device's newer cake.
+   */
+  | { type: 'cake'; cake: ShownCake; replaces?: string; wasPrice?: number | null; merged?: boolean }
   /** `from` is null for a new one. */
   | { type: 'ingredient'; item: Ingredient; from: Ingredient | null }
   | { type: 'settings'; settings: Settings; from: Settings }

@@ -15,6 +15,8 @@ export function phone() {
   const steps: string[] = [];
   /** Set these to make the phone refuse. */
   const refuses = { outbox: false, drafts: false, reading: false };
+  /** What `hold` keeps until `put` is done. */
+  const held = new Map<string, { entry: Entry; instead?: string }>();
   let turn: Promise<unknown> = Promise.resolve();
 
   function close(id: string) {
@@ -25,13 +27,22 @@ export function phone() {
   }
 
   const outbox: Outbox = {
-    load: async () => (refuses.reading ? null : {
-      entries: structuredClone([...entries.values()]).sort((a, b) => a.order - b.order),
-      finished: new Map(finished), broken: [...broken],
-    }),
+    hold: (entry, instead) => {
+      steps.push('hold');
+      held.set(entry.id, structuredClone({ entry, instead }));
+    },
+    load: async () => {
+      if (refuses.reading) return { entries: [], finished: new Map(), broken: [], unreadable: true };
+      for (const { entry, instead } of [...held.values()]) await outbox.put(entry, instead);
+      return {
+        entries: structuredClone([...entries.values()]).sort((a, b) => a.order - b.order),
+        finished: new Map(finished), broken: [...broken],
+      };
+    },
     find: async (id) => (refuses.reading ? null : { entry: structuredClone(entries.get(id)), finished: finished.get(id) }),
     put: async (entry, instead) => {
       if (refuses.outbox) return false;
+      held.delete(entry.id);
       steps.push(entry.failed ? 'failed' : 'put');
       entries.set(entry.id, structuredClone(entry));
       if (instead) close(instead);
@@ -46,7 +57,7 @@ export function phone() {
       entries.delete(id);
       finished.set(id, result);
     },
-    clear: async () => { entries.clear(); finished.clear(); },
+    clear: async () => { entries.clear(); finished.clear(); held.clear(); },
     inTurn: (work) => {
       const mine = turn.then(work);
       turn = mine.catch(() => {});

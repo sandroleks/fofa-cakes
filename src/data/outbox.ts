@@ -6,6 +6,7 @@ import type { Cake, Ingredient, Settings, ShownCake } from '../domain/types';
 import type { Change } from './layers';
 import { onPhone } from './limit';
 import { isCake, isIngredient, isObject, isSettings } from './shape';
+import { shelf } from './shelf';
 
 /** Why a change failed. `theirs` is null when the row was deleted elsewhere. */
 export type Failure =
@@ -39,19 +40,30 @@ export interface Broken {
   cake?: ShownCake;
 }
 
-/** What is stored, sorted. Broken entries stay until `close(id)`. */
+/**
+ * What is stored, sorted. Broken entries stay until `close(id)`. `unreadable`: there
+ * may be more, because the phone didn't answer.
+ */
 export interface Stored {
   entries: Entry[];
   finished: Map<string, Finished>;
   broken: Broken[];
+  unreadable?: boolean;
 }
 
 export interface Outbox {
-  /** Null when it can't be read, which doesn't mean that it is empty. */
-  load(): Promise<Stored | null>;
+  /**
+   * Keeps a change in this very moment, until `put` has: the page can go away before
+   * that is done. `put`, `close` and `finish` end it.
+   */
+  hold(entry: Entry, instead?: string): void;
+  load(): Promise<Stored>;
   /** What another tab may have done with a change meanwhile. Null when it can't be read. */
   find(id: string): Promise<{ entry?: Entry; finished?: Finished } | null>;
-  /** False when this phone can't keep it. `instead`: the change it replaces, which is then closed. */
+  /**
+   * False when this phone can't keep it. `instead`: the change it replaces, which is
+   * then closed. One that has left the outbox already doesn't come back.
+   */
   put(entry: Entry, instead?: string): Promise<boolean>;
   /** Removes a change that won't be sent any more, and leaves a note for other tabs. */
   close(id: string): Promise<void>;
@@ -68,7 +80,8 @@ const KEPT_FOR = 60 * 24 * 60 * 60 * 1000;
 function isChange(value: unknown): value is Change {
   if (!isObject(value)) return false;
   switch (value.type) {
-    case 'cake': return isCake(value.cake);
+    case 'cake':
+      return isCake(value.cake) && (value.wasPrice === undefined || value.wasPrice === null || typeof value.wasPrice === 'number');
     case 'ingredient': return isIngredient(value.item) && (value.from === null || isIngredient(value.from));
     case 'settings': return isSettings(value.settings) && isSettings(value.from);
     case 'remove':
@@ -117,50 +130,84 @@ export function deviceOutbox(accountId: string): Outbox {
   };
   const closed = (): Finished => ({ closed: true, at: Date.now() });
 
+  const held = shelf(`fofa-outbox/${accountId}/`);
+  const store = (entry: Entry, instead?: string) => outbox(async (db) => {
+    await together(db, (rows) => {
+      rows.put(entry, change(entry.id));
+      const note = rows.get(done(entry.id));
+      note.onsuccess = () => { if (note.result) rows.delete(change(entry.id)); };
+      if (instead) settle(rows, instead, closed());
+    });
+    held.drop(entry.id);
+    return true;
+  }, false);
+  const heldNow = () => held.all().map(({ id, value }) => (isObject(value) && isEntry(value.entry)
+    ? { entry: value.entry, instead: typeof value.instead === 'string' ? value.instead : undefined }
+    : { broken: remains(id, isObject(value) ? value.entry : undefined) }));
+
   return {
-    load: () => outbox(async (store) => {
-      const stored: Stored = { entries: [], finished: new Map(), broken: [] };
-      const old: string[] = [];
-      for (const [key, value] of await entries<string, unknown>(store)) {
-        if (key.startsWith(change(''))) {
-          if (isEntry(value)) stored.entries.push(value);
-          else stored.broken.push(remains(key.slice(change('').length), value));
-        } else if (key.startsWith(done(''))) {
-          if (isFinished(value)) stored.finished.set(key.slice(done('').length), value);
-          else old.push(key);
+    hold: (entry, instead) => void held.put(entry.id, { entry, instead }),
+
+    async load() {
+      // First what was only held when the page went away. A change is held before it
+      // is written, so it can't be missed on its way from one to the other.
+      for (const { entry, instead } of heldNow()) if (entry && !(await store(entry, instead))) break;
+      const stored: Stored = await outbox(async (db) => {
+        const found: Stored = { entries: [], finished: new Map(), broken: [] };
+        const old: string[] = [];
+        for (const [key, value] of await entries<string, unknown>(db)) {
+          if (key.startsWith(change(''))) {
+            if (isEntry(value)) found.entries.push(value);
+            else found.broken.push(remains(key.slice(change('').length), value));
+          } else if (key.startsWith(done(''))) {
+            if (isFinished(value)) found.finished.set(key.slice(done('').length), value);
+            else old.push(key);
+          }
+        }
+        if (old.length > 0) await delMany(old, db);
+        return found;
+      }, { entries: [], finished: new Map(), broken: [], unreadable: true });
+      // What IndexedDB doesn't take stays held.
+      for (const { entry, instead, broken } of heldNow()) {
+        if (broken) stored.broken.push(broken);
+        else if (entry && !stored.finished.has(entry.id)) {
+          stored.entries = [...stored.entries.filter(({ id }) => id !== entry.id && id !== instead), entry];
         }
       }
-      if (old.length > 0) await delMany(old, store);
       stored.entries.sort((a, b) => a.order - b.order);
       return stored;
-    }, null),
+    },
 
-    find: (id) => outbox(async (store) => ({
-      entry: await get<Entry>(change(id), store), finished: await get<Finished>(done(id), store),
+    find: (id) => outbox(async (db) => ({
+      entry: await get<Entry>(change(id), db) ?? heldNow().find(({ entry }) => entry?.id === id)?.entry,
+      finished: await get<Finished>(done(id), db),
     }), null),
 
-    put: (entry, instead) => outbox(async (store) => {
-      await together(store, (rows) => {
-        rows.put(entry, change(entry.id));
-        if (instead) settle(rows, instead, closed());
-      });
-      return true;
-    }, false),
+    put: async (entry, instead) => (await store(entry, instead)) || held.put(entry.id, { entry, instead }),
 
-    close: (id) => outbox(async (store) => {
-      try {
-        await together(store, (rows) => settle(rows, id, closed()));
-      } catch {
-        // No room for the note. The change itself must go, or its message would come back.
-        await del(change(id), store);
-      }
-    }, undefined),
+    async close(id) {
+      await outbox(async (db) => {
+        try {
+          await together(db, (rows) => settle(rows, id, closed()));
+        } catch {
+          // No room for the note. The change itself must go, or its message would come back.
+          await del(change(id), db);
+        }
+      }, undefined);
+      held.drop(id);
+    },
 
-    finish: (id, result) => outbox((store) => together(store, (rows) => settle(rows, id, result)), undefined),
+    async finish(id, result) {
+      await outbox((db) => together(db, (rows) => settle(rows, id, result)), undefined);
+      held.drop(id);
+    },
 
-    clear: () => outbox(async (store) => {
-      await delMany((await keys<string>(store)).filter((key) => key.startsWith(`${accountId}/`)), store);
-    }, undefined),
+    async clear() {
+      held.clear();
+      await outbox(async (db) => {
+        await delMany((await keys<string>(db)).filter((key) => key.startsWith(`${accountId}/`)), db);
+      }, undefined);
+    },
 
     async inTurn(work, limit) {
       // Without locks, two tabs may send the same change. The versions still protect her cakes.

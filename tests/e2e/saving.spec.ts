@@ -468,22 +468,20 @@ test('delete, Undo and an immediate edit all arrive', async ({ her: { page, clie
   expect(await stored(client)).toMatchObject({ myPrice: 48, version: cake.version + 3 });
 });
 
-test('offline nothing new is taken, and after reconnecting a save is made', async ({ her: { page, client }, context }) => {
+test('without a connection a change is taken, kept, and saved after reconnecting', async ({ her: { page, client }, context }) => {
   await open(page, client);
   await context.setOffline(true);
   await expect(page.getByText('Read only')).toBeVisible();
   await change(page, { myPrice: 48 });
-  // Not taken, but not lost either: it is a draft now.
-  expect(await outcome(page)).toBe('refused');
-  await expect(row(page)).not.toContainText('48');
-  expect(await onDevice(page)).toContain('"myPrice":48');
-  await page.getByRole('alert').getByRole('button', { name: 'Close' }).tap();
+  expect(await outcome(page)).toBe('waiting');
+  await expect(row(page)).toContainText('48');
+  await expect(notice(page, WAITING)).toBeVisible();
+  expect((await stored(client)).myPrice).not.toBe(48);
 
   await context.setOffline(false);
   await expect(page.getByText('Can save')).toBeVisible();
-  await change(page, { myPrice: 48 });
-  expect(await outcome(page)).toBe('saved');
-  expect((await stored(client)).myPrice).toBe(48);
+  await expect.poll(async () => (await stored(client)).myPrice).toBe(48);
+  await expect(notice(page, WAITING)).toHaveCount(0);
 });
 
 test('“Can’t reach Fofa” goes away by itself when the phone claimed to be online all along', async ({ her: { page, client } }) => {
@@ -529,6 +527,185 @@ test('and Sign out discards it', async ({ her: { page, client } }) => {
   expect((await stored(client)).myPrice).not.toBe(48);
 });
 
+test('what another tab stores while she signs out goes too', async ({ her: { page, client, account } }) => {
+  await open(page, client);
+  // After the first clearing, and before signing out is done.
+  await page.route('**/auth/v1/logout*', async (route) => {
+    await page.evaluate((id) => new Promise<void>((resolve) => {
+      localStorage.setItem(`fofa-outbox/${id}/late`, 'Late');
+      localStorage.setItem(`fofa-typed/${id}/late`, 'Late');
+      const open = indexedDB.open('fofa-outbox');
+      open.onsuccess = () => {
+        const write = open.result.transaction('changes', 'readwrite');
+        write.objectStore('changes').put('Late', `${id}/change/late`);
+        write.oncomplete = () => { open.result.close(); resolve(); };
+      };
+    }), account.id);
+    await route.continue();
+  });
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const loggedOut = page.waitForResponse('**/auth/v1/logout*');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await loggedOut;
+  await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
+  await expect.poll(async () => (await onDevice(page)).includes('Late')).toBe(false);
+});
+
+test.describe('a price', () => {
+  const FIELD = `?price&cake=${encodeURIComponent(CAKE)}&every=1000`;
+  const field = (page: Page) => page.getByLabel('Her price');
+  const unfinished = (page: Page) => page.getByRole('group', { name: 'Not finished' });
+  const question = (page: Page) => page.getByRole('group', { name: 'Which price' });
+
+  /** With 65 as the price, and the field open. */
+  async function openPrice(page: Page, client: SupabaseClient) {
+    await seed(client, 'sample');
+    await otherPhoneSets(client, { my_price: 65 });
+    await ready(page, FIELD);
+    await expect(field(page)).toHaveValue('65');
+    return (await stored(client)).version;
+  }
+  const type = async (page: Page, text: string) => {
+    await field(page).tap();
+    await field(page).fill('');
+    await field(page).pressSequentially(text);
+  };
+
+  for (const [how, leave] of [
+    ['a reload', async (page: Page) => { await page.reload(); return page; }],
+    ['a closed tab', async (page: Page) => {
+      const next = await page.context().newPage();
+      await page.close();
+      return next;
+    }],
+  ] as const) {
+    test(`half typed survives ${how}, is not sent by itself, and is asked about`, async ({ her: { page, client } }) => {
+      const version = await openPrice(page, client);
+      await type(page, '7');
+      const next = await leave(page);
+      await ready(next, FIELD);
+      await expect(unfinished(next)).toContainText(`Use 7 for ${CAKE}`);
+      await expect(field(next)).toHaveValue('65');
+      expect(await stored(client)).toMatchObject({ myPrice: 65, version });
+      // She meant 75.
+      await type(next, '75');
+      await expect(unfinished(next)).toHaveCount(0);
+      await field(next).press('Tab');
+      await expect.poll(async () => (await stored(client)).myPrice).toBe(75);
+      await ready(next, FIELD);
+      await expect(field(next)).toHaveValue('75');
+      await expect(unfinished(next)).toHaveCount(0);
+    });
+  }
+
+  test('half typed is dropped, or used, when she says so', async ({ her: { page, client } }) => {
+    await openPrice(page, client);
+    await type(page, '7');
+    await page.reload();
+    await unfinished(page).getByRole('button', { name: 'Leave it' }).press('Enter');
+    await expect(unfinished(page)).toHaveCount(0);
+    await type(page, '8');
+    await page.reload();
+    await unfinished(page).getByRole('button', { name: 'Use 8' }).press('Enter');
+    await expect(unfinished(page)).toHaveCount(0);
+    await expect.poll(async () => (await stored(client)).myPrice).toBe(8);
+  });
+
+  test('done, and the page gone in the same moment: saved once at the next start', async ({ her: { page, client } }) => {
+    const version = await openPrice(page, client);
+    await page.evaluate((name) => {
+      // The last moment there is. A write to IndexedDB that begins here is lost.
+      window.addEventListener('pagehide', () => {
+        const { workspace, save } = window.fofa;
+        void save.price(workspace.cakes.find((cake) => cake.name === name)!, 75);
+      });
+    }, CAKE);
+    await page.reload();
+    await expect.poll(async () => (await stored(client)).myPrice).toBe(75);
+    await expect(row(page)).toContainText('75');
+    await page.reload();
+    await expect(row(page)).toContainText(`version ${version + 1}`);
+    expect((await stored(client)).version).toBe(version + 1);
+  });
+
+  test('the signal goes in the middle: she finishes it, and it is saved later, also after a restart', async ({ her: { page, client }, context }) => {
+    const version = await openPrice(page, client);
+    await expect.poll(async () => (await onDevice(page)).includes(CAKE)).toBe(true);
+    await type(page, '7');
+    await cutOff(page);
+    await context.setOffline(true);
+    await expect(page.getByText('Read only')).toBeVisible();
+    await field(page).pressSequentially('5');
+    await field(page).press('Tab');
+    await expect(row(page)).toContainText('75');
+    expect(await stored(client)).toMatchObject({ myPrice: 65, version });
+    await context.setOffline(false);
+    // The app itself loads again, but not her data.
+    await page.reload();
+    await expect(row(page)).toContainText('75');
+    await reconnect(page);
+    await expect.poll(async () => stored(client)).toMatchObject({ myPrice: 75, version: version + 1 });
+  });
+
+  test('going to another app does not finish it', async ({ her: { page, client } }) => {
+    const version = await openPrice(page, client);
+    await type(page, '7');
+    // What a browser does then: the field stays the active element.
+    await field(page).evaluate((input) => { input.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+    await field(page).pressSequentially('5');
+    await field(page).press('Tab');
+    await expect.poll(async () => stored(client)).toMatchObject({ myPrice: 75, version: version + 1 });
+  });
+
+  test('changed on both devices: the question is there again after a restart, until it is answered', async ({ her: { page, client } }) => {
+    await openPrice(page, client);
+    await type(page, '75');
+    await otherPhoneSets(client, { my_price: 70, description: 'Theirs' });
+    await field(page).press('Tab');
+    await expect(question(page)).toContainText('My price: 75');
+    await expect(question(page)).toContainText('Other device: 70');
+    await page.reload();
+    await expect(question(page)).toContainText('My price: 75');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await question(page).getByRole('button', { name: 'My price' }).press('Enter');
+    await expect(question(page)).toHaveCount(0);
+    await expect.poll(async () => stored(client)).toMatchObject({ myPrice: 75, description: 'Theirs' });
+    await ready(page, FIELD);
+    await expect(field(page)).toHaveValue('75');
+    await expect(question(page)).toHaveCount(0);
+  });
+
+  test('Undo asks instead of overwriting a newer price from the other device', async ({ her: { page, client } }) => {
+    await openPrice(page, client);
+    await type(page, '75');
+    await field(page).press('Tab');
+    const undo = page.getByRole('button', { name: 'Undo price' });
+    await expect(undo).toBeVisible();
+    await otherPhoneSets(client, { my_price: 70 });
+    await undo.press('Enter');
+    await expect(question(page)).toContainText('My price: 65');
+    expect((await stored(client)).myPrice).toBe(70);
+    await question(page).getByRole('button', { name: 'Other device: 70' }).press('Enter');
+    await expect(question(page)).toHaveCount(0);
+    await expect(field(page)).toHaveValue('70');
+    expect((await stored(client)).myPrice).toBe(70);
+  });
+
+  test('signing out asks about one that is half typed, and removes it', async ({ her: { page, client } }) => {
+    await openPrice(page, client);
+    await type(page, '7');
+    await page.reload();
+    await expect(unfinished(page)).toBeVisible();
+    const sheet = await askToSignOut(page);
+    await expect(sheet).toContainText(`You have unsaved changes to ${CAKE}. Sign out and lose them?`);
+    await sheet.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
+    await expect.poll(async () => (await onDevice(page)).includes(CAKE)).toBe(false);
+    expect((await stored(client)).myPrice).toBe(65);
+  });
+});
+
 test('a waiting change is never sent as whoever signed in next', async ({ her: { page, client, account } }) => {
   await open(page, client);
   await page.route(SAVE, abort);
@@ -557,7 +734,14 @@ test('a waiting change is never sent as whoever signed in next', async ({ her: {
 
 test('when the phone refuses storage, it says to keep the app open', async ({ her: { page, client } }) => {
   await seed(client, 'sample');
-  await page.addInitScript(() => { indexedDB.open = () => { throw new Error('No storage here.'); }; });
+  await page.addInitScript(() => {
+    indexedDB.open = () => { throw new Error('No storage here.'); };
+    const { setItem } = Storage.prototype;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('fofa-') && this === localStorage) throw new Error('No storage here.');
+      setItem.call(this, key, value);
+    };
+  });
   await ready(page);
   // Nothing is on its way, so there is nothing to keep it open for.
   const unread = notice(page, 'Couldn’t read the changes kept on this phone.');

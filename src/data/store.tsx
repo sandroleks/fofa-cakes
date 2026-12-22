@@ -17,14 +17,18 @@ import { dropStoredSession, forgetRefreshFailure, storedUserId, supabase } from 
 import { dropAllDrafts, dropDraft, dropIfSame, keepDraft, readDrafts } from './drafts';
 import { withLimit } from './limit';
 import { deviceOutbox } from './outbox';
+import type { PriceQuestion } from './conflicts';
 import type { Report, SaveProblem } from './reports';
 import { createSaver, UNREADABLE, type Saver, type SaveState } from './saver';
 import { sendChange } from './send';
+import { dropAllTyped, dropTyped, keepTyped, readTyped, typedFor, type Typed } from './typed';
 import { isMember, loadWorkspace, type Workspace } from './workspace';
 
 export type { Kind } from './layers';
 export { explain, type Report, type SaveOutcome, type SaveProblem } from './reports';
+export type { PriceQuestion } from './conflicts';
 export type { SaveState } from './saver';
+export type { Typed } from './typed';
 
 /** How long a remembered account is shown without any notice while its session is checked. */
 const QUIET = 3000;
@@ -161,6 +165,10 @@ interface Store {
   notice: 'offline' | 'unreachable' | null;
   saveState: SaveState;
   reports: readonly Report[];
+  /** Prices she was typing when Fofa was closed. */
+  left: readonly Typed[];
+  /** She types one of them again, or it is settled. */
+  dropLeft(cakeId: string): void;
   /** True when her data was read again. */
   refresh(): Promise<boolean>;
   retry(): Promise<void>;
@@ -277,10 +285,11 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
     };
   }, [saver]);
   // Before any effect of a screen, which may save as soon as `canSave` says so.
+  // A change is taken without a connection too: she may finish what she began.
   useLayoutEffect(() => {
-    saver.setAllowed(canSave);
+    saver.setAllowed(!leaving && !stranger);
     saver.setSending(canSave, held);
-  }, [saver, canSave, held]);
+  }, [saver, canSave, held, leaving, stranger]);
 
   const failed = member.isError || query.isError;
   const notice: Store['notice'] =
@@ -333,12 +342,33 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
     await client.cancelQueries();
     // She has confirmed that waiting changes are lost.
     await saver.discard();
+    dropAllTyped(account.id);
     await who.leave();
-  }, [client, saver, who]);
+    // Another tab may have stored something before it heard about this.
+    await saver.discard();
+    await dropAllDrafts(account.id);
+    dropAllTyped(account.id);
+  }, [client, saver, who, account.id]);
+
+  const [typed, setTyped] = useState<readonly Typed[]>(() => typedFor(account.id));
+  const dropLeft = useCallback((cakeId: string) => setTyped((all) => (
+    all.some(({ cake }) => cake.id === cakeId) ? all.filter(({ cake }) => cake.id !== cakeId) : all)), []);
+  const cakes = view?.cakes;
+  // Not what the cake costs already: it was saved in the moment she left.
+  const left = useMemo(() => typed.filter(({ cake, price }) =>
+    cakes?.find((item) => item.id === cake.id)?.myPrice !== price), [typed, cakes]);
+
+  useEffect(() => {
+    for (const { cake, price } of typed) {
+      if (cakes?.find((item) => item.id === cake.id)?.myPrice !== price) continue;
+      dropTyped(account.id, cake.id);
+      dropLeft(cake.id);
+    }
+  }, [typed, cakes, account.id, dropLeft]);
 
   const store = useMemo<Store>(
-    () => ({ account, canSave, workspace, saver, notice, saveState, reports, refresh, retry, signOut }),
-    [account, canSave, workspace, saver, notice, saveState, reports, refresh, retry, signOut],
+    () => ({ account, canSave, workspace, saver, notice, saveState, reports, left, dropLeft, refresh, retry, signOut }),
+    [account, canSave, workspace, saver, notice, saveState, reports, left, dropLeft, refresh, retry, signOut],
   );
 
   let content = children;
@@ -383,7 +413,10 @@ export function useWorkspace(): WorkspaceValue {
   return workspace;
 }
 
-/** `canSave` is false without a connection: disable what would save. */
+/**
+ * `canSave`: she may start to change something. False without a connection. What she
+ * has begun she may always finish, correct or undo: `useSave` takes it at any time.
+ */
 export function useAccount(): { account: Account; canSave: boolean } {
   const { account, canSave } = useStore();
   return useMemo(() => ({ account, canSave }), [account, canSave]);
@@ -401,25 +434,70 @@ export interface SaveOptions {
  * there. Her version of a cake that failed is always kept as a draft.
  */
 export function useSave() {
-  const { saver } = useStore();
-  const here = useRef(false);
+  const { saver, account, dropLeft } = useStore();
+  const [screen] = useState(() => ({}));
   useEffect(() => {
-    here.current = true;
-    return () => { here.current = false; };
-  }, []);
+    saver.enter(screen);
+    return () => saver.leave(screen);
+  }, [saver, screen]);
   return useMemo(() => {
-    const whileHere = ({ onProblem }: SaveOptions) => onProblem && ((problem: SaveProblem) => {
-      if (here.current) onProblem(problem);
-      return here.current;
-    });
+    const whileHere = ({ onProblem }: SaveOptions) => onProblem && { screen, onProblem };
     return {
       cake: (cake: ShownCake, options: SaveOptions = {}) => saver.cake(cake, whileHere(options)),
+      /**
+       * The price she chose, once she is done typing it, or takes one back. `from` is the
+       * cake as it was when she began; for Undo, the one the save returned. Ends `useTyping`.
+       * What another device changed about the rest stays. When it changed the price too,
+       * nothing is overwritten: see `usePriceQuestions`.
+       */
+      price: (from: ShownCake, price: number | null) => {
+        const outcome = saver.price(from, price);
+        // Only now: the change itself is safe on the phone.
+        dropTyped(account.id, from.id);
+        dropLeft(from.id);
+        return outcome;
+      },
+      /** The stored version after all: the problem of `mine` is settled, and its draft goes. */
+      giveUp: (mine: ShownCake) => saver.giveUp(mine),
       /** Her version after all, over the one `changed-elsewhere` returned. */
       keepMine: (mine: ShownCake, theirs: Cake | null, options: SaveOptions = {}) =>
         saver.keepMine(mine, theirs, whileHere(options)),
       ingredient: saver.ingredient, settings: saver.settings, remove: saver.remove, restore: saver.restore,
     };
-  }, [saver]);
+  }, [saver, screen, account.id, dropLeft]);
+}
+
+/**
+ * For a price field, while she types. Nothing here is ever sent: "7" may be the
+ * beginning of "75". Only `save.price` says that she is done.
+ */
+export function useTyping() {
+  const { account, left, dropLeft } = useStore();
+  return useMemo(() => ({
+    /** Typed before Fofa was last closed, and never finished. Ask her, and call `save.price` or `drop`. */
+    left,
+    /** With every change of the field, whatever is in it. False when this phone can't keep it. */
+    keep(from: ShownCake, price: number | null): boolean {
+      dropLeft(from.id);
+      return keepTyped(account.id, from, price);
+    },
+    /** She goes back to the price it had. */
+    drop(cakeId: string): void {
+      dropLeft(cakeId);
+      dropTyped(account.id, cakeId);
+    },
+  }), [account.id, left, dropLeft]);
+}
+
+/**
+ * Prices that another device changed too, oldest first, also from before a restart.
+ * Answer with `save.keepMine(mine, theirs)` or `save.giveUp(mine)`; until then a
+ * question stays. While no screen uses this, the shell reports them.
+ */
+export function usePriceQuestions(): readonly PriceQuestion[] {
+  const { saver } = useStore();
+  useEffect(() => saver.askPrices(), [saver]);
+  return useSyncExternalStore(saver.subscribe, saver.questions);
 }
 
 /** What is still on its way. */
@@ -445,9 +523,11 @@ export function useSignOut() {
   /** What signing out would lose: drafts, and changes that aren't saved. */
   const unsaved = useCallback(async () => {
     const [stored] = await Promise.all([readDrafts(account.id), saver.start()]);
+    const { typed, damaged } = readTyped(account.id);
     const names = [
       ...(stored?.drafts ?? []).map((draft) => draft.cake.name.trim() || 'a new cake'),
-      ...(!stored || stored.damaged > 0 ? [UNREADABLE] : []),
+      ...typed.map(({ cake }) => cake.name.trim() || 'a new cake'),
+      ...(!stored || stored.damaged + damaged > 0 ? [UNREADABLE] : []),
       ...saver.unsaved(),
     ];
     return [...new Set(names)];

@@ -13,6 +13,7 @@ import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { sameCake } from '../domain/recipe';
 import { bareCake, type Cake, type Ingredient, type Settings, type ShownCake } from '../domain/types';
 import type { Result } from './changes';
+import { madeFrom, questionOf, rebased, supersedes, type CakeChange, type PriceQuestion } from './conflicts';
 import { confirm, lay, rowOf, type Change, type Kind } from './layers';
 import type { Entry, Failure, Finished, Outbox } from './outbox';
 import {
@@ -20,8 +21,11 @@ import {
 } from './reports';
 import type { Workspace } from './workspace';
 
-/** Tells the screen about a problem, now or later. False when nobody is there any more. */
-export type Take = (problem: SaveProblem) => boolean;
+/** A screen that deals with a problem itself, now or later, for as long as it is there (`enter`). */
+export interface Taker {
+  screen: object;
+  onProblem(problem: SaveProblem): void;
+}
 
 export interface SaveState {
   kind: 'idle' | 'saving' | 'waiting';
@@ -73,27 +77,12 @@ interface Item extends Entry {
   /** Settles when it has been written to this phone, or can't be. */
   written: Promise<unknown>;
   callers: ((outcome: SaveOutcome) => void)[];
-  take?: Take;
-  /** The shell tells her that it failed. */
-  reported: boolean;
-}
-
-/**
- * The changes a cake change was made from. Two cake changes can stand side by side,
- * made from the same old copy, so a newer one says nothing about an older one unless
- * it was made from it: only then does it contain it.
- */
-const madeFrom = (change: Extract<Change, { type: 'cake' }>): string[] =>
-  [change.cake.after, change.replaces].filter((id) => id !== undefined);
-
-/**
- * Whether a failed change no longer matters once `newer` has an outcome. For anything
- * but a cake the whole row is replaced each time, so the newest one is what she wants.
- */
-function supersedes(newer: Item, older: Item): boolean {
-  if (!older.failed || rowOf(newer.change) !== rowOf(older.change)) return false;
-  if (newer.change.type === 'cake') return madeFrom(newer.change).includes(older.id);
-  return older.change.type !== 'cake' && older.order < newer.order;
+  taker?: Taker;
+  /** It has failed and everything is kept: now someone has to tell her. */
+  told: boolean;
+  /** `taker` does. Once that screen is gone, the shell does. */
+  taken?: boolean;
+  question?: PriceQuestion;
 }
 
 export type Saver = ReturnType<typeof createSaver>;
@@ -127,6 +116,11 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
   let revision = 0;
   let state: SaveState = { kind: 'idle', names: [], kept: true, unreadable };
   let reports: readonly Report[] = [];
+  let questions: readonly PriceQuestion[] = [];
+  /** The screens that are there, of those that take problems. */
+  const screens = new Set<object>();
+  /** How many screens ask her about prices. */
+  let askers = 0;
   let seen: { base: Workspace; revision: number; view: Workspace } | undefined;
 
   const pending = () => queue.filter((item) => !item.failed);
@@ -140,7 +134,15 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
       kept: waiting.every((item) => item.kept),
       unreadable,
     };
-    reports = [...broken, ...queue.filter((item) => item.reported).map(reportOf)];
+    const failed = queue.filter((item) => item.told);
+    // The same object each time, so that a screen can go by it.
+    failed.forEach((item) => { item.question ??= questionOf(item); });
+    reports = [...broken, ...failed.filter(({ taken, taker, question }) =>
+      !(taken && screens.has(taker!.screen)) && !(question && askers > 0)).map(reportOf)];
+    // A newer price that is still on its way contains an older one, and speaks for both.
+    const open = failed.filter(({ id }) => !queue.some(({ told, change }) => !told && madeFrom(change).includes(id)))
+      .flatMap(({ question }) => question ?? []);
+    if (open.length !== questions.length || open.some((one, index) => one !== questions[index])) questions = open;
     listeners.forEach((listener) => listener());
   }
 
@@ -168,12 +170,13 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     return seen.view;
   }
 
+  const entryOf = ({ id, order, at, name, change, failed }: Item): Entry => ({ id, order, at, name, change, failed });
+
   /** `instead`: the change it replaces, which leaves the phone in the same moment. */
   async function write(item: Item, instead?: string): Promise<void> {
     // Not one that was closed meanwhile, or it would come back.
     if (discarded || !queue.includes(item)) return;
-    const { id, order, at, name, change, failed } = item;
-    const kept = await outbox.put({ id, order, at, name, change, failed }, instead);
+    const kept = await outbox.put(entryOf(item), instead);
     if (item.kept === kept) return;
     item.kept = kept;
     emit();
@@ -187,24 +190,28 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
   }
 
   /** Shows a change at once, writes it to the phone, and sends it when its turn comes. */
-  function add(change: Change, name: string, take?: Take, id: string = crypto.randomUUID()): Promise<SaveOutcome> {
+  function add(change: Change, name: string, taker?: Taker, id: string = crypto.randomUUID()): Promise<SaveOutcome> {
     return new Promise((resolve) => {
       const mayAdd = allowed && !stopped;
       const older = mayAdd ? replaceable(change) : undefined;
+      // Made from a failed change: that one is answered now, also if this one has to wait.
+      const answered = mayAdd ? queue.find((other) => other.failed && madeFrom(change).includes(other.id)) : undefined;
       const item: Item = {
-        id, name, take, at: new Date().toISOString(),
+        id, name, taker, at: new Date().toISOString(),
         order: older?.order ?? Math.max(Date.now(), (queue.at(-1)?.order ?? 0) + 1),
         change: older ? { ...change, from: (older.change as { from: unknown }).from } as Change : change,
         callers: [...(older?.callers ?? []), resolve],
         fresh: sending && !stuck && pending().every((other) => other.fresh),
-        sent: false, kept: true, written: Promise.resolve(), reported: false,
+        sent: false, kept: true, written: Promise.resolve(), told: false,
       };
-      queue = older ? queue.map((other) => (other === older ? item : other)) : [...queue, item];
+      queue = older ? queue.map((other) => (other === older ? item : other)) : [...queue.filter((other) => other !== answered), item];
       if (!mayAdd) {
-        void fail(item, { kind: 'refused', message: explain(null) });
+        void fail(item, { kind: 'refused', message: explain({ code: 'not_allowed' }) });
         return;
       }
-      item.written = write(item, older?.id);
+      const instead = older?.id ?? answered?.id;
+      outbox.hold(entryOf(item), instead);
+      item.written = write(item, instead).then(() => { if (!sending) tellWaiting(); });
       emit();
       void drain();
     });
@@ -309,9 +316,22 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
       return false;
     }
     if (outcome.kind === 'saved') await finish(item, outcome);
-    else await fail(item, outcome);
+    else {
+      const onTheirs = outcome.kind === 'changed-elsewhere' ? rebased(item.change, outcome.theirs) : undefined;
+      if (onTheirs) await rebase(item, onTheirs, (outcome as { theirs: Cake }).theirs);
+      else await fail(item, outcome);
+    }
     void queryClient.invalidateQueries({ queryKey: key });
     return true;
+  }
+
+  /** Her price goes on the other device's cake. It is sent once more, unless they chose the same. */
+  async function rebase(item: Item, change: CakeChange, theirs: Cake): Promise<void> {
+    await accept(item, { kind: 'changed-elsewhere', theirs });
+    item.change = change;
+    if (theirs.myPrice === change.cake.myPrice) await finish(item, { kind: 'saved', version: theirs.version });
+    else await write(item);
+    emit();
   }
 
   /** Puts an answer into the confirmed copy. A fetch that started before it would bring the old value back. */
@@ -321,7 +341,10 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
   }
 
   async function finish(item: Item, result: Extract<Result, { kind: 'saved' }>): Promise<void> {
-    const done = { version: result.version, at: Date.now() };
+    // Copies made from a merged change don't hold what the other device changed, so
+    // they must not get its version: the database then refuses them.
+    const merged = item.change.type === 'cake' && item.change.merged;
+    const done = { version: merged ? undefined : result.version, at: Date.now() };
     finished.set(item.id, done);
     await outbox.finish(item.id, done);
     await accept(item, result);
@@ -350,12 +373,11 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     const problem: SaveProblem = failure.kind === 'changed-elsewhere' && mine
       ? { kind: failure.kind, mine, theirs: failure.theirs as Cake | null }
       : { kind: 'refused', message: failure.kind === 'refused' ? failure.message : reportOf(item).text, mine };
-    // The shell also tells her when the phone couldn't keep her cake.
-    if (take(item, problem) && (!mine || item.failed.draft)) await close(item.id);
-    else {
-      item.reported = true;
-      emit();
-    }
+    // The shell also tells her when the phone couldn't keep her cake. It stays in the
+    // outbox either way, until she has answered: she may close the app first.
+    item.taken = take(item, problem) && (!mine || item.failed.draft);
+    item.told = true;
+    emit();
     tell(item, problem);
   }
 
@@ -400,11 +422,15 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
   /** A change that won't be sent any more, and that she needn't hear about again. */
   async function close(id: string): Promise<void> {
     if (discarded) return;
+    forget(id);
+    await outbox.close(id);
+  }
+
+  function forget(id: string) {
     finished.set(id, { closed: true, at: Date.now() });
     queue = queue.filter((item) => item.id !== id);
     broken = broken.filter((report) => report.id !== id);
     emit();
-    await outbox.close(id);
   }
 
   const tell = (item: Item, outcome: SaveOutcome) => item.callers.forEach((caller) => caller(outcome));
@@ -412,7 +438,9 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
   /** A screen that fails to take a problem hasn't taken it. */
   function take(item: Item, problem: SaveProblem): boolean {
     try {
-      return item.take?.(problem) ?? false;
+      if (!item.taker || !screens.has(item.taker.screen)) return false;
+      item.taker.onProblem(problem);
+      return true;
     } catch (error) {
       console.error(error);
       return false;
@@ -425,25 +453,23 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
   async function merge(): Promise<void> {
     const stored = await outbox.load();
     if (discarded) return;
-    unreadable = stored === null;
-    if (stored) {
-      stored.finished.forEach((note, id) => finished.set(id, note));
-      // Closed in another tab.
-      queue = queue.filter((item) => !(item.failed && finished.get(item.id)?.closed));
-      // One that left the outbox while it was being read is known by its note.
-      const isNew = ({ id }: { id: string }) => !finished.has(id) && !itemOf(id) && !broken.some((report) => report.id === id);
-      const added = stored.entries.filter(isNew).map((entry): Item => ({
-        ...entry, fresh: false, sent: true, kept: true, written: Promise.resolve(), callers: [], reported: Boolean(entry.failed),
-      }));
-      if (added.length > 0) queue.forEach((item) => { item.fresh = false; });
-      queue = [...added, ...queue].sort((a, b) => a.order - b.order);
-      emit();
-      const damaged = await Promise.all(stored.broken.filter(isNew).map(async ({ id, name, cake }) => {
-        const draft = cake && await drafts.keep({ ...cake, after: id }, id, new Date().toISOString());
-        return brokenReport(id, name, draft ? cake.id : undefined);
-      }));
-      broken = [...broken, ...damaged];
-    }
+    unreadable = Boolean(stored.unreadable);
+    stored.finished.forEach((note, id) => finished.set(id, note));
+    // Closed in another tab.
+    queue = queue.filter((item) => !(item.failed && finished.get(item.id)?.closed));
+    // One that left the outbox while it was being read is known by its note.
+    const isNew = ({ id }: { id: string }) => !finished.has(id) && !itemOf(id) && !broken.some((report) => report.id === id);
+    const added = stored.entries.filter(isNew).map((entry): Item => ({
+      ...entry, fresh: false, sent: true, kept: true, written: Promise.resolve(), callers: [], told: Boolean(entry.failed),
+    }));
+    if (added.length > 0) queue.forEach((item) => { item.fresh = false; });
+    queue = [...added, ...queue].sort((a, b) => a.order - b.order);
+    emit();
+    const damaged = await Promise.all(stored.broken.filter(isNew).map(async ({ id, name, cake }) => {
+      const draft = cake && await drafts.keep({ ...cake, after: id }, id, new Date().toISOString());
+      return brokenReport(id, name, draft ? cake.id : undefined);
+    }));
+    broken = [...broken, ...damaged];
     ready = true;
     emit();
   }
@@ -454,17 +480,32 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
 
   /** Each promise settles after the first try, and never rejects. */
   const changes = {
-    cake: (cake: ShownCake, onProblem?: Take) => add({ type: 'cake', cake }, nameOrNew(cake), onProblem),
+    cake: (cake: ShownCake, taker?: Taker) => add({ type: 'cake', cake }, nameOrNew(cake), taker),
+
+    /**
+     * Only her price; the rest stays as it is stored. `from` is the cake as it was when
+     * she began, or, for Undo, as the save returned it. When the price has changed since
+     * then, the database refuses the old version, and she is asked.
+     */
+    price(from: ShownCake, price: number | null): Promise<SaveOutcome> {
+      const now = shown('cakes', from.id) as ShownCake | undefined;
+      const base = now?.myPrice === from.myPrice ? now : from;
+      return add({ type: 'cake', cake: { ...base, myPrice: price }, wasPrice: from.myPrice }, nameOrNew(from));
+    },
 
     /** Her version after all, over the one `changed-elsewhere` returned. */
-    keepMine(mine: ShownCake, theirs: Cake | null, onProblem?: Take): Promise<SaveOutcome> {
+    keepMine(mine: ShownCake, theirs: Cake | null, taker?: Taker): Promise<SaveOutcome> {
       const cake = bareCake(mine);
       const replaces = mine.after;
-      if (theirs) return add({ type: 'cake', cake: { ...cake, version: theirs.version }, replaces }, nameOrNew(mine), onProblem);
+      if (theirs) {
+        // The answer to a question about a price is again only about the price.
+        const wasPrice = questions.some(({ id }) => id === replaces) ? theirs.myPrice : undefined;
+        return add({ type: 'cake', cake: { ...cake, version: theirs.version }, replaces, wasPrice }, nameOrNew(mine), taker);
+      }
       // Deleted elsewhere: brought back first, and then hers over whatever that was.
       const back = crypto.randomUUID();
       void add({ type: 'restore', kind: 'cakes', id: mine.id, over: true }, nameOrNew(mine), undefined, back);
-      return add({ type: 'cake', cake: { ...cake, after: back }, replaces }, nameOrNew(mine), onProblem);
+      return add({ type: 'cake', cake: { ...cake, after: back }, replaces }, nameOrNew(mine), taker);
     },
 
     ingredient: (item: Ingredient) => add(
@@ -504,6 +545,36 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
         listeners.delete(listener);
         unsubscribe();
       };
+    },
+
+    /** Prices that another device changed too, oldest first. Also from before a restart. */
+    questions: () => questions,
+    /** A screen that asks about them is there, until it calls what this returns. Without one, the shell reports them. */
+    askPrices(): () => void {
+      askers += 1;
+      emit();
+      return () => {
+        askers -= 1;
+        emit();
+      };
+    },
+    enter(screen: object) {
+      screens.add(screen);
+    },
+    /** Problems that it took and that aren't settled go back to the shell. */
+    leave(screen: object) {
+      screens.delete(screen);
+      emit();
+    },
+
+    /** She gives up her version for the stored one: its problem is settled, and its draft goes. */
+    async giveUp({ id: cakeId, after: id }: ShownCake): Promise<void> {
+      // Never something that is still on its way.
+      if (id === undefined || pending().some((item) => item.id === id)) return;
+      forget(id);
+      await drafts.drop(cakeId, id);
+      // Last, so that she is asked again if the app closes in between.
+      if (!discarded) await outbox.close(id);
     },
 
     /** She closed a message, or keeps the other device's value. A draft stays. */
@@ -561,7 +632,7 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
       if (unreadable) await read();
       void drain();
       for (const item of queue) {
-        if (item.reported && item.change.type === 'cake' && !item.failed!.draft) await keep(item);
+        if (item.told && item.change.type === 'cake' && !item.failed!.draft) await keep(item);
       }
       emit();
     },
