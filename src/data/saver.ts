@@ -10,6 +10,7 @@
 //                               the caller or the shell tells her
 //   unknown (no clear answer)   it stays, and is sent again later
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
+import { sameCake } from '../domain/recipe';
 import { bareCake, type Cake, type Ingredient, type Settings, type ShownCake } from '../domain/types';
 import type { Result } from './changes';
 import { confirm, lay, rowOf, type Change, type Kind } from './layers';
@@ -37,6 +38,8 @@ export interface SaverOptions {
   drafts: {
     keep(cake: ShownCake, source: string, changedAt: string): Promise<boolean>;
     drop(cakeId: string, source: string): Promise<void>;
+    /** Every draft of a cake. */
+    of(cakeId: string): Promise<{ cake: ShownCake; source: string }[]>;
   };
   /** Whether the signed-in user is still the one these changes belong to. */
   owner(): Promise<boolean>;
@@ -56,9 +59,15 @@ type Outcome = Result | Extract<Failure, { kind: 'refused' }> | { kind: 'unknown
 const UNKNOWN: Outcome = { kind: 'unknown' };
 
 interface Item extends Entry {
-  /** It hasn't had to wait yet, so its first try is a plain write. */
+  /**
+   * About how to send it: nothing has kept it waiting, so its first try is a plain
+   * write. False from the moment it had to wait, even if it was never sent.
+   */
   fresh: boolean;
-  /** It may have reached the database, so a newer change can't take its place. */
+  /**
+   * About replacing it: it may have reached the database, so a newer change can't
+   * take its place. A change can be both fresh and sent, or neither.
+   */
   sent: boolean;
   kept: boolean;
   /** Settles when it has been written to this phone, or can't be. */
@@ -69,14 +78,22 @@ interface Item extends Entry {
   reported: boolean;
 }
 
-/** The failed changes a cake change was made from. It contains them. */
-const madeFrom = ({ change }: Entry): (string | undefined)[] =>
-  (change.type === 'cake' ? [change.cake.after, change.replaces] : []);
+/**
+ * The changes a cake change was made from. Two cake changes can stand side by side,
+ * made from the same old copy, so a newer one says nothing about an older one unless
+ * it was made from it: only then does it contain it.
+ */
+const madeFrom = (change: Extract<Change, { type: 'cake' }>): string[] =>
+  [change.cake.after, change.replaces].filter((id) => id !== undefined);
 
-/** Whether a failed change no longer matters once `newer` has an outcome. */
+/**
+ * Whether a failed change no longer matters once `newer` has an outcome. For anything
+ * but a cake the whole row is replaced each time, so the newest one is what she wants.
+ */
 function supersedes(newer: Item, older: Item): boolean {
-  if (!older.failed || newer.order <= older.order || rowOf(newer.change) !== rowOf(older.change)) return false;
-  return newer.change.type === 'cake' ? madeFrom(newer).includes(older.id) : older.change.type !== 'cake';
+  if (!older.failed || rowOf(newer.change) !== rowOf(older.change)) return false;
+  if (newer.change.type === 'cake') return madeFrom(newer.change).includes(older.id);
+  return older.change.type !== 'cake' && older.order < newer.order;
 }
 
 export type Saver = ReturnType<typeof createSaver>;
@@ -151,11 +168,12 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     return seen.view;
   }
 
-  async function write(item: Item): Promise<void> {
+  /** `instead`: the change it replaces, which leaves the phone in the same moment. */
+  async function write(item: Item, instead?: string): Promise<void> {
     // Not one that was closed meanwhile, or it would come back.
     if (discarded || !queue.includes(item)) return;
     const { id, order, at, name, change, failed } = item;
-    const kept = await outbox.put({ id, order, at, name, change, failed });
+    const kept = await outbox.put({ id, order, at, name, change, failed }, instead);
     if (item.kept === kept) return;
     item.kept = kept;
     emit();
@@ -186,8 +204,7 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
         void fail(item, { kind: 'refused', message: explain(null) });
         return;
       }
-      // The older one leaves the phone only once this one is on it.
-      item.written = write(item).then(() => (older && item.kept ? outbox.remove(older.id) : undefined));
+      item.written = write(item, older?.id);
       emit();
       void drain();
     });
@@ -223,13 +240,18 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     if (stopped || !sending || !queue.includes(item)) return false;
     if (found?.entry?.failed) return settle(item, found.entry.failed);
     if (found && !found.entry) {
-      if (found.finished) return settle(item, { kind: 'saved', version: found.finished.version });
-      // It failed there, and she has seen the message.
-      queue = queue.filter((other) => other !== item);
-      emit();
-      tell(item, { kind: 'refused', message: explain({ code: 'closed' }) });
-      void queryClient.invalidateQueries({ queryKey: key });
-      return true;
+      const { finished: note } = found;
+      if (note?.closed) {
+        // It failed there and she has seen the message, or a newer one took its place.
+        queue = queue.filter((other) => other !== item);
+        emit();
+        tell(item, { kind: 'refused', message: explain({ code: 'closed' }) });
+        void queryClient.invalidateQueries({ queryKey: key });
+        return true;
+      }
+      if (note) return settle(item, { kind: 'saved', version: note.version });
+      // Gone without a note, so nobody knows what became of it: it is sent, with care.
+      item.fresh = false;
     }
     const outcome = await attempt(item);
     return !stopped && queue.includes(item) && settle(item, outcome);
@@ -298,7 +320,7 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     await accept(item, result);
     queue = queue.filter((other) => other !== item);
     emit();
-    await clearOlder(item);
+    await clearOlder(item, true);
     const { change } = item;
     tell(item, {
       kind: 'saved',
@@ -322,7 +344,7 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
       ? { kind: failure.kind, mine, theirs: failure.theirs as Cake | null }
       : { kind: 'refused', message: failure.kind === 'refused' ? failure.message : reportOf(item).text, mine };
     // The shell also tells her when the phone couldn't keep her cake.
-    if (take(item, problem) && (!mine || item.failed.draft)) await close(item);
+    if (take(item, problem) && (!mine || item.failed.draft)) await close(item.id);
     else {
       item.reported = true;
       emit();
@@ -346,16 +368,33 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
   }
 
   /** What `item` contains, or makes pointless, needs no message or draft of its own. */
-  async function clearOlder(item: Item): Promise<void> {
-    for (const older of queue.filter((other) => supersedes(item, other))) await close(older);
-    if (item.change.type !== 'cake') return;
-    for (const id of madeFrom(item)) if (id) await drafts.drop(item.change.cake.id, id);
+  async function clearOlder(item: Item, saved = false): Promise<void> {
+    const { change } = item;
+    const older = new Set(queue.filter((other) => supersedes(item, other)).map((other) => other.id));
+    if (change.type === 'cake') {
+      const { cake } = change;
+      madeFrom(change).forEach((id) => older.add(id));
+      if (saved) {
+        // Neither does the same thing, typed again: it is stored now.
+        for (const { failed, id, change: other } of queue) {
+          if (failed && other.type === 'cake' && other.cake.id === cake.id && sameCake(other.cake, cake)) older.add(id);
+        }
+        for (const draft of await drafts.of(cake.id)) if (sameCake(draft.cake, cake)) older.add(draft.source);
+      }
+      await Promise.all([...older].map((id) => drafts.drop(cake.id, id)));
+    }
+    const told = [...older].filter((id) => itemOf(id)?.failed || broken.some((report) => report.id === id));
+    await Promise.all(told.map(close));
   }
 
-  async function close(item: Item): Promise<void> {
-    queue = queue.filter((other) => other !== item);
+  /** A change that won't be sent any more, and that she needn't hear about again. */
+  async function close(id: string): Promise<void> {
+    if (discarded) return;
+    finished.set(id, { closed: true, at: Date.now() });
+    queue = queue.filter((item) => item.id !== id);
+    broken = broken.filter((report) => report.id !== id);
     emit();
-    await outbox.remove(item.id);
+    await outbox.close(id);
   }
 
   const tell = (item: Item, outcome: SaveOutcome) => item.callers.forEach((caller) => caller(outcome));
@@ -370,30 +409,34 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     }
   }
 
-  /** Reads what was kept on this phone, and tries again next time if it can't. */
-  const read = () => (reading ??= (async () => {
+  /** Reads what is kept on this phone, and adds what isn't known here yet. */
+  const read = () => (reading ??= merge().finally(() => { reading = undefined; }));
+
+  async function merge(): Promise<void> {
     const stored = await outbox.load();
     if (discarded) return;
     unreadable = stored === null;
     if (stored) {
-      stored.finished.forEach((result, id) => finished.set(id, result));
-      const earlier = stored.entries
-        .filter((entry) => !queue.some((item) => item.id === entry.id))
-        .map((entry): Item => ({
-          ...entry, fresh: false, sent: true, kept: true, written: Promise.resolve(), callers: [], reported: Boolean(entry.failed),
-        }));
-      if (earlier.length > 0) queue.forEach((item) => { item.fresh = false; });
-      queue = [...earlier, ...queue].sort((a, b) => a.order - b.order);
+      stored.finished.forEach((note, id) => finished.set(id, note));
+      // Closed in another tab.
+      queue = queue.filter((item) => !(item.failed && finished.get(item.id)?.closed));
+      // One that left the outbox while it was being read is known by its note.
+      const isNew = ({ id }: { id: string }) => !finished.has(id) && !itemOf(id) && !broken.some((report) => report.id === id);
+      const added = stored.entries.filter(isNew).map((entry): Item => ({
+        ...entry, fresh: false, sent: true, kept: true, written: Promise.resolve(), callers: [], reported: Boolean(entry.failed),
+      }));
+      if (added.length > 0) queue.forEach((item) => { item.fresh = false; });
+      queue = [...added, ...queue].sort((a, b) => a.order - b.order);
       emit();
-      broken = await Promise.all(stored.broken.map(async ({ id, name, cake }) => {
+      const damaged = await Promise.all(stored.broken.filter(isNew).map(async ({ id, name, cake }) => {
         const draft = cake && await drafts.keep({ ...cake, after: id }, id, new Date().toISOString());
         return brokenReport(id, name, draft ? cake.id : undefined);
       }));
+      broken = [...broken, ...damaged];
     }
     ready = true;
     emit();
-    if (unreadable) reading = undefined;
-  })());
+  }
 
   const itemOf = (id: string) => queue.find((item) => item.id === id);
   const shown = (kind: Kind, id: string) => view()?.[kind].find((item) => item.id === id);
@@ -454,13 +497,7 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     },
 
     /** She closed a message, or keeps the other device's value. A draft stays. */
-    async dismiss(id: string): Promise<void> {
-      broken = broken.filter((report) => report.id !== id);
-      emit();
-      const item = itemOf(id);
-      if (item) await close(item);
-      else await outbox.remove(id);
-    },
+    dismiss: close,
     /** She wants her value after all: the same change once more, over what is there now. */
     async insist(id: string): Promise<void> {
       const item = itemOf(id);
@@ -471,11 +508,15 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
       else if (change.type === 'remove') void changes.remove(change.kind, change.id);
       // The new one is on the phone before the old one goes.
       await Promise.all(queue.map((other) => other.written));
-      await close(item);
+      await close(id);
     },
 
-    /** Reads the outbox and begins. Safe to call again, also after `stop`. */
+    /**
+     * Reads the outbox and goes on sending. Call it again whenever she comes back to
+     * the app: another tab may have left something behind. Also after `stop`.
+     */
     async start(): Promise<void> {
+      if (discarded) return;
       stopped = false;
       await read();
       // Not awaited: a request may take its whole limit.

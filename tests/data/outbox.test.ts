@@ -19,7 +19,7 @@ describe('the outbox on this phone', () => {
     await hers.put(entry('1', 1));
     await deviceOutbox('b').put(entry('3', 3));
     expect((await load(hers)).entries).toEqual([entry('1', 1), entry('2', 2)]);
-    await hers.remove('1');
+    await hers.close('1');
     expect((await load(hers)).entries.map((item) => item.id)).toEqual(['2']);
     await hers.clear();
     expect((await load(hers)).entries).toEqual([]);
@@ -35,6 +35,17 @@ describe('the outbox on this phone', () => {
     expect((await load(outbox)).entries).toEqual([]);
     expect([...(await load(outbox)).finished.keys()]).toEqual(['new']);
     expect(await outbox.find('old')).toEqual({ entry: undefined, finished: undefined });
+  });
+
+  it('replaces a change by another in one step, or not at all, and leaves a note', async () => {
+    const outbox = deviceOutbox('g');
+    await outbox.put(entry('1', 1));
+    // A function can't be stored, so this write fails halfway.
+    expect(await outbox.put({ ...entry('2', 1), name: (() => {}) as never }, '1')).toBe(false);
+    expect((await load(outbox)).entries).toEqual([entry('1', 1)]);
+    expect(await outbox.put(entry('2', 1), '1')).toBe(true);
+    expect((await load(outbox)).entries).toEqual([entry('2', 1)]);
+    expect(await outbox.find('1')).toEqual({ entry: undefined, finished: { closed: true, at: expect.any(Number) } });
   });
 
   it('keeps a change that failed as failed', async () => {
@@ -54,7 +65,7 @@ describe('the outbox on this phone', () => {
     expect(broken).toEqual([{ id: 'bad', name: 'Half a cake' }]);
     // Still there until someone has dealt with it.
     expect((await load(outbox)).broken).toHaveLength(1);
-    await outbox.remove('bad');
+    await outbox.close('bad');
     expect((await load(outbox)).broken).toHaveLength(0);
   });
 });
@@ -69,7 +80,7 @@ describe('when this phone refuses storage', () => {
     expect(await refused.put(entry('1', 1))).toBe(false);
     expect(await refused.load()).toBeNull();
     expect(await refused.find('1')).toBeNull();
-    await expect(refused.remove('1')).resolves.toBeUndefined();
+    await expect(refused.close('1')).resolves.toBeUndefined();
   });
 
   it('can be read again once the phone answers', async () => {

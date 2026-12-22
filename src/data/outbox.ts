@@ -1,7 +1,7 @@
 // The changes on their way, kept in IndexedDB until the database has answered,
 // and what became of the finished ones. Apart for every account.
 // Nothing here throws, and nothing waits for ever for a storage that hangs.
-import { del, delMany, entries, get, keys, set } from 'idb-keyval';
+import { delMany, entries, get, keys, type UseStore } from 'idb-keyval';
 import type { Cake, Ingredient, Settings, ShownCake } from '../domain/types';
 import type { Change } from './layers';
 import { onPhone } from './limit';
@@ -24,9 +24,11 @@ export interface Entry {
   failed?: Failure & { draft: boolean };
 }
 
-/** A change that was saved. `version` is what its cake got, so that copies marked with it can be settled. */
+/** A note about a change that left the outbox: it was saved, or failed and she has closed the message. */
 export interface Finished {
+  /** What its cake got, so that copies marked with it can be settled. */
   version?: number;
+  closed?: true;
   at: number;
 }
 
@@ -37,7 +39,7 @@ export interface Broken {
   cake?: ShownCake;
 }
 
-/** What is stored, sorted. Broken entries stay until `remove(id)`. */
+/** What is stored, sorted. Broken entries stay until `close(id)`. */
 export interface Stored {
   entries: Entry[];
   finished: Map<string, Finished>;
@@ -49,10 +51,11 @@ export interface Outbox {
   load(): Promise<Stored | null>;
   /** What another tab may have done with a change meanwhile. Null when it can't be read. */
   find(id: string): Promise<{ entry?: Entry; finished?: Finished } | null>;
-  /** False when this phone can't keep it. */
-  put(entry: Entry): Promise<boolean>;
-  remove(id: string): Promise<void>;
-  /** Removes the change and keeps its result, both or neither. */
+  /** False when this phone can't keep it. `instead`: the change it replaces, which is then closed. */
+  put(entry: Entry, instead?: string): Promise<boolean>;
+  /** Removes a change that won't be sent any more, and leaves a note for other tabs. */
+  close(id: string): Promise<void>;
+  /** Removes a change that was saved, and keeps its result. */
   finish(id: string, result: Finished): Promise<void>;
   /** Forgets everything of this account. */
   clear(): Promise<void>;
@@ -97,9 +100,22 @@ function isFinished(value: unknown): value is Finished {
 
 const outbox = onPhone('fofa-outbox', 'changes');
 
+/** Several writes, all of them or none. */
+const together = (store: UseStore, work: (rows: IDBObjectStore) => void) =>
+  store('readwrite', (rows) => new Promise<void>((resolve, reject) => {
+    work(rows);
+    rows.transaction.oncomplete = () => resolve();
+    rows.transaction.onabort = () => reject(rows.transaction.error);
+  }));
+
 export function deviceOutbox(accountId: string): Outbox {
   const change = (id: string) => `${accountId}/change/${id}`;
   const done = (id: string) => `${accountId}/done/${id}`;
+  const settle = (rows: IDBObjectStore, id: string, result: Finished) => {
+    rows.put(result, done(id));
+    rows.delete(change(id));
+  };
+  const closed = (): Finished => ({ closed: true, at: Date.now() });
 
   return {
     load: () => outbox(async (store) => {
@@ -123,19 +139,17 @@ export function deviceOutbox(accountId: string): Outbox {
       entry: await get<Entry>(change(id), store), finished: await get<Finished>(done(id), store),
     }), null),
 
-    put: (entry) => outbox(async (store) => {
-      await set(change(entry.id), entry, store);
+    put: (entry, instead) => outbox(async (store) => {
+      await together(store, (rows) => {
+        rows.put(entry, change(entry.id));
+        if (instead) settle(rows, instead, closed());
+      });
       return true;
     }, false),
 
-    remove: (id) => outbox((store) => del(change(id), store), undefined),
+    close: (id) => outbox((store) => together(store, (rows) => settle(rows, id, closed())), undefined),
 
-    finish: (id, result) => outbox((store) => store('readwrite', (rows) => new Promise<void>((resolve, reject) => {
-      rows.put(result, done(id));
-      rows.delete(change(id));
-      rows.transaction.oncomplete = () => resolve();
-      rows.transaction.onabort = () => reject(rows.transaction.error);
-    })), undefined),
+    finish: (id, result) => outbox((store) => together(store, (rows) => settle(rows, id, result)), undefined),
 
     clear: () => outbox(async (store) => {
       await delMany((await keys<string>(store)).filter((key) => key.startsWith(`${accountId}/`)), store);

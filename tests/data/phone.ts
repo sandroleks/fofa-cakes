@@ -16,23 +16,29 @@ export function phone() {
   const refuses = { outbox: false, drafts: false, reading: false };
   let turn: Promise<unknown> = Promise.resolve();
 
+  function close(id: string) {
+    entries.delete(id);
+    finished.set(id, { closed: true, at: Date.now() });
+    const at = broken.findIndex((item) => item.id === id);
+    if (at !== -1) broken.splice(at, 1);
+  }
+
   const outbox: Outbox = {
     load: async () => (refuses.reading ? null : {
       entries: structuredClone([...entries.values()]).sort((a, b) => a.order - b.order),
       finished: new Map(finished), broken: [...broken],
     }),
     find: async (id) => (refuses.reading ? null : { entry: structuredClone(entries.get(id)), finished: finished.get(id) }),
-    put: async (entry) => {
+    put: async (entry, instead) => {
       if (refuses.outbox) return false;
       steps.push(entry.failed ? 'failed' : 'put');
       entries.set(entry.id, structuredClone(entry));
+      if (instead) close(instead);
       return true;
     },
-    remove: async (id) => {
-      steps.push('remove');
-      entries.delete(id);
-      const at = broken.findIndex((item) => item.id === id);
-      if (at !== -1) broken.splice(at, 1);
+    close: async (id) => {
+      steps.push('close');
+      close(id);
     },
     finish: async (id, result) => {
       steps.push('finish');
@@ -57,6 +63,7 @@ export function phone() {
         drafts.set(`${cake.id}/${source}`, structuredClone({ cake, source, changedAt }));
         return true;
       },
+      of: async (cakeId: string) => [...drafts.values()].filter((draft) => draft.cake.id === cakeId),
       drop: async (cakeId: string, source: string) => { drafts.delete(`${cakeId}/${source}`); },
     },
     /** The cakes kept as drafts, in the order they were kept. */

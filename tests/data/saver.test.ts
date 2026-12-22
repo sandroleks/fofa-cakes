@@ -342,6 +342,22 @@ describe('a change that failed', () => {
     expect([...device.keptDrafts.values()]).toMatchObject([{ changedAt: '2026-12-20T10:00:00.000Z', source: entry!.id }]);
   });
 
+  it('goes, with its draft, once she has saved the same thing again', async () => {
+    const { saver, device, texts, answer, fail } = setup();
+    void saver.cake({ ...lemon, myPrice: 48 });
+    await settle();
+    await fail(refusal());
+    await device.drafts.keep({ ...lemon, myPrice: 48 }, 'edit', '2026-12-22T10:00:00.000Z');
+    await device.drafts.keep({ ...lemon, myPrice: 50 }, 'other', '2026-12-22T10:00:00.000Z');
+    // Typed anew, not made from the failed one.
+    void saver.cake({ ...lemon, myPrice: 48 });
+    await settle();
+    await answer(saved(2));
+    expect(texts()).toEqual([]);
+    expect(device.entries.size).toBe(0);
+    expect(device.kept()).toMatchObject([{ myPrice: 50 }]);
+  });
+
   it('has its draft cleared once something made from it is saved', async () => {
     const { saver, device, texts, answer, fail } = setup();
     void saver.cake({ ...lemon, myPrice: -1 });
@@ -529,6 +545,19 @@ describe('after closing the app', () => {
   });
 });
 
+it('a damaged entry goes when something made from its draft is saved', async () => {
+  const device = phone();
+  device.broken.push({ id: 'bad', name: 'Lemon cake', cake: { ...lemon, myPrice: 48 } });
+  const { saver, answer, texts } = setup({ device });
+  await settle();
+  void saver.cake({ ...device.kept()[0]!, description: 'More' });
+  await settle();
+  await answer(saved(2));
+  expect(device.broken).toEqual([]);
+  expect(device.kept()).toEqual([]);
+  expect(texts()).toEqual([]);
+});
+
 describe('an outbox that can’t be read', () => {
   it('is said and counted, tried again, and then sent', async () => {
     const device = phone();
@@ -652,7 +681,7 @@ describe('ingredients and settings', () => {
     const { saver, price, device } = await conflict();
     expect(price()).toBe(1.29);
     expect(saver.reports()).toMatchObject([{
-      text: expect.stringMatching(/^The price of Flour was changed on another device\. Yours was 0,99\s€\.$/),
+      text: expect.stringMatching(/^The price of Flour is now 1,29\s€, changed on another device\. Yours was 0,99\s€\.$/),
       choice: { mine: 'Use mine', theirs: 'Keep theirs' },
     }]);
     // Her value is nowhere else, so it stays on the phone until she has chosen.
@@ -686,7 +715,7 @@ describe('ingredients and settings', () => {
     void saver.ingredient({ ...flour, price: -1 });
     await settle();
     await fail(refusal());
-    expect(texts()).toEqual(['Couldn’t save your change to Flour.']);
+    expect(texts()).toEqual([expect.stringMatching(/^Couldn’t save your change to Flour\. Yours was -1,00\s€\.$/)]);
   });
 });
 
@@ -854,6 +883,101 @@ describe('two tabs', () => {
     await expect(saver.cake({ ...lemon, myPrice: 48 })).resolves.toMatchObject({ kind: 'waiting' });
     expect(calls).toHaveLength(0);
     expect(saver.state().kind).toBe('waiting');
+  });
+});
+
+describe('what another tab leaves behind', () => {
+  it('is picked up by a tab that was open all along, and counts when signing out', async () => {
+    const device = phone();
+    const open = setup({ device });
+    await settle();
+    const other = setup({ device });
+    void other.saver.cake({ ...lemon, myPrice: 48 });
+    await settle();
+    // Also while the other tab is still there: signing out would clear its change too.
+    await open.saver.start();
+    expect(open.saver.unsaved()).toEqual(['Lemon cake']);
+    expect(open.shown().myPrice).toBe(48);
+    other.saver.stop();
+    device.closeTab();
+    await settle();
+    void open.saver.kick();
+    await settle();
+    expect(open.versions()).toEqual([1]);
+    await open.answer(saved(2));
+    expect(open.shown()).toMatchObject({ myPrice: 48, version: 2 });
+  });
+
+  it('does not come back when it was finished or closed while being read', async () => {
+    const { saver, device, answer, fail, shown, texts } = setup();
+    void saver.cake({ ...lemon, myPrice: 48 });
+    await settle();
+    const before = await device.outbox.load();
+    const { load } = device.outbox;
+    let read!: () => void;
+    device.outbox.load = async () => {
+      await new Promise<void>((resolve) => { read = resolve; });
+      return before;
+    };
+    const again = saver.start();
+    await answer(saved(2));
+    read();
+    await again;
+    expect(saver.state().kind).toBe('idle');
+
+    // One that a newer change has just taken the place of.
+    device.outbox.load = load;
+    void saver.cake({ ...shown(), onMenu: true });
+    void saver.ingredient({ ...flour, price: 2 });
+    await settle();
+    const replaced = await device.outbox.load();
+    device.outbox.load = async () => replaced;
+    void saver.ingredient({ ...flour, price: 3 });
+    await saver.start();
+    await answer(saved(3));
+    expect(saver.state().names).toEqual(['Flour']);
+    await answer();
+    expect(saver.state().kind).toBe('idle');
+
+    device.outbox.load = load;
+    void saver.cake({ ...shown(), myPrice: -1 });
+    await settle();
+    await fail(refusal());
+    const late = await device.outbox.load();
+    device.outbox.load = async () => late;
+    await saver.dismiss(saver.reports()[0]!.id);
+    await saver.start();
+    expect(texts()).toEqual([]);
+  });
+
+  it('takes a message away that she closed there', async () => {
+    const device = phone();
+    const one = setup({ device });
+    void one.saver.cake({ ...lemon, myPrice: 48 });
+    await settle();
+    await one.fail(refusal());
+    const other = setup({ device });
+    await settle();
+    expect(other.texts()).toHaveLength(1);
+    await one.saver.dismiss(one.saver.reports()[0]!.id);
+    await other.saver.start();
+    expect(other.texts()).toEqual([]);
+  });
+
+  it('is not sent when she closed it there, but is when it vanished without a note', async () => {
+    const device = phone();
+    const first = setup({ device });
+    void first.saver.ingredient({ ...flour, price: 0.99 });
+    void first.saver.settings({ ...DEFAULT_SETTINGS, hourlyRate: 20 });
+    await settle();
+    const [price, rate] = [...device.entries.keys()];
+    await first.fail(offline());
+    await device.outbox.close(price!);
+    device.entries.delete(rate!);
+    void first.saver.kick();
+    await settle();
+    expect(first.calls).toHaveLength(2);
+    expect(first.last()).toMatchObject({ late: true, change: { type: 'settings' } });
   });
 });
 

@@ -90,7 +90,12 @@ export function confirm(workspace: Workspace, change: Change, at: string, result
       // Without the cake that came back, the next refresh brings it.
       return result.cake ? putCake(workspace, result.cake, change.index) : workspace;
     }
-    return lay(workspace, change, at, (cake) => ({ ...bareCake(cake), version: result.version ?? cake.version }));
+    const version = result.version ?? 0;
+    // Another tab may have saved it long ago: what was stored since stays.
+    if (change.type === 'cake' && workspace.cakes.some((cake) => cake.id === change.cake.id && cake.version > version)) {
+      return workspace;
+    }
+    return lay(workspace, change, at, (cake) => ({ ...bareCake(cake), version }));
   }
   const { theirs } = result;
   if (change.type === 'settings') return { ...workspace, settings: theirs as Settings };

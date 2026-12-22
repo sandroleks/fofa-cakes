@@ -14,7 +14,7 @@ import type { Cake, Ingredient, ShownCake } from '../domain/types';
 import { forget, remember, remembered, whoIsHere, type Account, type Who } from './account';
 import { cachePersister, closeCache, ownsCache, purgeCaches } from './cache';
 import { dropStoredSession, forgetRefreshFailure, storedUserId, supabase } from './client';
-import { dropAllDrafts, dropDraft, keepDraft, readDrafts } from './drafts';
+import { draftsFor, dropAllDrafts, dropDraft, keepDraft, readDrafts } from './drafts';
 import { withLimit } from './limit';
 import { deviceOutbox } from './outbox';
 import type { Report, SaveProblem } from './reports';
@@ -238,6 +238,7 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
     drafts: {
       keep: (cake, source, changedAt) => keepDraft(account.id, cake, source, changedAt),
       drop: (cakeId, source) => dropDraft(account.id, cakeId, source),
+      of: (cakeId) => draftsFor(account.id, cakeId),
     },
     // Another tab may have signed someone else in: nothing of hers goes out as them.
     owner: async () => (await supabase.auth.getSession()).data.session?.user.id === account.id,
@@ -267,7 +268,13 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
 
   useEffect(() => {
     void saver.start();
-    return () => saver.stop();
+    // Each time she comes back: another tab may have left a change behind.
+    const back = () => { if (document.visibilityState === 'visible') void saver.start(); };
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      document.removeEventListener('visibilitychange', back);
+      saver.stop();
+    };
   }, [saver]);
   // Before any effect of a screen, which may save as soon as `canSave` says so.
   useLayoutEffect(() => {
