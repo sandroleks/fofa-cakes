@@ -1,9 +1,12 @@
 // The rules of the recipe editor. Nothing here knows about the screen or about saving.
 import type { Draft } from '../../data/drafts';
 import type { Cake, CakeLine, CakeType, Ingredient, ShownCake, Unit } from '../../domain/types';
+import { eur, numberText } from '../../domain/format';
+import { sameCake } from '../../domain/recipe';
 import { inPantry } from '../../domain/search';
 import { compatible, toBase } from '../../domain/units';
 import { cakeDrawing } from '../../drawings/choose';
+import type { TakenBack } from './opening';
 
 /**
  * Stands in a cake for a field that is empty or holds no number, where the cake needs one.
@@ -102,6 +105,50 @@ export function typeFromName(name: string): CakeType | null {
   return ['tiramisu', 'pudim'].includes(drawing) || /mousse$/i.test(drawing) ? 'dessert' : null;
 }
 
+/** What this form shows. The rest of a cake is changed on other screens. */
+const SHOWN = ['name', 'type', 'tinCm', 'box', 'energy', 'delivery', 'labourHours', 'markup', 'lines'] as const satisfies (keyof Cake)[];
+const shownOf = (cake: Cake) => Object.fromEntries(SHOWN.map((field) => [field, cake[field]])) as Pick<Cake, (typeof SHOWN)[number]>;
+
+/**
+ * Her edit on top of the cake as it is stored now, when only what this form doesn't show has
+ * changed since she began, such as the price: there is nothing to ask about then. Null when the
+ * recipe has changed too, or when nobody knows what she began with.
+ */
+export function onStored(mine: Cake, began: Cake | undefined, stored: ShownCake): ShownCake | null {
+  return began && sameCake(hersOn(began, stored), stored) ? hersOn(mine, stored) : null;
+}
+
+/** Her recipe over another device's: what this form doesn't show, such as the price, stays theirs. */
+export const hersOn = (mine: Cake, theirs: ShownCake): ShownCake => ({ ...theirs, ...shownOf(mine) });
+
+const count = ({ lines }: Cake) => `${lines.length} ingredient${lines.length === 1 ? '' : 's'}`;
+/** What tells one version from another, the most telling first. */
+const TELLING: ((cake: Cake) => string)[] = [
+  ({ name }) => `“${name.trim()}”`,
+  ({ type }) => type,
+  ({ tinCm }) => (tinCm === null ? 'no tin' : `${numberText(tinCm)} cm`),
+  count,
+  ({ labourHours }) => `${numberText(labourHours)} h`,
+  ({ markup }) => `${numberText(markup)} % markup`,
+  ({ box }) => `box ${eur(box)}`,
+  ({ energy }) => `energy ${eur(energy)}`,
+  ({ delivery }) => `delivery ${eur(delivery)}`,
+];
+
+/** Two versions in a few words each, by what differs. For the buttons she chooses with. */
+export function tellApart(mine: Cake, theirs: Cake): [mine: string, theirs: string] {
+  const differ = TELLING.filter((tell) => tell(mine) !== tell(theirs)).slice(0, 2);
+  if (differ.length === 0) return [count(mine), `${count(theirs)}, other amounts`];
+  const say = (cake: Cake) => differ.map((tell) => tell(cake)).join(', ');
+  return [say(mine), say(theirs)];
+}
+
+/** "farinha" -> "Farinha", for a new name in the pantry. */
+export function capital(name: string): string {
+  const [first = '', ...rest] = name;
+  return first.toLocaleUpperCase() + rest.join('');
+}
+
 /** The stored cake was changed after she began this draft, by something that isn't in it. */
 export function isOlder({ cake, source }: Pick<Draft, 'cake' | 'source'>, stored: Cake | undefined): boolean {
   if (!stored) return false;
@@ -109,3 +156,7 @@ export function isOlder({ cake, source }: Pick<Draft, 'cake' | 'source'>, stored
   const ownChange = cake.after !== undefined && cake.after !== source;
   return stored.version > cake.version + (ownChange ? 1 : 0);
 }
+
+/** Whether `now`, an unsaved version of the same cake, is newer than what she takes back. */
+export const isNewer = (now: Cake, { id, cake, instead }: TakenBack): boolean =>
+  now.id === id && !sameCake(now, cake) && !(instead && sameCake(now, instead));

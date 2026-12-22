@@ -3,12 +3,14 @@
 //
 // Only she discards a draft. What a save makes pointless is cleared by the saver.
 import { useEffect, useMemo, useState } from 'react';
-import { allDrafts, dropDraft, isUnsaved, keepDraft, type Draft } from '../../data/drafts';
+import { allDrafts, dropDraft, keepDraft, type Draft } from '../../data/drafts';
 import { withLimit } from '../../data/limit';
 import { useAccount, useWorkspace } from '../../data/store';
 import { now } from '../../data/twice';
-import { sameCake } from '../../domain/recipe';
-import type { Cake, Settings, ShownCake } from '../../domain/types';
+import type { Cake, ShownCake } from '../../domain/types';
+import { unfinishedOnly } from './unfinished';
+
+export { twins, unfinishedOnly } from './unfinished';
 
 const place = ({ cake, source }: Pick<Draft, 'cake' | 'source'>) => `${cake.id}/${source}`;
 
@@ -39,31 +41,6 @@ export async function dropUnfinished(accountId: string, cake: ShownCake, source:
 export function dropLastLetters(accountId: string): void {
   if (seen?.accountId === accountId) seen = null;
 }
-
-/**
- * The drafts that hold something she would lose, each version once. A save that failed leaves the
- * same version twice: here, and where the saver keeps it. `cake` is then the saver's, whose mark
- * lets the next save clear both. `base` is the editor's.
- */
-export function unfinishedOnly(drafts: readonly Draft[], cakes: readonly Cake[], settings: Settings): Draft[] {
-  const open = drafts.filter(({ cake, source }) => {
-    // The cake page keeps a price that waits for the connection there: that is finished.
-    if (source === 'price') return false;
-    return isUnsaved(cake, cakes, settings);
-  });
-  return open.flatMap((draft, index) => {
-    const same = twins(draft, open);
-    if (same[0] !== draft && open.indexOf(same[0]!) < index) return [];
-    const own = same.find(({ source }) => source === 'edit');
-    const failed = same.find(({ source }) => source !== 'edit');
-    return own && failed ? [{ ...own, cake: failed.cake }] : [draft];
-  });
-}
-
-/** The drafts that hold just the same version of the same cake. A draft is always one of its own. */
-export const twins = (draft: Draft, drafts: readonly Draft[]): Draft[] =>
-  drafts.filter((other) => other === draft
-    || (other.source !== 'price' && other.cake.id === draft.cake.id && sameCake(other.cake, draft.cake)));
 
 /**
  * For the list of cakes: which have unsaved changes, and the new ones that were never saved.

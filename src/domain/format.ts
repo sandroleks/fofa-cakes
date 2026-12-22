@@ -10,6 +10,11 @@ export function eur(value: number): string {
   return euros.format(value);
 }
 
+/** A cost of a fraction of a cent is not nothing: "less than 0,01 €". */
+export function smallEur(value: number): string {
+  return value > 0 && eur(value) === eur(0) ? `less than ${eur(0.01)}` : eur(value);
+}
+
 /** 65 -> "65,00", and thousands as in `eur`. For a price field, where the € stands beside it. */
 export function priceText(value: number): string {
   return cents.format(value);
@@ -54,10 +59,22 @@ export function parseNumber(value: unknown): number | null {
 
 /**
  * Like parseNumber, for prices only: a dot before exactly three digits separates
- * thousands, so "1.200" is 1200 and "1.234,50" is 1234,5. In a recipe "1.250" kg
- * must stay one and a quarter, so amounts never go through here. She may type the € too.
+ * thousands, so "1.200" is 1200 and "1.234,50" is 1234,5. She may type the € too.
  */
 export function parsePrice(text: string): number | null {
-  const plain = text.replace(/\s/g, '').replace(/^€|€$/, '');
-  return parseNumber(/^[1-9]\d{0,2}(\.\d{3})+(,\d*)?$/.test(plain) ? plain.replaceAll('.', '') : plain);
+  return parseNumber(withoutThousands(text.replace(/\s/g, '').replace(/^€|€$/, '')));
+}
+
+/**
+ * An amount in `unit`, in a recipe or on a package. With g and ml a dot before exactly three
+ * digits separates thousands, as in a price: nobody weighs 1,2 g of flour. "1.250" kg stays
+ * one and a quarter.
+ */
+export function parseAmount(text: string, unit: Unit): number | null {
+  const plain = text.replace(/\s/g, '');
+  return parseNumber(unit === 'g' || unit === 'ml' ? withoutThousands(plain) : plain);
+}
+
+function withoutThousands(text: string): string {
+  return /^[1-9]\d{0,2}(\.\d{3})+(,\d*)?$/.test(text) ? text.replaceAll('.', '') : text;
 }

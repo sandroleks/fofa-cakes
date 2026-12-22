@@ -1,21 +1,22 @@
 // The screen for a new cake and for the recipe of one she has. It decides what the form opens
 // with: the stored cake, or her unsaved version of it, which it offers first.
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import type { Draft } from '../../data/drafts';
 import { useAccount, useConnection, useSave, useWorkspace } from '../../data/store';
-import { newCake } from '../../domain/recipe';
 import type { Cake } from '../../domain/types';
 import { Button } from '../../ui/Button';
 import { CakePicture } from '../../ui/CakePicture';
 import { Card } from '../../ui/Card';
 import { Page } from '../../ui/Page';
-import { useToast } from '../../ui/Toast';
+import { useNewsRead, useToast } from '../../ui/Toast';
 import styles from './EditCake.module.css';
-import { isOlder } from './editing';
-import { Editor, type Start } from './Editor';
-import { editingId, noteEditing, onOpening, reopen, takeOpening, type Opening } from './opening';
-import { dropUnfinished, readUnfinished, twins, unfinishedOnly } from './useDraft';
+import { Editor } from './Editor';
+import { isNewer } from './editing';
+import { editingId, forgetSearch, noteEditing, onOpening, reopen, takeOpening, type Opening } from './opening';
+import { dropUnfinished, readUnfinished, twins } from './useDraft';
+import type { Start } from './useRecipe';
+import { emptyStart, goOnWith, whatToOpen, type Decision, type Situation } from './whatToOpen';
 
 /** `id`: of a cake she has. Without it, a new one. */
 export function EditCake({ id: known }: { id?: string }) {
@@ -24,110 +25,123 @@ export function EditCake({ id: known }: { id?: string }) {
   const { notice } = useConnection();
   const save = useSave();
   const toast = useToast();
+  const newsRead = useNewsRead();
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [id, setId] = useState(() => known ?? editingId() ?? crypto.randomUUID());
+  /** For a new cake when `id` is taken. */
+  const [spare] = useState(() => crypto.randomUUID());
   /** She asked for her unsaved version, so she isn't asked again. */
   const [direct, setDirect] = useState<Opening | null>(null);
-  const [begun, setBegun] = useState<{ start: Start; turn: number } | null>(null);
-  const begin = (start: Start) => setBegun((now) => ({ start, turn: (now?.turn ?? 0) + 1 }));
-  const findStored = useCallback((cakeId: string) => cakes.find((cake) => cake.id === cakeId), [cakes]);
-  const baseOf = (cakeId: string): Cake => findStored(cakeId) ?? newCake(cakeId, settings);
+  /** What the open form began with. It stays open, whatever changes around it. */
+  const [begun, setBegun] = useState<Start | null>(null);
+  const [turn, setTurn] = useState(0);
+  /** Goes up to read the drafts again. */
+  const [looks, setLooks] = useState(0);
+  /** What the open form holds, if it isn't saved. */
+  const unsaved = useRef<Cake | null>(null);
+
+  const situation: Situation = {
+    drafts, cakes, settings, known, id, spare, noted: editingId(), direct, mayStart: canSave || notice === null,
+  };
+  const begin = (start: Start) => {
+    setBegun(start);
+    setTurn(turn + 1);
+  };
 
   useEffect(() => {
     let left = false;
     void readUnfinished(account.id).then((found) => { if (!left) setDrafts(found); });
     return () => { left = true; };
-  }, [account.id]);
+  }, [account.id, looks]);
 
+  // "Lemon cake saved" is about the cake before this one.
+  useEffect(newsRead, [newsRead]);
+
+  const stays = () => toast({ text: 'You’ve changed this cake again since. That stays.' });
+  const take = useRef<(opening: Opening) => void>(() => {});
+  useLayoutEffect(() => {
+    take.current = (opening) => {
+      if (begun && opening.cake) {
+        if (unsaved.current && isNewer(unsaved.current, opening)) return stays();
+        const decision = whatToOpen({ ...situation, drafts: [], direct: opening });
+        if (decision.kind === 'form') begin(decision.start);
+      } else {
+        setId(opening.id);
+        setDirect(opening);
+        // The drafts as they are now: something may have failed since.
+        setBegun(null);
+        setDrafts(null);
+        setLooks(looks + 1);
+      }
+    };
+  });
   useLayoutEffect(() => {
     const look = () => {
       const opening = takeOpening(known);
-      if (!opening) return;
-      setId(opening.id);
-      if (opening.cake) begin({ cake: opening.cake, base: baseOf(opening.id), source: 'edit', unsaved: true });
-      else setDirect(opening);
+      if (opening) take.current(opening);
     };
     look();
     return onOpening(look);
-    // Only when it opens, and when she is sent here again.
   }, [known]);
-  const shownId = begun?.start.cake.id ?? id;
-  useLayoutEffect(() => { if (known === undefined) noteEditing(shownId); }, [known, shownId]);
 
-  if (begun) return <Editor key={begun.turn} start={begun.start} />;
+  const decision: Decision = begun ? { kind: 'form', start: begun } : whatToOpen(situation);
+  const stayed = decision.kind === 'offer' && decision.stays;
+  useEffect(() => { if (stayed) stays(); }, [stayed]);
+  const isOpen = decision.kind === 'form';
+  const shownId = isOpen ? decision.start.cake.id : id;
+  useLayoutEffect(() => { if (known === undefined && isOpen) noteEditing(shownId); }, [known, shownId, isOpen]);
+
+  // One element for the form from its first drawing on, so that it never starts again by itself.
+  if (isOpen) {
+    return <Editor key={turn} start={decision.start} unsaved={unsaved} onOpen={() => { if (!begun) setBegun(decision.start); }} />;
+  }
 
   const title = known === undefined ? 'New cake' : 'Edit recipe';
   const back = known === undefined ? '/' : `/cakes/${known}`;
-  // For a moment, in the shape of the form.
-  if (!drafts) return <Page title={title} cancel={back} pink edge actions={<Button disabled>Save</Button>} />;
-
-  const stored = findStored(id);
-  const open = unfinishedOnly(drafts, cakes, settings).filter(({ cake }) => (known === undefined
-    ? cake.version === 0 && !findStored(cake.id)
-    : cake.id === known));
-  // The one she was in before a reload comes first.
-  const offered = open.find(({ cake }) => cake.id === id) ?? open[0];
-  const goOn = ({ cake, source }: Draft) => begin({
-    cake, source, base: baseOf(cake.id), unsaved: true,
-    // The saver names the draft of a change that failed after it.
-    failed: drafts.some((draft) => draft.source === cake.after) ? cake.after : undefined,
-  });
-
-  if (offered) {
-    const older = isOlder(offered, findStored(offered.cake.id));
-    // A cake that was never saved is only this draft: whoever opens it by its address wants it.
-    const only = known !== undefined && !stored && offered.cake.version === 0;
-    if (only || (direct && offered.cake.id === direct.id && !(older && 'asks' in direct && direct.asks))) {
-      goOn(offered);
-      return null;
-    }
+  if (decision.kind === 'wait') {
+    // For a moment, in the shape of the form.
+    return <Page title={title} cancel={back} pink edge actions={<Button disabled>Save</Button>} />;
+  }
+  if (decision.kind === 'offer') {
+    const { draft, older } = decision;
     const discard = () => {
-      const { cake } = offered;
-      const gone = twins(offered, drafts);
-      setDrafts(drafts.filter((draft) => !gone.includes(draft)));
-      for (const draft of gone) {
+      const { cake } = draft;
+      const gone = twins(draft, drafts!);
+      setDrafts(drafts!.filter((other) => !gone.includes(other)));
+      for (const other of gone) {
         // The version of a change that failed also waits in a message.
-        if (draft.source !== 'edit') void save.giveUp(draft.cake);
-        void dropUnfinished(account.id, draft.cake, draft.source);
+        if (other.source !== 'edit') void save.giveUp(other.cake);
+        void dropUnfinished(account.id, other.cake, other.source);
       }
+      forgetSearch(cake.id);
       if (known === undefined) setId(crypto.randomUUID());
-      toast({ text: 'Changes discarded', about: cake.id, undo: () => reopen(cake) });
+      setDirect(null);
+      toast({ text: 'Changes discarded', about: cake.id, undo: () => reopen(cake, { base: draft.base }) });
     };
     return (
       <Page title={title} back={back} pink edge>
         <Offer
-          draft={offered} older={older} onContinue={() => goOn(offered)} onDiscard={discard}
-          onAnother={known === undefined ? () => begin(empty()) : undefined}
+          draft={draft} older={older} onContinue={() => begin(goOnWith(draft, situation))} onDiscard={discard}
+          onAnother={known === undefined ? () => begin(emptyStart(crypto.randomUUID(), settings)) : undefined}
         />
       </Page>
     );
   }
-
-  function empty(): Start {
-    const cake = newCake(offered ? crypto.randomUUID() : id, settings);
-    return { cake, base: cake, source: 'edit', unsaved: false };
-  }
-
-  if (known !== undefined && !stored) {
+  if (decision.kind === 'gone') {
     return (
       <Page title="This cake isn’t here any more." back="/" pink>
         <p><Link href="/" className={styles.link}>Cakes</Link></p>
       </Page>
     );
   }
-  // She only starts with a connection. What she has begun she can always go on with.
-  if (!canSave && notice !== null) {
-    return (
-      <Page title={title} back={back} pink edge>
-        <Card large className={styles.offer}>
-          <CakePicture cake={stored ?? { name: '', type: 'cake' }} size={150} />
-          <p>{known === undefined ? 'You can add a cake as soon as you’re online again.' : 'You can edit this recipe as soon as you’re online again.'}</p>
-        </Card>
-      </Page>
-    );
-  }
-  begin(stored ? { cake: stored, base: stored, source: 'edit', unsaved: false } : empty());
-  return null;
+  return (
+    <Page title={title} back={back} pink edge>
+      <Card large className={styles.offer}>
+        <CakePicture cake={decision.cake ?? { name: '', type: 'cake' }} size={150} />
+        <p>{known === undefined ? 'You can add a cake as soon as you’re online again.' : 'You can edit this recipe as soon as you’re online again.'}</p>
+      </Card>
+    </Page>
+  );
 }
 
 const days = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' });
@@ -151,7 +165,6 @@ function Offer({ draft: { cake, changedAt }, older, onContinue, onDiscard, onAno
   const count = cake.lines.length;
   return (
     <Card large className={styles.offer}>
-      <CakePicture cake={cake} size={150} />
       <h2>You have unsaved changes to {cake.name.trim() || 'a new cake'}</h2>
       <p>Made {when(changedAt)}, with {count === 1 ? '1 ingredient' : `${count} ingredients`}.</p>
       {older && <p className={styles.older}>The cake was changed after that. If you save this version, you choose which one to keep.</p>}

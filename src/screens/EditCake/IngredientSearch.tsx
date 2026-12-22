@@ -10,7 +10,7 @@ import type { Cake, CakeLine, Ingredient } from '../../domain/types';
 import { IconButton } from '../../ui/Button';
 import { IngredientTile } from '../../ui/IngredientTile';
 import { Name } from '../../ui/Name';
-import { useTyping } from '../../ui/typing';
+import { useTyping, whenKeyboardGoes } from '../../ui/typing';
 import { mostUsed, nameToShow } from './editing';
 import styles from './IngredientSearch.module.css';
 
@@ -21,27 +21,34 @@ const IN_SIGHT = 4;
 /** A tap here keeps the focus, and so the keyboard, where it is. */
 const keepFocus = (event: SyntheticEvent) => event.preventDefault();
 
-export function IngredientSearch({ ingredients, cakes, lines, field, error, hint, onPick, onAdd, onFocus }: {
+export function IngredientSearch({
+  ingredients, cakes, lines, field, query, asked, error, hint, onQuery, onPick, onAdd, onFocus, onLeave,
+}: {
   /** The deleted ones too: they are left out here. */
   ingredients: readonly Ingredient[];
   cakes: readonly Cake[];
   /** What this cake has already. */
   lines: readonly CakeLine[];
   field: RefObject<HTMLInputElement | null>;
+  query: string;
+  /** She wanted to save with `query` still here. */
+  asked: boolean;
   error?: string;
   hint?: ReactNode;
+  onQuery: (text: string) => void;
   onPick: (item: Ingredient) => void;
   onAdd: (name: string) => void;
   onFocus: () => void;
+  /** It loses the focus, to this. */
+  onLeave: (next: EventTarget | null) => void;
 }) {
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(false);
   const [closed, setClosed] = useState(false);
   /** The option that Enter picks. -1 for none. */
-  const [active, setActive] = useState(-1);
+  const [active, setActive] = useState(query.trim() === '' ? -1 : 0);
 
   const text = query.trim();
   const { found, isNew } = useMemo(() => ({
@@ -50,10 +57,12 @@ export function IngredientSearch({ ingredients, cakes, lines, field, error, hint
   }), [ingredients, cakes, lines, text]);
   const count = found.length + (isNew ? 1 : 0);
   const open = focused && !closed && count > 0;
+  /** Its room stays until her tap has arrived, so that nothing moves away from under the finger. */
+  const room = useUntilLifted(open);
   const current = open ? Math.min(active, count - 1) : -1;
 
   const type = (next: string) => {
-    setQuery(next);
+    onQuery(next);
     setClosed(false);
     // Enter picks the best match, but nothing before she has typed.
     setActive(next.trim() === '' ? -1 : 0);
@@ -78,6 +87,10 @@ export function IngredientSearch({ ingredients, cakes, lines, field, error, hint
       setClosed(true);
     }
   };
+
+  useCloseOnScroll(open, box, () => setClosed(true));
+  const stopWatching = useRef(() => {});
+  useEffect(() => () => stopWatching.current(), []);
 
   useStayInSight({ box, panel, active: focused, open, count });
 
@@ -122,8 +135,22 @@ export function IngredientSearch({ ingredients, cakes, lines, field, error, hint
             value={query}
             onChange={(event) => type(event.target.value)}
             onKeyDown={onKeyDown}
-            onFocus={() => { setFocused(true); setClosed(false); onFocus(); }}
-            onBlur={() => setFocused(false)}
+            onFocus={(event) => {
+              setFocused(true);
+              setClosed(false);
+              onFocus();
+              const input = event.target;
+              stopWatching.current();
+              // With the keyboard put away she is done here, and sees what lies under the list.
+              stopWatching.current = whenKeyboardGoes(input, () => input.blur());
+            }}
+            onBlur={(event) => {
+              setFocused(false);
+              // Going to another app: it stays the active element.
+              if (document.activeElement === event.target) return;
+              stopWatching.current();
+              onLeave(event.relatedTarget);
+            }}
             onClick={() => setClosed(false)}
           />
           {query !== '' && (
@@ -131,32 +158,37 @@ export function IngredientSearch({ ingredients, cakes, lines, field, error, hint
               onClick={() => { type(''); field.current?.focus({ preventScroll: true }); }} />
           )}
         </form>
-        {open && (
-          <div ref={panel} className={styles.drop}>
-            <ul id={`${id}-list`} role="listbox" aria-label="Ingredients" className={styles.panel} onMouseDown={keepFocus}>
-              {found.map((item, index) => {
-                const used = lines.find(({ ingredientId }) => ingredientId === item.id);
-                const twin = found.some((other) => other !== item && other.name === item.name);
-                return (
-                  <li key={item.id} {...option(index)} className={styles.option}>
-                    <IngredientTile ingredient={item} size={36} />
-                    <span className={styles.name}>
-                      <Name name={nameToShow(item.name)} query={text} />
-                      {twin && item.note && <span className={styles.shop}>{item.note}</span>}
-                    </span>
-                    <span className={styles.price}>
-                      {used ? `Added${used.amount === null ? '' : `, ${amountText(used.amount, used.unit)}`}` : unitPriceText(item)}
-                    </span>
-                  </li>
-                );
-              })}
-              {isNew && (
-                <li {...option(found.length)} className={`${styles.option} ${styles.add}`}>
-                  <span className={styles.plus} aria-hidden="true"><Plus size={22} strokeWidth={2.2} /></span>
-                  <span className={styles.name}>Add “{text}” to the pantry</span>
-                </li>
+        {room && (
+          <div ref={panel} className={open ? styles.drop : `${styles.drop} ${styles.closed}`}>
+            <div className={styles.panel} onMouseDown={keepFocus}>
+              {asked && text !== '' && (
+                <p role="alert" className={styles.asked}>“{text}” isn’t in the recipe yet. Pick it, or clear it.</p>
               )}
-            </ul>
+              <ul id={`${id}-list`} role="listbox" aria-label="Ingredients">
+                {found.map((item, index) => {
+                  const used = lines.find(({ ingredientId }) => ingredientId === item.id);
+                  const twin = found.some((other) => other !== item && other.name === item.name);
+                  return (
+                    <li key={item.id} {...option(index)} className={styles.option}>
+                      <IngredientTile ingredient={item} size={36} />
+                      <span className={styles.name}>
+                        <Name name={nameToShow(item.name)} query={text} />
+                        {twin && item.note && <span className={styles.shop}>{item.note}</span>}
+                      </span>
+                      <span className={styles.price}>
+                        {used ? `Added${used.amount === null ? '' : `, ${amountText(used.amount, used.unit)}`}` : unitPriceText(item)}
+                      </span>
+                    </li>
+                  );
+                })}
+                {isNew && (
+                  <li {...option(found.length)} className={`${styles.option} ${styles.add}`}>
+                    <span className={styles.plus} aria-hidden="true"><Plus size={22} strokeWidth={2.2} /></span>
+                    <span className={styles.name}>Add “{text}” to the pantry</span>
+                  </li>
+                )}
+              </ul>
+            </div>
           </div>
         )}
       </div>
@@ -164,6 +196,51 @@ export function IngredientSearch({ ingredients, cakes, lines, field, error, hint
       {hint && !error && <p className={styles.hint}>{hint}</p>}
     </div>
   );
+}
+
+/** After a finger lifts, the browser still has its click to deliver, in ms. */
+const TAP = 300;
+
+/** True while `on`, and when that ends under a finger, until it has lifted. */
+function useUntilLifted(on: boolean): boolean {
+  const [held, setHeld] = useState(false);
+  const isOn = useRef(on);
+  useEffect(() => { isOn.current = on; });
+  useEffect(() => {
+    let timer: number | undefined;
+    const down = () => {
+      window.clearTimeout(timer);
+      if (isOn.current) setHeld(true);
+    };
+    const up = () => { timer = window.setTimeout(() => setHeld(false), TAP); };
+    // Captured, before anything can close.
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+    };
+  }, []);
+  return on || held;
+}
+
+/** She scrolls to see something else. Not by the list itself, which may be longer than the screen. */
+function useCloseOnScroll(on: boolean, box: RefObject<HTMLElement | null>, close: () => void) {
+  const now = useRef(close);
+  useEffect(() => { now.current = close; });
+  useEffect(() => {
+    if (!on) return;
+    const look = (event: Event) => { if (!box.current?.contains(event.target as Node)) now.current(); };
+    window.addEventListener('touchmove', look, { passive: true });
+    window.addEventListener('wheel', look, { passive: true });
+    return () => {
+      window.removeEventListener('touchmove', look);
+      window.removeEventListener('wheel', look);
+    };
+  }, [on, box]);
 }
 
 /**
@@ -181,13 +258,13 @@ function useStayInSight({ box, panel, active, open, count }: {
   const typing = useTyping();
   useLayoutEffect(() => {
     if (!active || !typing) return;
-    const field = box.current!.getBoundingClientRect();
-    const top = (document.querySelector('[data-bar]')?.getBoundingClientRect().bottom ?? 0) + 8;
+    const field = box.current!.querySelector('form')!.getBoundingClientRect();
+    const top = (document.querySelector('[data-bar]')?.getBoundingClientRect().bottom ?? 0) + parseFloat(getComputedStyle(box.current!).getPropertyValue('--air'));
     const bottom = document.querySelector('[data-totals]')?.getBoundingClientRect().top ?? window.innerHeight;
     const last = document.querySelector('[data-row]:last-child')?.getBoundingClientRect();
     const row = last ? field.top - last.top : 0;
-    const needed = 58 + IN_SIGHT * 52;
-    const above = bottom - top - needed >= row ? row : 0;
+    const option = parseFloat(getComputedStyle(box.current!).getPropertyValue('--option'));
+    const above = bottom - top - field.height - IN_SIGHT * option >= row ? row : 0;
     // At once: she types on without waiting, and a gentle scroll would still be running when the keyboard moves.
     window.scrollBy(0, field.top - top - above);
   }, [active, typing, box]);

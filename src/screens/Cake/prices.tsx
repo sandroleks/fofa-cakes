@@ -31,7 +31,8 @@ export function usePrices(): Prices {
 /** She may be on another screen by the time it is saved, or go there while she reads it. */
 function Message({ cake, text }: { cake: Cake; text: string }) {
   const [location] = useLocation();
-  if (location === `/cakes/${cake.id}`) return text;
+  // In a form there is no room for a name beside its buttons.
+  if (location === `/cakes/${cake.id}` || /^\/cakes\/(new|[^/]+\/edit)$/.test(location)) return text;
   return <About name={cake.name}>: {text.charAt(0).toLowerCase()}{text.slice(1)}</About>;
 }
 

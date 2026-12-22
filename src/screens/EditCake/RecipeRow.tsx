@@ -3,27 +3,30 @@
 import { Trash2 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type RefObject, type SyntheticEvent } from 'react';
 import type { LineCost } from '../../domain/cost';
-import { amountText, eur, unitText } from '../../domain/format';
+import { amountText, parseAmount, smallEur, unitText } from '../../domain/format';
 import type { CakeLine, Ingredient, Unit } from '../../domain/types';
 import { IconButton } from '../../ui/Button';
 import { IngredientTile } from '../../ui/IngredientTile';
 import { NumberField } from '../../ui/NumberField';
 import { convertAmount, nameToShow, unitsLike } from './editing';
 import styles from './RecipeRow.module.css';
+import { Segments } from './Segments';
 
 const keepFocus = (event: SyntheticEvent) => event.preventDefault();
 
 /** For a field whose Enter goes to the search: the same press must not count there too. */
 export const onlyHere = (event: KeyboardEvent) => { if (event.key === 'Enter') event.preventDefault(); };
 
-export function RecipeRow({ line, item, cost, open, picked, error, amount, onOpen, onReady, onChange, onEnter, onLeave, onRemove, onPackage, onChoose }: {
+export function RecipeRow({ line, item, missing, cost, open, next, error, amount, onOpen, onReady, onChange, onEnter, onLeave, onRemove, onPantry, onChoose }: {
   line: CakeLine;
   /** Undefined for a row that lost its ingredient in an import. */
   item: Ingredient | undefined;
+  /** The database refused `item`, which she had just added. */
+  missing: boolean;
   cost: LineCost;
   open: boolean;
-  /** Just added from the search: Enter goes back there. */
-  picked: boolean;
+  /** Enter goes on to the search. */
+  next: boolean;
   error?: string;
   /** The amount field of the open row. */
   amount: RefObject<HTMLInputElement | null>;
@@ -32,15 +35,17 @@ export function RecipeRow({ line, item, cost, open, picked, error, amount, onOpe
   onReady: () => void;
   onChange: (fields: Partial<CakeLine>) => void;
   onEnter: () => void;
-  onLeave: () => void;
+  /** The amount loses the focus, to this. */
+  onLeave: (next: EventTarget | null) => void;
   onRemove: () => void;
-  /** The pantry doesn't know how much is in a package. */
-  onPackage: (item: Ingredient) => void;
+  /** Something about it has to be put right in the pantry. */
+  onPantry: (item: Ingredient) => void;
   onChoose: () => void;
 }) {
   const place = useRef<HTMLLIElement>(null);
   const name = item?.name ?? 'Unknown ingredient';
-  const problem = error ?? (cost.problem === 'no-price' ? 'Needs a package amount' : undefined);
+  const noPackage = cost.problem === 'no-price';
+  const problem = missing ? 'It couldn’t be added to your pantry.' : error ?? (noPackage ? 'Needs a package amount' : undefined);
 
   // In the same moment as her tap, so that the phone's keyboard stays.
   useLayoutEffect(() => {
@@ -68,13 +73,13 @@ export function RecipeRow({ line, item, cost, open, picked, error, amount, onOpe
   const units = item ? unitsLike(item.unit) : [];
 
   return (
-    <li ref={place} className={[styles.row, open && styles.open, error && styles.invalid].filter(Boolean).join(' ')} data-row>
+    <li ref={place} className={open ? `${styles.row} ${styles.open}` : styles.row} data-row>
       <div className={styles.what}>
         <IngredientTile ingredient={{ name }} />
         <div className={styles.text}>
           <p className={styles.name}>{nameToShow(name)}</p>
           <p className={styles.cost}>
-            <span>{cost.problem ? '–' : eur(cost.cost)}</span>
+            {!cost.problem && <span>{smallEur(cost.cost)}</span>}
             {item && item.deletedAt !== null && <span className={styles.gone}>Not in your pantry</span>}
           </p>
         </div>
@@ -100,32 +105,29 @@ export function RecipeRow({ line, item, cost, open, picked, error, amount, onOpe
               hideLabel
               placeholder="Amount"
               unit={units.length < 2 ? unitText(line.unit) : undefined}
+              className={units.length < 2 ? undefined : styles.beside}
               value={line.amount}
-              enterKeyHint={picked ? 'next' : 'done'}
+              maxLength={12}
+              read={(text) => parseAmount(text, line.unit)}
+              enterKeyHint={next ? 'next' : 'done'}
               onChange={(value) => onChange({ amount: value })}
               onKeyDown={onlyHere}
               onEnter={onEnter}
-              // Going to another app blurs too, but then the field is still the active one: not left.
-              onBlur={(event) => { if (document.activeElement !== event.target) onLeave(); }}
+              onBlur={(event) => onLeave(event.relatedTarget)}
             />
+            {units.length > 1 && (
+              <Segments label="Unit" className={styles.units} options={units.map((value) => ({ value, text: unitText(value) }))}
+                value={line.unit} onChange={setUnit} />
+            )}
           </div>
-          {units.length > 1 && (
-            <div role="group" aria-label="Unit" className={styles.units}>
-              {units.map((unit) => (
-                <button key={unit} type="button" aria-pressed={unit === line.unit} onMouseDown={keepFocus} onClick={() => setUnit(unit)}>
-                  {unitText(unit)}
-                </button>
-              ))}
-            </div>
-          )}
           <IconButton label={`Remove ${name}`} icon={Trash2} className={styles.bin} onMouseDown={keepFocus} onClick={onRemove} />
         </div>
       )}
       {problem && (
         <p className={styles.problem} role={error ? 'alert' : undefined}>
           <span>{problem}</span>
-          {cost.problem === 'no-price' && item && item.deletedAt === null && (
-            <button type="button" className={styles.fix} onClick={() => onPackage(item)}>Enter it now</button>
+          {(missing || noPackage) && item && item.deletedAt === null && (
+            <button type="button" className={styles.fix} onClick={() => onPantry(item)}>{missing ? 'Try again' : 'Enter it now'}</button>
           )}
         </p>
       )}

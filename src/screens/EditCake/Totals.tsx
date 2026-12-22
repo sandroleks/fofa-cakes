@@ -1,4 +1,6 @@
 // At the bottom, always in sight: what the cake costs so far, and what to charge for it.
+import type { CSSProperties } from 'react';
+import { eur } from '../../domain/format';
 import { Amount } from '../../ui/Amount';
 import { useTyping } from '../../ui/typing';
 import styles from './Totals.module.css';
@@ -14,12 +16,16 @@ export function Totals({ ingredients, suggested, message }: {
   return (
     <>
       <div className={styles.room} />
-      <section className={styles.bar} aria-label="So far" data-totals data-typing={typing || undefined}>
+      <section className={styles.bar} aria-label="So far" data-totals data-typing={typing || undefined}
+        // Quiet until there is an answer.
+        data-known={suggested !== null || undefined}>
         {/* Always there, so that screen readers notice what appears inside. */}
         <div aria-live="assertive">{message && <p role="alert" className={styles.message}>{message}</p>}</div>
-        <dl className={styles.amounts}>
-          <div>
-            <dt>Ingredients so far</dt>
+        <dl className={styles.amounts}
+          // Very large amounts get smaller letters rather than run into each other.
+          style={{ '--letters': Math.max(eur(ingredients).length, eur(suggested ?? 0).length) } as CSSProperties}>
+          <div className={suggested === null ? undefined : styles.part}>
+            <dt data-short="So far"><span>Ingredients so far</span></dt>
             <dd><Amount value={ingredients} /></dd>
           </div>
           {suggested !== null && (

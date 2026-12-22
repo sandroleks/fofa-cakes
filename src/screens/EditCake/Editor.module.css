@@ -1,23 +1,19 @@
 .form { display: flex; flex-direction: column; gap: 24px; margin: 0 -4px; }
 
-.about { position: relative; display: flex; flex-direction: column; gap: 14px; }
-/* It stands on the edge of the card, beside the title, and takes no room of its own. */
-.picture { position: absolute; right: 18px; bottom: calc(100% - 14px); pointer-events: none; }
-.about .name { font-size: 19px; font-weight: 600; }
-.types { display: grid; grid-template-columns: 1.3fr 0.85fr 1fr; gap: 8px; }
-.types > * { min-width: 0; padding-inline: 4px; }
-/* The label on the same line: this field needs little room, and the recipe comes up into sight. */
-.tin > * { display: grid; grid-template-columns: minmax(0, 1fr) 148px; align-items: center; }
-.tin > * > p { grid-column: 1 / -1; }
+.about { display: flex; flex-direction: column; gap: 18px; }
+.sizes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
 
 .ingredients { display: flex; flex-direction: column; gap: 12px; }
 .ingredients h2 { padding: 0 8px; font-size: 20px; font-weight: 700; line-height: 1.2; }
 .rows { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.room { height: 60vh; }
+.room { height: 90vh; }
 
 /* Very large text: under each other. */
 @media (max-width: 260px) {
-  .picture { display: none; }
-  .types { grid-template-columns: 1fr; }
-  .tin > * { grid-template-columns: 1fr; }
+  .sizes { grid-template-columns: 1fr; }
+}
+
+/* A small phone with the keyboard open. */
+@media (max-height: 460px) and (max-width: 1023.98px) {
+  .ingredients { gap: 4px; }
 }

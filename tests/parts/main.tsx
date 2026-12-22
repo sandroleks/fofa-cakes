@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client';
 import { Route, Router, Switch, useLocation } from 'wouter';
 import '../../src/ui/tokens.css';
 import '../../src/ui/base.css';
+import { parseAmount } from '../../src/domain/format';
 import { Amount } from '../../src/ui/Amount';
 import { Button, ButtonLink, IconButton } from '../../src/ui/Button';
 import { ActionBar } from '../../src/ui/ActionBar';
@@ -24,7 +25,7 @@ import { useOpened } from '../../src/ui/opened';
 import { Page } from '../../src/ui/Page';
 import { SearchField } from '../../src/ui/SearchField';
 import { Sheet } from '../../src/ui/Sheet';
-import { ToastProvider, useToast } from '../../src/ui/Toast';
+import { ToastProvider, useNewsRead, useToast } from '../../src/ui/Toast';
 import { TopLine, useTopLinePlace } from '../../src/ui/TopLine';
 
 const log: string[] = [];
@@ -67,6 +68,8 @@ function Numbers() {
   const [kept, setKept] = useState<number | null>(5);
   // A screen whose value comes back half a second later.
   const [slow, setSlow] = useState<number | null>(null);
+  // Read as the unit beside it says.
+  const [grams, setGrams] = useState<number | null>(null);
   return (
     <>
       <NumberField label="Price" unit="€" big value={price}
@@ -78,6 +81,8 @@ function Numbers() {
       <Button kind="outline" onClick={() => setKept(null)}>Clear kept</Button>
       <NumberField label="Slow" value={slow}
         onChange={(value) => { setTimeout(() => setSlow(value), 500); }} />
+      <NumberField label="Grams" unit="g" value={grams} read={(text) => parseAmount(text, 'g')}
+        onChange={(value, valid) => { log.push(`${value} ${valid}`); setGrams(value); }} />
     </>
   );
 }
@@ -167,6 +172,20 @@ function Cover({ name }: { name: string }) {
   );
 }
 
+/** A message that leads on, and what a new screen does with the news of the last one. */
+function News() {
+  const toast = useToast();
+  const read = useNewsRead();
+  return (
+    <>
+      <Button kind="outline" onClick={() => toast({ text: 'Cake saved', next: { text: 'Add another', on: '/parts', run: () => { log.push('next'); } } })}>
+        Page next
+      </Button>
+      <Button kind="outline" onClick={read}>Page news read</Button>
+    </>
+  );
+}
+
 /** A field whose value is empty already, put back from outside. */
 function Resettable() {
   const [reset, setReset] = useState(0);
@@ -240,6 +259,7 @@ function Parts() {
       <Button onClick={() => setSheet('one')}>Open sheet</Button>
       <Numbers />
       <ToastButtons where="Page" />
+      <News />
       <Resettable />
       <Sheet title="First" open={sheet === 'one'} onClose={close}>
         <Button onClick={() => setSheet('two')}>Next sheet</Button>

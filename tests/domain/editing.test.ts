@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addLine, convertAmount, isOlder, mostUsed, nameToShow, NOT_A_NUMBER, putBack, recipeOf, removeLine, setLine, startUnit, typeFromName, unitsLike,
+  addLine, capital, convertAmount, hersOn, isOlder, mostUsed, nameToShow, NOT_A_NUMBER, onStored, putBack, recipeOf, removeLine, setLine, startUnit, tellApart, typeFromName, unitsLike,
 } from '../../src/screens/EditCake/editing';
 import { newCake } from '../../src/domain/recipe';
 import { DEFAULT_SETTINGS, type Cake, type CakeLine, type Ingredient, type Unit } from '../../src/domain/types';
@@ -121,4 +121,44 @@ it('a package in a name is never torn apart at the end of a line', () => {
   expect(nameToShow('Natas 35% 500 ml Parmalat')).toBe('Natas 35% 500\u00a0ml Parmalat');
   expect(nameToShow('Leite 1,5 L')).toBe('Leite 1,5\u00a0L');
   expect(nameToShow('7 grains')).toBe('7 grains');
+});
+
+describe('her edit, when the stored cake has changed since', () => {
+  const base = { ...cake('c', line('a')), version: 3, myPrice: 65 };
+  const mine = { ...base, name: 'Hers' };
+  it('goes on the stored one when only what this form doesn’t show has changed', () => {
+    const now = { ...base, version: 5, myPrice: 70, onMenu: true, description: 'New', weightLabel: '1 kg' };
+    expect(onStored(mine, base, now)).toEqual({ ...now, name: 'Hers' });
+    expect(onStored(mine, base, { ...now, after: 'x' })).toEqual({ ...now, name: 'Hers', after: 'x' });
+  });
+  it('is left to her to decide when the recipe has changed too', () => {
+    expect(onStored(mine, base, { ...base, version: 4, tinCm: 24 })).toBeNull();
+    expect(onStored(mine, base, { ...base, version: 4, lines: [line('b')] })).toBeNull();
+  });
+  it('needs to know what she began with', () => {
+    expect(onStored(mine, undefined, { ...base, version: 4, myPrice: 70 })).toBeNull();
+  });
+});
+
+it('a new name for the pantry begins with a capital', () => {
+  expect(['farinha', 'óleo', 'мед', 'Ovos', '7up', ''].map(capital)).toEqual(['Farinha', 'Óleo', 'Мед', 'Ovos', '7up', '']);
+});
+
+it('her recipe over another device’s keeps what this form doesn’t show', () => {
+  const mine = { ...cake('c', line('a')), name: 'Mine', myPrice: null, version: 3 };
+  const theirs = { ...cake('c', line('b')), name: 'Theirs', myPrice: 70, onMenu: true, description: 'New', weightLabel: '1 kg', version: 4 };
+  expect(hersOn(mine, theirs)).toEqual({ ...theirs, name: 'Mine', lines: mine.lines });
+});
+
+describe('two versions of a recipe', () => {
+  const one = { ...cake('Lemon cake', line('a'), line('b')), tinCm: 18, labourHours: 2 };
+  it('are told apart by what differs, two things at most', () => {
+    expect(tellApart(one, { ...one, name: 'Lime cake', tinCm: 24, labourHours: 3 })).toEqual(['“Lemon cake”, 18 cm', '“Lime cake”, 24 cm']);
+    expect(tellApart(one, { ...one, tinCm: null, labourHours: 2.5 })).toEqual(['18 cm, 2 h', 'no tin, 2,5 h']);
+    expect(tellApart(one, { ...one, lines: [line('a')] })).toEqual(['2 ingredients', '1 ingredient']);
+    expect(tellApart(one, { ...one, markup: 70 })).toEqual(['60 % markup', '70 % markup']);
+  });
+  it('say how many ingredients they have when only the amounts differ', () => {
+    expect(tellApart(one, { ...one, lines: [line('a', 'g', 5), line('b')] })).toEqual(['2 ingredients', '2 ingredients, other amounts']);
+  });
 });

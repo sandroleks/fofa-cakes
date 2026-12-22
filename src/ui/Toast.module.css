@@ -25,8 +25,11 @@ body:has([data-cover]) .place:not(.inSheet) {
   view-transition-name: toast-top;
 }
 /* The app's own line waits under a message. */
-body:has(.place:not(.inSheet) .toast) [data-line] { visibility: hidden; }
-body:has([data-cover='beside']) .place:not(.inSheet) { right: 64px; }
+body:has(.place:not(.inSheet) .toast:not([data-over])) [data-line] { visibility: hidden; }
+/* One that has had its time only fills an empty place. */
+body:has([data-line]) .toast[data-over] { display: none; }
+/* Whatever the buttons there need: Page measures them. An icon button when nobody does. */
+body:has([data-cover='beside']) .place:not(.inSheet) { right: var(--beside, 64px); }
 /* Undo has air of its own, so the words come close to it: an ordinary name fits at 390 px. */
 body:has([data-cover]) .place:not(.inSheet) .toast { gap: 2px; padding: 3px 4px 3px 14px; border-radius: 26px; }
 body:has([data-cover]) .place:not(.inSheet) .undo { padding: 0 9px; }
@@ -43,6 +46,10 @@ body:has([data-cover]) .place:not(.inSheet) .text {
   body:has([data-cover]) .place:not(.inSheet) .toast { padding-left: 12px; }
   body:has([data-cover]) .place:not(.inSheet) .undo { padding: 0 8px; }
   body:has([data-cover]) .place:not(.inSheet) .text { -webkit-line-clamp: 3; }
+}
+@media (max-width: 260px) {
+  /* There is no free place beside a button with words. */
+  body:has([data-cover='beside'][data-width]) .place:not(.inSheet) { top: calc(68px + env(safe-area-inset-top)); right: 12px; left: 12px; }
 }
 .place > * { width: 100%; max-width: 480px; }
 .toast {
@@ -72,6 +79,7 @@ body:has([data-cover]) .place:not(.inSheet) .text {
   color: var(--page);
   font-weight: 700;
   text-decoration: underline;
+  white-space: nowrap;
 }
 .undo:active { background: var(--muted); }
 .toast :focus-visible { outline-color: var(--page); outline-offset: 0; }

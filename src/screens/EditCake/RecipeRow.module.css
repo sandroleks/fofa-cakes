@@ -1,15 +1,12 @@
 .row {
   position: relative;
   padding: 10px 10px 10px 12px;
-  border: 1.5px solid transparent;
   border-radius: 20px;
   background: var(--page);
   box-shadow: var(--shadow-card);
 }
-.open { border-color: var(--accent); }
-.invalid { border-color: var(--lose); }
 .what { display: flex; align-items: center; gap: 12px; }
-.text { flex: 1; min-width: 0; }
+.text { flex: 1; min-width: 0; overflow: hidden; }
 .name {
   display: -webkit-box;
   overflow: hidden;
@@ -35,6 +32,9 @@
   font-size: 18px;
   font-weight: 700;
   white-space: nowrap;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* The whole row opens it. */
 .amount:not(.alone)::after { content: ''; position: absolute; inset: 0; border-radius: 20px; }
@@ -43,21 +43,12 @@
 .none, .alone { color: var(--accent); }
 
 .edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
-.field { flex: 1 1 96px; min-width: 0; }
-.field input { font-size: 20px; font-weight: 700; }
-.field input::placeholder { color: var(--muted); font-size: 17px; font-weight: 500; opacity: 1; }
-.units { display: flex; flex: none; gap: 2px; padding: 3px; border-radius: 16px; background: var(--pale); }
-.units button {
-  min-width: 48px;
-  min-height: 46px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 13px;
-  background: transparent;
-  color: var(--muted);
-  font-weight: 700;
-}
-.units button[aria-pressed='true'] { background: var(--text); color: var(--page); }
+.field { position: relative; flex: 1 1 200px; min-width: 0; }
+.field input { font-weight: 700; }
+.field input::placeholder { color: var(--muted); font-weight: 500; opacity: 1; }
+/* The unit lies inside the field, at its end. */
+.field input.beside { padding-right: 88px; }
+.units { position: absolute; right: 5px; bottom: 50%; transform: translateY(50%); }
 .bin { width: 48px; height: 48px; color: var(--muted); }
 
 .problem { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; margin-top: 8px; color: var(--lose); font-size: 15px; font-weight: 600; }
@@ -72,4 +63,21 @@
   color: var(--accent);
   font-size: 16px;
   font-weight: 600;
+}
+
+/* A small phone with the keyboard open: a closed row is one line. */
+@media (max-height: 460px) and (max-width: 1023.98px) {
+  .row:not(.open) { padding: 3px 9px; }
+  .row:not(.open) .what { gap: 10px; }
+  .row:not(.open) .what > span:first-child { zoom: 0.8; }
+  .row:not(.open) .text { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .row:not(.open) .name { display: block; text-overflow: ellipsis; white-space: nowrap; }
+  .row:not(.open) .cost { flex: none; }
+  .row:not(.open) .amount { min-height: 36px; font-size: 17px; }
+}
+
+/* Very large text: the unit goes under its field, where it covers no digits. */
+@media (max-width: 260px) {
+  .field input.beside { padding-right: 0; }
+  .units { position: static; margin-top: 6px; transform: none; }
 }

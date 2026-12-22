@@ -5,13 +5,16 @@
   bottom: 0;
   left: 0;
   padding-bottom: env(safe-area-inset-bottom);
-  border-radius: 24px 24px 0 0;
-  background: var(--pink);
-  box-shadow: 0 -6px 20px -10px rgb(58 15 34 / 0.22);
+  border-radius: 26px 26px 0 0;
+  background: var(--text);
+  color: var(--page);
+  box-shadow: 0 -8px 24px -12px rgb(58 15 34 / 0.45);
+  transition: background-color 200ms ease-out, color 200ms ease-out;
   /* In the place of the navigation, which is away on this page. */
   view-transition-name: nav;
 }
 .amounts {
+  container-type: inline-size;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
@@ -21,19 +24,38 @@
   margin: 0 auto;
   padding: 14px 24px 16px;
 }
-.amounts > div { min-width: 0; }
-.amounts dt { font-size: 15px; line-height: 1.3; }
-.amounts dd { margin: 0; font-size: 19px; font-weight: 600; line-height: 32px; white-space: nowrap; }
+.amounts > div { min-width: 0; overflow: hidden; }
+.amounts dt { color: var(--pink); font-size: 15px; line-height: 1.3; }
+.amounts dd { margin: 0; font-size: clamp(13px, 45cqi / var(--letters) * 1.75, 19px); font-weight: 600; line-height: 32px; white-space: nowrap; }
 .amounts .suggested { text-align: right; }
-.amounts .suggested dd { font-size: 28px; font-weight: 800; }
-.message { max-width: var(--column); margin: 0 auto; padding: 12px 24px 0; color: var(--lose); font-weight: 600; line-height: 1.3; }
+.amounts .suggested dd { font-size: clamp(14px, 50cqi / var(--letters) * 1.75, 31px); font-weight: 800; }
+.message { max-width: var(--column); margin: 0 auto; padding: 14px 24px 0; font-weight: 600; line-height: 1.3; }
+
+/* No price yet: one low, pale line. */
+.bar:not([data-known]) { border-top: 1px solid var(--line); border-radius: 0; background: var(--page); color: var(--text); box-shadow: none; }
+.bar:not([data-known]) .message { color: var(--lose); }
+.bar:not([data-known]) .amounts { align-items: center; min-height: 0; padding: 10px 24px; }
+.bar:not([data-known]) .amounts > div { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 12px; }
+.bar:not([data-known]) dt { color: var(--muted); font-size: 16px; }
+.bar:not([data-known]) dd { font-size: 17px; line-height: 28px; }
 
 /* The keyboard is open: as low as it can be. */
 .bar[data-typing] { border-radius: 18px 18px 0 0; }
 .bar[data-typing] .amounts { min-height: 0; padding: 6px 20px; }
 .bar[data-typing] dt { font-size: 14px; }
 .bar[data-typing] dd { line-height: 26px; }
-.bar[data-typing] .suggested dd { font-size: 24px; }
+.bar[data-typing] .suggested dd { font-size: clamp(14px, 50cqi / var(--letters) * 1.75, 25px); }
+
+/* On a small phone: one line. */
+@media (max-height: 460px) and (max-width: 1023.98px) {
+  .bar[data-typing] { border-radius: 0; }
+  .bar[data-typing] .amounts { align-items: center; padding: 4px 16px; }
+  .bar[data-typing] .amounts > div { display: flex; align-items: center; gap: 8px; }
+  .bar[data-typing] dd { font-size: 17px; line-height: 30px; }
+  .bar[data-typing] .suggested dd { font-size: clamp(14px, 45cqi / var(--letters) * 1.75, 23px); }
+  .bar[data-typing] dt[data-short] > span { display: none; }
+  .bar[data-typing] dt[data-short]::before { content: attr(data-short); }
+}
 
 .room { display: none; }
 @media (min-width: 1024px) {
@@ -42,12 +64,13 @@
   .room { display: block; height: calc(var(--nav-height) + 24px); }
 }
 
-/* Very large text: each amount beside its label. */
+/* Very large text: each amount beside its label, and with the keyboard open only the one that counts. */
 @media (max-width: 260px) {
   .amounts, .bar[data-typing] .amounts { flex-direction: column; align-items: stretch; justify-content: center; padding: 8px 16px; }
-  .amounts > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .amounts > div, .bar[data-typing] .amounts > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .amounts dt { font-size: 14px; }
   .amounts dd, .bar[data-typing] dd { font-size: 16px; line-height: 1.3; }
   .amounts .suggested { text-align: left; }
   .amounts .suggested dd, .bar[data-typing] .suggested dd { font-size: 20px; }
+  .bar[data-typing] .amounts > .part { display: none; }
 }

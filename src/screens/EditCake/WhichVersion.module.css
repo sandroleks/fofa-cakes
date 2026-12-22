@@ -1,3 +1,2 @@
-.cake { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; outline: 0; }
-.cake p { min-width: 0; text-wrap: pretty; }
-.cake b { font-weight: 700; }
+.question { margin-bottom: 8px; outline: 0; text-wrap: pretty; }
+.question b { font-weight: 700; }
