@@ -1,13 +1,14 @@
 // The weight and the description of one cake: what a poster and a ticket say beside its price.
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { graphemes } from '../../artwork/canvas';
+import type { MenuFields } from '../../data/store';
 import type { ShownCake } from '../../domain/types';
 import { Button } from '../../ui/Button';
 import { Field } from '../../ui/Field';
 import { Sheet } from '../../ui/Sheet';
 import { MOST_DESCRIPTION, MOST_WEIGHT, usedRoom } from './fitPoster';
 import styles from './MenuDetails.module.css';
-import type { MenuFields, MenuText } from './useMenuChange';
+import type { MenuText } from './useMenuChange';
 
 const MOST = { weightLabel: MOST_WEIGHT, description: MOST_DESCRIPTION } as const;
 const TOO_LONG = {
@@ -19,28 +20,29 @@ type Key = keyof MenuText;
 /** Of the room on a poster, in signs. */
 const used = (key: Key, text: string) => (key === 'weightLabel' ? graphemes(text.trim()).length : usedRoom(text));
 
-export function MenuDetails({ cake, start, locked, onType, onSave, onSame, onClose }: {
-  cake: ShownCake;
+export function MenuDetails({ name, from, start, locked, onType, onSave, onSame, onClose }: {
+  name: string;
+  /** The cake as it was when she opened this: only what differs from it is her change. */
+  from: ShownCake;
   /** What she had typed before and not saved. */
   start?: MenuText;
   /** Why nothing can be changed now. She can only look. */
   locked?: string | false;
   /** With every change, so that a reload loses nothing. Null when it is again what it was. */
   onType: (text: MenuText | null) => void;
-  /** What she changed, and what it was when she opened this. */
-  onSave: (fields: MenuFields, seen: MenuText) => void;
+  /** What she changed. */
+  onSave: (fields: MenuFields) => void;
   /** She pressed Save, and it is what is stored already. */
   onSame: () => void;
   /** `unsaved`: what she had typed and not saved. */
   onClose: (unsaved?: MenuText) => void;
 }) {
-  const [seen] = useState<MenuText>({ weightLabel: cake.weightLabel, description: cake.description });
-  const [text, setText] = useState<MenuText>(start ?? seen);
+  const [text, setText] = useState<MenuText>(start ?? { weightLabel: from.weightLabel, description: from.description });
   const [tried, setTried] = useState(false);
   const weight = useRef<HTMLInputElement>(null);
   const description = useRef<HTMLTextAreaElement>(null);
 
-  const changedIn = (now: MenuText) => (Object.keys(MOST) as Key[]).filter((key) => now[key].trim() !== seen[key].trim());
+  const changedIn = (now: MenuText) => (Object.keys(MOST) as Key[]).filter((key) => now[key].trim() !== from[key].trim());
   const changed = changedIn(text);
   const tooLong = (key: Key) => used(key, text[key]) > MOST[key];
   /** An older text may stay as it is. */
@@ -59,7 +61,7 @@ export function MenuDetails({ cake, start, locked, onType, onSave, onSame, onClo
       first.current?.focus();
       return;
     }
-    if (changed.length > 0) onSave(Object.fromEntries(changed.map((key) => [key, text[key].trim()])), seen);
+    if (changed.length > 0) onSave(Object.fromEntries(changed.map((key) => [key, text[key].trim()])));
     else onSame();
     onClose();
   };
@@ -81,7 +83,7 @@ export function MenuDetails({ cake, start, locked, onType, onSave, onSame, onClo
 
   return (
     <Sheet
-      title={cake.name} open onClose={() => onClose(changed.length > 0 && !locked ? text : undefined)}
+      title={name} open onClose={() => onClose(changed.length > 0 && !locked ? text : undefined)}
       footer={locked ? <p className={styles.locked}>{locked}</p>
         // The field keeps the focus, so that the keyboard doesn't move the button away.
         : <Button onMouseDown={(event) => event.preventDefault()} onClick={submit}>Save</Button>}

@@ -588,7 +588,8 @@ export function useSignOut() {
     const names = [
       ...[...drafts, ...typed].map(({ cake }) => cake.name.trim() || 'a new cake'),
       ...[...stored.damaged, ...damaged].map(({ name }) => name?.trim() || UNREADABLE),
-      ...[...forms.found, ...menuTexts].map(({ name }) => name),
+      ...forms.found.map(({ name }) => name),
+      ...menuTexts.map(({ cake }) => cake.name),
       ...(stored.unreadable || forms.damaged > 0 ? [UNREADABLE] : []),
       ...saver.unsaved(),
     ];
