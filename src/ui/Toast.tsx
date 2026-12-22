@@ -1,5 +1,5 @@
 import {
-  createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useReducer, useState,
+  createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useReducer, useRef, useState,
   type ReactNode,
 } from 'react';
 import styles from './Toast.module.css';
@@ -179,7 +179,48 @@ function Regions({ here, inSheet }: { here: boolean; inSheet?: boolean }) {
   );
 }
 
-/** A message about a thing by its name: a long name is cut with "…", so that the message stays one line. */
+/** Room for fewer letters of the name than this, in px, and the rest goes on the next lines. */
+const LITTLE = 60;
+
+/**
+ * A message about a thing by its name: `<About name={cake.name}>: price saved</About>`. A long name
+ * is cut with "…", so that the message stays one line. Screen readers get all of it.
+ */
 export function About({ name, children }: { name: string; children: ReactNode }) {
-  return <span className={styles.about}><span className={styles.name}>{name}</span><span>{children}</span></span>;
+  const place = useRef<HTMLSpanElement>(null);
+  const rest = useRef<HTMLSpanElement>(null);
+  const [cut, setCut] = useState(name);
+  // By measuring the letters: `text-overflow` would leave a gap between the "…" and what follows.
+  useLayoutEffect(() => {
+    const element = place.current!;
+    const pen = document.createElement('canvas').getContext('2d')!;
+    const fit = () => {
+      // Not `font`: that is empty as soon as the digits are set to be equally wide.
+      const { fontWeight, fontSize, fontFamily } = getComputedStyle(element);
+      pen.font = `${fontWeight} ${fontSize} ${fontFamily}`;
+      const wide = (text: string) => pen.measureText(text).width;
+      const said = rest.current!.textContent ?? '';
+      const beside = element.clientWidth - wide(said) - 1;
+      // On a very narrow screen only its first sign, the colon, stays beside the name.
+      const room = beside >= LITTLE ? beside : element.clientWidth - wide(said.slice(0, 1)) - 1;
+      let letters = [...name];
+      if (wide(name) > room) {
+        while (letters.length > 1 && wide(`${letters.join('').trimEnd()}…`) > room) letters = letters.slice(0, -1);
+        setCut(`${letters.join('').trimEnd()}…`);
+      } else setCut(name);
+    };
+    fit();
+    // It moves to another place on another page, and the font may still be on its way.
+    const observer = new ResizeObserver(fit);
+    observer.observe(element);
+    void document.fonts.ready.then(fit);
+    return () => observer.disconnect();
+  }, [name]);
+  return (
+    <span ref={place} className={styles.about}>
+      {cut !== name && <span data-spoken className={styles.spoken}>{name}</span>}
+      <span aria-hidden={cut !== name || undefined}>{cut}</span>
+      <span ref={rest}>{children}</span>
+    </span>
+  );
 }

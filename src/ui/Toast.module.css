@@ -40,9 +40,7 @@ body:has([data-cover]) .place:not(.inSheet) .text {
 @media (max-width: 260px) {
   body:has([data-cover]) .place:not(.inSheet) .toast { gap: 2px; padding-left: 12px; }
   body:has([data-cover]) .place:not(.inSheet) .undo { padding: 0 8px; }
-  .about { flex-wrap: wrap; }
-  .about > * { max-width: 100%; white-space: normal; }
-  .about > .name { white-space: nowrap; }
+  body:has([data-cover]) .place:not(.inSheet) .text { -webkit-line-clamp: 3; }
 }
 .place > * { width: 100%; max-width: 480px; }
 .toast {
@@ -59,9 +57,8 @@ body:has([data-cover]) .place:not(.inSheet) .text {
 }
 .problem { background: var(--lose); }
 .text { flex: 1; min-width: 0; padding: 8px 0; }
-.about { display: flex; }
-.about > * { flex: none; white-space: pre; }
-.about > .name { flex: 0 1 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; }
+.about { position: relative; display: block; }
+.spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .undo {
   flex: none;
   min-width: var(--tap);

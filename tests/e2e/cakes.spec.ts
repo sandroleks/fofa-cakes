@@ -6,6 +6,7 @@ import { saveCake } from '../../src/data/saveCake';
 import { loadWorkspace } from '../../src/data/workspace';
 import { LEGACY_STORAGE_KEY } from '../../src/import/legacy';
 import { expireSession, kept } from './device';
+import type {} from './harness/main';
 import { expect, seed, test } from './session';
 
 const CAKE = 'Basque cheesecake';
@@ -662,6 +663,57 @@ test.describe('the price', () => {
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
 
+  test('after a cake was brought back, a failed Undo of an ingredient with a similar name is still said', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    expect((await client.from('cakes').update({ name: 'Flour' }).eq('name', CAKE)).error).toBeNull();
+    await page.goto('/');
+    await row(page, 'Flour').click();
+    await expect(h1(page, 'Flour')).toBeVisible();
+    expect((await client.from('cakes').update({ deleted_at: new Date().toISOString() }).eq('name', 'Flour')).error).toBeNull();
+    await field(page).fill('65');
+    await field(page).press('Enter');
+    await button(page, 'Bring it back').click();
+    await expect(field(page)).toHaveValue('65,00');
+    await expect.poll(async () => (await stored(client, 'Flour'))?.myPrice).toBe(65);
+
+    await button(page, 'Back').click();
+    await page.getByRole('link', { name: 'Pantry' }).click();
+    await main(page).getByRole('button', { name: /^Flour T55/ }).click();
+    await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click();
+    await page.getByRole('dialog', { name: /^Delete Flour/ }).getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(page.getByText('Flour T55 1 kg deleted')).toBeVisible();
+    await expect.poll(async () => (await client.from('ingredients').select('deleted_at').like('name', 'Flour%').single()).data?.deleted_at).toBeTruthy();
+    await page.route('**/rest/v1/ingredients*', (route) => (route.request().method() === 'PATCH'
+      ? route.fulfill({ status: 403, json: { code: '42501', message: 'no' } }) : route.continue()));
+    await button(page, 'Undo').click();
+    await expect(page.getByRole('alert')).toContainText('Couldn’t bring back Flour T55 1 kg.');
+    await page.waitForTimeout(500);
+    await expect(page.getByRole('alert')).toContainText('Couldn’t bring back Flour T55 1 kg.');
+  });
+
+  test('a cake that was brought back, and later can’t be, is told about again', async ({ her: { page, client } }) => {
+    // The test page, because the app has no button to delete a cake yet.
+    await seed(client, 'sample');
+    await page.goto(`http://localhost:${Number(process.env.E2E_PORT ?? 5174) + 10}/?cake=${encodeURIComponent(CAKE)}`);
+    await expect(page.getByText('Can save')).toBeVisible();
+    await deleteElsewhere(client);
+    await page.evaluate((name) => {
+      const { workspace, save } = window.fofa;
+      void save.price(workspace.cakes.find((cake) => cake.name === name)!, 65);
+    }, CAKE);
+    await button(page, 'Bring it back').press('Enter');
+    await expect.poll(async () => (await stored(client))?.myPrice).toBe(65);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    const { id } = await stored(client);
+    expect(await page.evaluate((cakeId) => window.fofa.save.remove('cakes', cakeId).then((result) => result.kind), id)).toBe('saved');
+    await page.route('**/rest/v1/cakes*', (route) => (route.request().method() === 'PATCH'
+      ? route.fulfill({ status: 403, json: { code: '42501', message: 'no' } }) : route.continue()));
+    expect(await page.evaluate((cakeId) => window.fofa.save.restore('cakes', cakeId).then((result) => result.kind), id)).toBe('refused');
+    await page.waitForTimeout(500);
+    await expect(page.getByRole('alert')).toContainText(`Couldn’t bring back ${CAKE}.`);
+  });
+
   test('offline the price can be read but not changed', async ({ her: { page, client }, context }) => {
     await open(page, client, 65);
     await context.setOffline(true);
@@ -1192,6 +1244,36 @@ test.describe('the app’s notices on a cake’s page', () => {
     const box = (await toast.boundingBox())!;
     expect(box.height).toBeLessThanOrEqual(56);
     expect(box.y + box.height).toBeLessThanOrEqual(64);
+    // The colon stands right after the shortened name.
+    const drawn = () => toast.evaluate((element) => {
+      const words = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      const parts: { text: string; left: number; right: number; bottom: number }[] = [];
+      while (words.nextNode()) {
+        const range = document.createRange();
+        range.selectNodeContents(words.currentNode);
+        const { left, right, bottom, width } = range.getBoundingClientRect();
+        // Not what only screen readers get.
+        if (width > 1 && !words.currentNode.parentElement!.closest('[data-spoken]')) parts.push({ text: words.currentNode.textContent!, left, right, bottom });
+      }
+      return parts;
+    });
+    const parts = await drawn();
+    // One line, as its test says.
+    const said = parts.filter(({ text }) => text !== 'Undo');
+    expect(Math.max(...said.map(({ bottom }) => bottom)) - Math.min(...said.map(({ bottom }) => bottom))).toBeLessThan(2);
+    const colon = parts.findIndex(({ text }) => text.startsWith(':'));
+    expect(parts[colon - 1]!.text).toMatch(/\S…$/);
+    expect(parts[colon]!.left - parts[colon - 1]!.right).toBeLessThan(1);
+
+    if (info.project.name !== 'phone') return;
+    // Zoomed to 200 %: nothing is cut below, "saved" least of all.
+    await page.setViewportSize({ width: 195, height: 422 });
+    await page.waitForTimeout(200);
+    const small = (await toast.boundingBox())!;
+    for (const part of await drawn()) expect(part.bottom).toBeLessThanOrEqual(small.y + small.height);
+    expect(await toast.evaluate((element) => [...element.querySelectorAll('*')].some((part) =>
+      part.scrollHeight > part.clientHeight + 1 && getComputedStyle(part).overflow === 'hidden' && !part.closest('[data-spoken]')))).toBe(false);
+    await expect(toast).toContainText('price saved');
   });
 
   test('on the list they stay above the navigation', async ({ her: { page, client }, context }, info) => {

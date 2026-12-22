@@ -2,7 +2,7 @@
 // and whether a price she was typing when Fofa was closed is finished. Both come back at
 // the next start until they are answered. This lives above the screens.
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
-import { usePriceQuestions, useProblems, useSave, useTyping, useWorkspace } from '../../data/store';
+import { usePriceQuestions, useProblems, useSave, useTyping, useWorkspace, type Report } from '../../data/store';
 import { eur } from '../../domain/format';
 import { samePrice } from '../../domain/price';
 import type { Cake } from '../../domain/types';
@@ -22,8 +22,10 @@ export function PriceQuestions() {
   const { change, tell } = usePrices();
   const [question] = usePriceQuestions();
   const { reports, dismiss } = useProblems();
-  /** Deleted cakes she has tried to bring back, by id, with their names. */
-  const [tried, setTried] = useState<Readonly<Record<string, string>>>({});
+  /** The deleted cake she is trying to bring back, until it is back or she gives up. */
+  const [tried, setTried] = useState<Cake | null>(null);
+  /** The answer hasn't come yet. */
+  const [trying, setTrying] = useState(false);
   /** Closed without an answer: asked again at the next start. */
   const [later, setLater] = useState<readonly string[]>([]);
   const left = typing.left.find(({ cake }) => !later.includes(cake.id));
@@ -38,14 +40,13 @@ export function PriceQuestions() {
   const same = question?.theirs && samePrice(costOf(question.mine).price, costOf(question.theirs).price) ? question : null;
   useEffect(() => { if (same) void save.giveUp(same.mine); }, [same, save]);
 
-  // That it couldn't be brought back is said by the question, which comes again: not twice.
-  // (A report doesn't say which cake it is about. A long name is cut in it.)
+  // That it couldn't be brought back is said by the question, which comes again: not twice. Only
+  // then: any other time nobody else would say it.
+  const speaksFor = tried && (trying || (question?.theirs === null && question.mine.id === tried.id)) ? tried : null;
   useLayoutEffect(() => {
-    for (const name of Object.values(tried)) {
-      const text = `Couldn’t bring back ${name.slice(0, 39)}`;
-      reports.filter((report) => report.text.startsWith(text)).forEach(({ id }) => void dismiss(id));
-    }
-  }, [reports, tried, dismiss]);
+    if (!speaksFor) return;
+    reports.filter((report) => isAboutBringingBack(report, speaksFor)).forEach(({ id }) => void dismiss(id));
+  }, [reports, speaksFor, dismiss]);
 
   // A panel takes the focus, and leaving a field saves what is in it: never while she types.
   // And never in the middle of a tap, which would then miss what she tapped.
@@ -59,10 +60,11 @@ export function PriceQuestions() {
     const { id, mine, theirs } = question;
     const hers = shown(mine);
     const other = theirs && shown(theirs);
-    const again = !theirs && mine.id in tried;
+    const again = !theirs && mine.id === tried?.id;
     const giveUp = () => {
       const { myPrice } = mine;
       void save.giveUp(mine);
+      if (!theirs) setTried(null);
       // Also when she only closed the panel: her price isn't lost without a word.
       if (theirs) toast({ text: other ? `Kept ${other}` : 'Kept the other device’s price', about: theirs.id, undo: () => void save.price(theirs, myPrice) });
     };
@@ -77,8 +79,15 @@ export function PriceQuestions() {
           : <>You can bring <b>{mine.name}</b> back with your price, {hers ?? 'the suggested one'}.</>}
         yes={theirs ? `My price${hers ? `: ${hers}` : ''}` : again ? 'Try again' : 'Bring it back'}
         onYes={() => {
-          if (!theirs) setTried({ ...tried, [mine.id]: mine.name });
-          tell(mine.id, mine.myPrice, theirs ? theirs.myPrice : mine.myPrice, save.keepMine(mine, theirs));
+          const outcome = save.keepMine(mine, theirs);
+          tell(mine.id, mine.myPrice, theirs ? theirs.myPrice : mine.myPrice, outcome);
+          if (theirs) return;
+          setTried(mine);
+          setTrying(true);
+          void outcome.then(({ kind }) => {
+            setTrying(false);
+            if (kind === 'saved') setTried(null);
+          });
         }}
         no={theirs ? `Other device${other ? `: ${other}` : ''}` : 'Leave it deleted'}
         onNo={giveUp}
@@ -105,6 +114,15 @@ export function PriceQuestions() {
     );
   }
   return null;
+}
+
+/**
+ * Whether a report says that this very cake couldn't be brought back. It doesn't name the cake by
+ * its id, so the whole sentence has to be the same (reports.ts, where a long name is cut).
+ */
+function isAboutBringingBack(report: Report, { name }: Cake): boolean {
+  const known = name.trim();
+  return report.text === `Couldn’t bring back ${known.length > 40 ? `${known.slice(0, 39)}…` : known}.`;
 }
 
 /** How long after she has left a field, or lifted her finger, a tap can still be on its way, in ms. */
