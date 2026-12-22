@@ -1,17 +1,40 @@
-import styles from './CakePicture.module.css';
+import { memo, type CSSProperties, type ReactElement } from 'react';
+import { CAKES } from '../drawings/cakes';
+import { cakeDrawing, cakeTint } from '../drawings/choose';
+import type { CakeType } from '../domain/types';
+import styles from './Picture.module.css';
 
-/** A cheesecake with a slice cut out. Decoration only: the text beside it says what matters. */
-export function CakePicture({ className }: { className?: string }) {
+interface CakeLike { name: string; type: CakeType }
+
+/** Each drawing is made once, and shared by every cake that has it. */
+const made = new Map<string, ReactElement>();
+function drawingOf(cake: CakeLike): ReactElement {
+  const name = cakeDrawing(cake);
+  const drawing = made.get(name) ?? CAKES[name]();
+  made.set(name, drawing);
+  return drawing;
+}
+
+/**
+ * The drawing of a cake, chosen from its name and type. Decoration only: the text beside it says
+ * what matters. It is `size` pixels wide and four fifths as high; a class can set another width.
+ */
+export function CakePicture({ cake, size, className }: { cake: CakeLike; size: number; className?: string }) {
+  return <Picture name={cake.name} type={cake.type} size={size} className={className} />;
+}
+
+const Picture = memo(({ name, type, size, className }: CakeLike & { size: number; className?: string }) => (
+  <svg className={[styles.cake, className].filter(Boolean).join(' ')} viewBox="0 0 200 160" width={size} aria-hidden="true">
+    {drawingOf({ name, type })}
+  </svg>
+));
+
+/** The drawing on its tint, as a rounded square. */
+export function CakeTile({ cake, size = 92, className }: { cake: CakeLike; size?: number; className?: string }) {
+  const style: CSSProperties = { width: size, height: size, borderRadius: Math.round(size * 0.175), background: cakeTint(cake) };
   return (
-    <svg className={[styles.picture, className].filter(Boolean).join(' ')} viewBox="0 0 200 124" aria-hidden="true">
-      <ellipse className={styles.plate} cx="100" cy="98" rx="96" ry="22" />
-      <path className={styles.side} d="M28 46v44c0 11 32 20 72 20s72-9 72-20V46z" />
-      <path className={styles.glaze} d="M28 46v13c10 8 17 2 27 8s20 1 30 6 22-2 32 2 22-5 32-4 15-7 23-12V46z" />
-      <ellipse className={styles.top} cx="100" cy="46" rx="72" ry="21" />
-      <ellipse className={styles.glaze} cx="82" cy="41" rx="36" ry="8" />
-      <path className={styles.inside} d="M100 46l31 19v43l-31-20z" />
-      <path className={styles.inside} d="M100 46l31 19 26-6z" />
-      <path className={styles.side} d="M131 65l26-6v41l-26 8z" />
-    </svg>
+    <span className={[styles.tile, className].filter(Boolean).join(' ')} style={style} aria-hidden="true">
+      <CakePicture cake={cake} size={Math.round(size * 0.96)} />
+    </span>
   );
 }

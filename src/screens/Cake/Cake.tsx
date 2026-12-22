@@ -52,7 +52,7 @@ function Around({ cake, children }: { cake: CakeData; children: ReactNode }) {
       <Page title={cake.name} back="/" pink>
         <div className={styles.under}>
           {cake.tinCm !== null && <p>{numberText(cake.tinCm)} cm tin</p>}
-          <CakePicture className={styles.picture} />
+          <CakePicture cake={cake} size={168} className={styles.picture} />
         </div>
         <div className={styles.content}>{children}</div>
       </Page>

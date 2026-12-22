@@ -38,7 +38,7 @@ export function Cakes({ notice, moving, onMoved }: {
       {empty && (
         <section className={styles.empty}>
           {/* With old cakes on the phone, moving them is the first step, so it comes up into sight. */}
-          {!offered && <CakePicture className={styles.picture} />}
+          {!offered && <CakePicture cake={{ name: '', type: 'cake' }} size={172} className={styles.picture} />}
           <h2>No cakes yet</h2>
           <p>Add your first cake to see what it costs and what to charge.</p>
           <ButtonLink href="/cakes/new" icon={Plus} full kind={offered ? 'outline' : 'primary'}>Add cake</ButtonLink>
