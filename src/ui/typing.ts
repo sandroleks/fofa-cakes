@@ -12,6 +12,8 @@
 // touch screen, a window made much shorter while she is in a field (split screen)
 // counts as a keyboard too. A computer's window never does.
 
+import { useSyncExternalStore } from 'react';
+
 /** Inputs that bring up no keyboard. */
 const NO_KEYBOARD = new Set([
   'button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit',
@@ -109,3 +111,6 @@ export function watchTyping(listener: () => void): () => void {
     pressed = false;
   };
 }
+
+/** True while she types with the keyboard open. */
+export const useTyping = (): boolean => useSyncExternalStore(watchTyping, isTyping);

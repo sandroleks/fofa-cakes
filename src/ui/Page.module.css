@@ -1,3 +1,6 @@
+/* Everything inside follows the page's own width. */
+.wide { --column: var(--wide); }
+
 /* Header and content share one column, so they stay lined up on wide screens. */
 .column { max-width: var(--column); margin-inline: auto; }
 .bar .column, .header .column { max-width: calc(var(--column) - 2 * var(--gutter)); }
@@ -6,9 +9,9 @@
   position: sticky;
   z-index: 1;
   /* Some of the space above the row scrolls away. */
-  top: -10px;
-  padding: calc(20px + env(safe-area-inset-top)) var(--gutter) 4px;
-  background: var(--page);
+  top: -4px;
+  padding: calc(14px + env(safe-area-inset-top)) var(--gutter) 4px;
+  background: var(--ground);
 }
 .bar.sub { top: 0; padding-top: calc(10px + env(safe-area-inset-top)); }
 /*
@@ -26,9 +29,9 @@
   box-shadow: 0 1px 0 var(--line);
 }
 /* The row is 44 px high, and so are the actions in it. */
-.bar .actions button { min-height: var(--tap); }
+.bar .actions :is(button, a) { min-height: var(--tap); }
 /* A button that stays on screen needs no scrolling to be reached. */
-.bar button { scroll-margin-top: -74px; }
+.bar :is(button, a) { scroll-margin-top: -74px; }
 .row { display: flex; align-items: center; gap: 8px; height: var(--tap); }
 /* Lines the arrow and the icons up with the text. */
 .row > button:first-child { margin-left: -8px; }
@@ -51,13 +54,20 @@
 .away { display: flex; flex: none; gap: 8px; visibility: hidden; }
 
 .header { padding: calc(20px + env(safe-area-inset-top)) var(--gutter) 26px; }
-.header.below { padding-top: 14px; }
+.header.below { padding-top: 4px; }
 .header.sub { padding-top: 8px; padding-bottom: 18px; }
 .pink { background: var(--pink); }
+/* Room for the half of the row that lies over it, and as much again above that. */
+.header.edged { padding-bottom: 44px; }
+.tools { margin-top: 16px; }
+.edge { margin-top: -22px; margin-bottom: 8px; }
+.over { margin-top: -30px; }
 
-.titleRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--button); }
+.titleRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--button); }
 .sub .titleRow { min-height: 0; }
 .title {
+  /* Its longest word is never broken: very large text sends the actions to the next line. */
+  flex: 1 1 min-content;
   min-width: 0;
   font-family: var(--title);
   font-size: 42px;

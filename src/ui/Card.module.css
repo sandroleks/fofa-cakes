@@ -1,0 +1,9 @@
+.card { border-radius: var(--radius-card); background: var(--page); box-shadow: var(--shadow-card); }
+.large { border-radius: var(--radius-large); padding: 20px; }
+
+.link { display: block; color: inherit; text-decoration: none; transition: background-color 120ms, box-shadow 120ms, transform 120ms ease-out; }
+/* A whole card shrinks less than a button, and turns pink rather than grey. */
+.link:active { background: var(--pale); box-shadow: 0 1px 2px rgb(58 15 34 / 0.1); filter: none; transform: scale(0.985); transition-duration: 0ms; }
+@media (hover: hover) {
+  .link:hover:not(:active) { box-shadow: 0 1px 2px rgb(58 15 34 / 0.08), 0 12px 28px -10px rgb(58 15 34 / 0.3); }
+}

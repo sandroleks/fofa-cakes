@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import { useEffect, useState, type ButtonHTMLAttributes, type Ref } from 'react';
+import { Link } from 'wouter';
 import styles from './Button.module.css';
 
 type NativeProps = ButtonHTMLAttributes<HTMLButtonElement> & { ref?: Ref<HTMLButtonElement> };
@@ -31,6 +32,30 @@ export function Button({
         {slow && <span>{busy}</span>}
       </span>
     </button>
+  );
+}
+
+export interface ButtonLinkProps {
+  href: string;
+  kind?: 'primary' | 'outline';
+  icon?: LucideIcon;
+  /** As wide as its container. */
+  full?: boolean;
+  className?: string;
+  children: string;
+}
+
+/** Looks like a Button and opens a screen. */
+export function ButtonLink({ href, kind = 'primary', icon: Icon, full, className, children }: ButtonLinkProps) {
+  return (
+    <Link href={href} className={[styles.button, styles[kind], full && styles.full, className].filter(Boolean).join(' ')}>
+      <span className={styles.stack}>
+        <span>
+          {Icon && <Icon aria-hidden size={20} strokeWidth={2.2} />}
+          {children}
+        </span>
+      </span>
+    </Link>
   );
 }
 

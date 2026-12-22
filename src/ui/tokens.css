@@ -1,5 +1,6 @@
 :root {
-  --page: #ffffff;
+  --page: #ffffff;        /* cards, fields, the navigation, panels */
+  --ground: #fff7f9;      /* behind the cards */
   --pink: #ffe6ec;        /* headers and the selected tab */
   --pale: #fff2f5;        /* fills */
   --line: #f3dfe4;
@@ -12,6 +13,7 @@
   --lose: #963403;        /* losses and errors */
   --backdrop: rgb(58 15 34 / 0.45);              /* behind a sheet */
   --shadow: 0 6px 24px rgb(58 15 34 / 0.22);     /* under a toast */
+  --shadow-card: 0 1px 2px rgb(58 15 34 / 0.06), 0 8px 24px -10px rgb(58 15 34 / 0.18);
 
   /* Behind the drawings. The drawings' own colours are in src/drawings/palette.ts. */
   --tint-apricot: #ffe3d3;
@@ -27,6 +29,8 @@
 
   --radius: 18px;
   --radius-small: 12px;
+  --radius-card: 22px;    /* a card in a list */
+  --radius-large: 28px;   /* a card that fills the width of a page */
   --gutter: 20px;
   --tap: 44px;
   --button: 52px;
@@ -34,4 +38,5 @@
   --nav-height: 87px;     /* the bottom navigation, without the safe area */
   --side: 200px;          /* the navigation column from 1024 px */
   --column: 720px;        /* the widest a page's content gets */
+  --wide: 960px;          /* the same for a page of cards */
 }

@@ -2,18 +2,25 @@
 // It is served by a development server and is no part of the app's build.
 import '@fontsource/dm-serif-display/400.css';
 import '@fontsource-variable/figtree/wght.css';
-import { Ellipsis } from 'lucide-react';
-import { StrictMode, useState } from 'react';
+import { Clock, Ellipsis } from 'lucide-react';
+import { StrictMode, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Route, Router, Switch, useLocation } from 'wouter';
 import '../../src/ui/tokens.css';
 import '../../src/ui/base.css';
 import { Amount } from '../../src/ui/Amount';
-import { Button, IconButton } from '../../src/ui/Button';
+import { Button, ButtonLink, IconButton } from '../../src/ui/Button';
+import { CakePicture, CakeTile } from '../../src/ui/CakePicture';
+import { Card, CardLink } from '../../src/ui/Card';
+import { FilterRow } from '../../src/ui/Chip';
+import { CoverPage } from '../../src/ui/CoverPage';
 import { useAppLocation, useBack } from '../../src/ui/history';
+import { IconTile } from '../../src/ui/IconTile';
 import { Nav } from '../../src/ui/Nav';
 import { NumberField } from '../../src/ui/NumberField';
+import { MOVES, useOpened } from '../../src/ui/opened';
 import { Page } from '../../src/ui/Page';
+import { SearchField } from '../../src/ui/SearchField';
 import { Sheet } from '../../src/ui/Sheet';
 import { ToastProvider, useToast } from '../../src/ui/Toast';
 
@@ -68,6 +75,65 @@ function Numbers() {
       <NumberField label="Slow" value={slow}
         onChange={(value) => { setTimeout(() => setSlow(value), 500); }} />
     </>
+  );
+}
+
+const BAKES = ['Lemon cake', 'Tiramisu', 'Pavlova', 'Honey cake'];
+const SHAPES = ['All', 'Round ones', 'Square ones', 'Small ones', 'Tall ones'].map((text) => ({ value: text, text }));
+
+/** A list of cards under a header with a search field and filters. */
+function Cards() {
+  const [query, setQuery] = useState('');
+  const [shape, setShape] = useState('All');
+  const [opened, open] = useOpened();
+  return (
+    <>
+      <Nav />
+      <Page title="Cards" pink main wide actions={<ButtonLink href="/done">Add card</ButtonLink>}
+        tools={<SearchField label="Find a card" value={query} onChange={setQuery} />}
+        edge={<FilterRow label="Show" options={SHAPES} value={shape} onChange={setShape} />}>
+        <p>Showing {shape}, “{query}”</p>
+        {BAKES.map((name) => (
+          <CardLink key={name} href={`/cover/${name}`} onClick={() => open(name)}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 14, padding: 10, marginBottom: 12 }}>
+              <CakeTile cake={{ name, type: 'cake' }} />
+              <span style={name === opened ? MOVES.title : undefined}>{name}</span>
+            </span>
+          </CardLink>
+        ))}
+      </Page>
+    </>
+  );
+}
+
+function Over() {
+  return <Page title="Over" pink main edge><Card large>Over the edge</Card></Page>;
+}
+
+/** A thing's own page, with a price field whose result must stay in sight. */
+function Cover({ name }: { name: string }) {
+  const [price, setPrice] = useState<number | null>(64.8864);
+  const [wrong, setWrong] = useState(false);
+  const result = useRef<HTMLElement>(null);
+  return (
+    <div className="inset">
+    {/* Room for the navigation on a computer, as in the app. */}
+    <style>{'@media (min-width: 1024px) { .inset { padding-left: var(--side) } }'}</style>
+    <CoverPage id={name} title={name} subtitle="A cake" back="/cards" tint="var(--tint-butter)"
+      picture={<CakePicture cake={{ name, type: 'cake' }} size={262} />}
+      actions={<IconButton label="More actions" icon={Ellipsis} />}
+      buttons={<><Button full>Edit</Button><Button full kind="outline">Share</Button></>}
+      lead={<NumberField label="Cover price" format="price" big unit="€" value={price} together={result}
+        error={wrong && 'Enter a number.'}
+        onChange={(value, valid) => { log.push(`${value} ${valid}`); setPrice(value); setWrong(false); }}
+        onBlur={() => setWrong(price === null)} />}
+    >
+      <Card ref={result} large aria-label="Result">Result: {price}</Card>
+      {Array.from({ length: 12 }, (_, i) => (
+        <p key={i} style={{ display: 'flex', gap: 12, marginTop: 10 }}><IconTile icon={Clock} tint="lilac" />Row {i + 1}</p>
+      ))}
+    </CoverPage>
+    </div>
   );
 }
 
@@ -177,6 +243,9 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/pantry"><Long main title="Pantry list" /></Route>
           <Route path="/menu"><Long main title="Menu list" /></Route>
           <Route path="/extras" component={Extras} />
+          <Route path="/cards" component={Cards} />
+          <Route path="/over" component={Over} />
+          <Route path="/cover/:name">{({ name }) => <Cover name={decodeURIComponent(name!)} />}</Route>
           <Route path="/done"><Page title="Done" back="/">All done</Page></Route>
           <Route component={Start} />
         </Switch>

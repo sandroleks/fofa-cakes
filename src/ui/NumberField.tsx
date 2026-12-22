@@ -4,8 +4,13 @@
 // `value` only echoes it (also late), and is replaced when `value` changes to
 // anything else. To put the field back when `value` may not change (it is null
 // already and the text is wrong), change `resetKey`.
-import { useRef, useState, type InputHTMLAttributes, type Key, type ReactNode, type Ref } from 'react';
-import { inputText, parseNumber } from '../domain/format';
+//
+// With `format="price"` it shows 65 as "65,00" once she has left it, and reads
+// "1.200" as 1200. Amounts in a recipe keep the plain format.
+import {
+  useRef, useState, type CSSProperties, type InputHTMLAttributes, type Key, type ReactNode, type Ref, type RefObject,
+} from 'react';
+import { inputText, parseNumber, parsePrice, priceText } from '../domain/format';
 import { Field } from './Field';
 import styles from './NumberField.module.css';
 
@@ -15,21 +20,42 @@ interface Typing {
   sent: { value: number | null; valid: boolean }[];
 }
 
-/** Scrolls the field back into view when the keyboard shrinks the screen. */
-function keepInSight(field: HTMLInputElement) {
+const FORMATS = {
+  number: { read: parseNumber, write: inputText },
+  price: { read: parsePrice, write: (value: number | null) => (value === null ? '' : priceText(value)) },
+};
+
+/** Scrolls the field, and what belongs in sight with it, back into view when the keyboard shrinks the screen. */
+function keepInSight(field: HTMLInputElement, together: HTMLElement | null) {
   const screen = window.visualViewport;
   if (!screen) return;
-  const reveal = () => field.scrollIntoView({ block: 'nearest' });
-  screen.addEventListener('resize', reveal);
-  field.addEventListener('blur', () => screen.removeEventListener('resize', reveal), { once: true });
+  const reveal = () => {
+    if (!together) {
+      field.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    const top = (document.querySelector('[data-bar]')?.getBoundingClientRect().bottom ?? 0) + 6;
+    const above = field.parentElement!.getBoundingClientRect().top - top;
+    const below = together.getBoundingClientRect().bottom + 8 - screen.height;
+    // Down until both fit, but never so far that the field itself goes; or up to the field.
+    if (below > 0) window.scrollBy(0, Math.min(below, above));
+    else if (above < 0) window.scrollBy(0, above);
+  };
+  // Again once the page has drawn itself for the smaller screen.
+  const onResize = () => {
+    reveal();
+    requestAnimationFrame(() => { if (document.activeElement === field) reveal(); });
+  };
+  screen.addEventListener('resize', onResize);
+  field.addEventListener('blur', () => screen.removeEventListener('resize', onResize), { once: true });
 }
-
-const isNumberOrEmpty = (text: string) => parseNumber(text) !== null || text.trim() === '';
 
 export interface NumberFieldProps
   extends Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type' | 'inputMode' | 'id'> {
   label: ReactNode;
   value: number | null;
+  /** `price`: euros and cents. */
+  format?: keyof typeof FORMATS;
   /** Text that isn't a number gives (null, false). An empty field gives (null, true). */
   onChange: (value: number | null, valid: boolean) => void;
   unit?: string;
@@ -41,15 +67,20 @@ export interface NumberFieldProps
   resetKey?: Key;
   /** The large price field. */
   big?: boolean;
+  /** While the keyboard is open this stays in sight too, such as the result of what she types. */
+  together?: RefObject<HTMLElement | null>;
   ref?: Ref<HTMLInputElement>;
 }
 
 export function NumberField({
-  label, value, onChange, onEnter, resetKey, unit, hint, error, big, className, ...input
+  label, value, format = 'number', onChange, onEnter, resetKey, unit, hint, error, big, together, className, ...input
 }: NumberFieldProps) {
+  const { read, write } = FORMATS[format];
+  const isNumberOrEmpty = (text: string) => read(text) !== null || text.trim() === '';
   const focusing = useRef(false);
   // What she typed stays on screen until the value is changed from outside.
   // `sent` holds what was reported and may still come back as `value`.
+  const [focused, setFocused] = useState(false);
   const [state, setState] = useState<Typing>({ seen: value, typed: null, sent: [] });
   const [reset, setReset] = useState(resetKey);
   if (!Object.is(reset, resetKey)) {
@@ -57,23 +88,30 @@ export function NumberField({
     setState({ seen: value, typed: null, sent: [] });
   } else if (!Object.is(state.seen, value)) {
     const back = state.sent.findIndex((sent) => Object.is(sent.value, value));
-    const same = state.typed !== null && isNumberOrEmpty(state.typed) && Object.is(parseNumber(state.typed), value);
+    const same = state.typed !== null && isNumberOrEmpty(state.typed) && Object.is(read(state.typed), value);
     setState(back >= 0 || same
       ? { seen: value, typed: state.typed, sent: state.sent.slice(back + 1) }
       : { seen: value, typed: null, sent: [] });
   }
 
   const change = (text: string) => {
-    const number = parseNumber(text);
+    const number = read(text);
     const valid = isNumberOrEmpty(text);
     setState({ seen: value, typed: text, sent: [...state.sent, { value: number, valid }] });
     onChange(number, valid);
   };
 
+  // A price she has typed is written out once she leaves it. What is wrong stays as it is.
+  const settled = format === 'price' && !focused && !error && state.typed !== null && isNumberOrEmpty(state.typed);
+  const text = settled ? write(value) : state.typed ?? write(value);
+  // Very long numbers get smaller letters rather than being cut.
+  const letters = big ? { '--letters': Math.max(text.length, 5) } as CSSProperties : undefined;
+
   return (
     <Field label={label} hint={hint} error={error}>
       {(id, describedBy) => (
-        <div className={[styles.box, big && styles.big, error && styles.invalid].filter(Boolean).join(' ')}>
+        <div style={letters}
+          className={[styles.box, big && styles.big, error && styles.invalid, input.readOnly && styles.readOnly].filter(Boolean).join(' ')}>
           <input
             {...input}
             id={id}
@@ -81,14 +119,16 @@ export function NumberField({
             type="text"
             inputMode="decimal"
             autoComplete="off"
-            value={state.typed ?? inputText(value)}
+            value={text}
             aria-invalid={error ? true : undefined}
             aria-describedby={[unit && `${id}-unit`, describedBy].filter(Boolean).join(' ') || undefined}
             onChange={(event) => change(event.target.value)}
             onFocus={(event) => {
               focusing.current = true;
+              setFocused(true);
+              if (settled) setState((now) => ({ ...now, typed: null }));
               event.target.select();
-              keepInSight(event.target);
+              keepInSight(event.target, together?.current ?? null);
               input.onFocus?.(event);
             }}
             // Lifting the finger would otherwise undo the selection.
@@ -102,6 +142,7 @@ export function NumberField({
               if (event.key === 'Enter' && !event.nativeEvent.isComposing) onEnter?.();
             }}
             onBlur={(event) => {
+              setFocused(false);
               // Once she has left, an empty value from outside is meant, not an echo of wrong text.
               setState((now) => ({ ...now, sent: now.sent.filter((sent) => sent.valid) }));
               input.onBlur?.(event);

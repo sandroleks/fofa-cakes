@@ -1,0 +1,34 @@
+.bar {
+  position: fixed;
+  z-index: 1;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  min-height: calc(var(--nav-height) + env(safe-area-inset-bottom));
+  padding: 14px 16px calc(20px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--page);
+}
+/* As many columns as there are buttons; very large text puts them under each other. */
+.buttons { display: flex; flex-wrap: wrap; gap: 10px; max-width: calc(var(--column) - 32px); margin: 0 auto; }
+.buttons > * { flex: 1 1 0; min-width: min-content; }
+
+/* Only hidden, so that nothing else on the page moves. */
+@media (max-width: 1023.98px) {
+  .bar[data-away] { visibility: hidden; }
+}
+@media (min-width: 1024px) {
+  .bar {
+    top: 10px;
+    bottom: auto;
+    left: var(--side);
+    min-height: 0;
+    padding: 0 var(--gutter);
+    border: 0;
+    background: none;
+    pointer-events: none;
+  }
+  .buttons { flex-wrap: nowrap; justify-content: flex-end; max-width: calc(var(--wide) - 2 * var(--gutter)); }
+  .buttons > * { flex: none; width: auto; min-height: var(--tap); pointer-events: auto; }
+  .beside { padding-right: calc(var(--tap) + 10px); }
+}

@@ -376,6 +376,132 @@ test.describe('number field', () => {
   });
 });
 
+test.describe('the price format', () => {
+  const price = (page: Page) => page.getByLabel('Cover price');
+
+  test('it reads thousands, and writes the cents once she has left', async ({ page }) => {
+    await page.goto(`${PARTS}/cover/Lemon cake`);
+    await expect(price(page)).toHaveValue('64,89');
+    for (const [typed, value, shown] of [['65', 65, '65,00'], ['1.200', 1200, '1200,00'], ['1.234,5', 1234.5, '1234,50']] as const) {
+      await price(page).fill(typed);
+      await expect(price(page)).toHaveValue(typed);
+      expect((await log(page)).at(-1)).toBe(`${value} true`);
+      await price(page).blur();
+      await expect(price(page)).toHaveValue(shown);
+    }
+    // Coming back, the whole text is selected.
+    await price(page).tap();
+    await page.keyboard.type('7');
+    await expect(price(page)).toHaveValue('7');
+  });
+
+  test('what is wrong stays as she typed it', async ({ page }) => {
+    await page.goto(`${PARTS}/cover/Lemon cake`);
+    await price(page).fill('abc');
+    await price(page).blur();
+    await expect(page.getByText('Enter a number.')).toBeVisible();
+    await expect(price(page)).toHaveValue('abc');
+  });
+
+  test('a long price gets smaller letters, and is never cut', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(`${PARTS}/cover/Lemon cake`);
+    const size = () => price(page).evaluate((input) => parseFloat(getComputedStyle(input).fontSize));
+    expect(await size()).toBe(40);
+    await price(page).fill('1234567,89');
+    expect(await size()).toBeLessThan(40);
+    expect(await price(page).evaluate((input) => input.scrollWidth <= input.clientWidth)).toBe(true);
+  });
+
+  test('its result stays in sight with it while the keyboard is open', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto(`${PARTS}/cover/Lemon cake`);
+    await price(page).tap();
+    await page.setViewportSize({ width: 360, height: 340 });
+    await expect.poll(async () => {
+      const [bar, field, result] = await Promise.all([page.locator('[data-bar]'), price(page), page.getByRole('region', { name: 'Result' })]
+        .map(async (part) => (await part.boundingBox())!));
+      return field!.y >= bar!.y + bar!.height && result!.y + result!.height <= 340;
+    }).toBe(true);
+    // The buttons are out of the way, and return with the keyboard gone.
+    await expect(page.locator('[data-actions]')).toBeHidden();
+    await price(page).blur();
+    await page.setViewportSize({ width: 360, height: 640 });
+    await expect(page.locator('[data-actions]')).toBeVisible();
+  });
+});
+
+test.describe('cards, filters and covers', () => {
+  test('one filter at a time is pressed, and scrolls into sight', async ({ page }) => {
+    await page.goto(`${PARTS}/cards`);
+    const filters = page.getByRole('group', { name: 'Show' });
+    await expect(filters.getByRole('button', { pressed: true })).toHaveText(['All']);
+    const last = filters.getByRole('button', { name: 'Tall ones' });
+    expect((await last.boundingBox())!.x).toBeGreaterThan(390);
+    await last.press('Enter');
+    await expect(filters.getByRole('button', { pressed: true })).toHaveText(['Tall ones']);
+    await expect.poll(async () => {
+      const box = (await last.boundingBox())!;
+      return box.x + box.width;
+    }).toBeLessThanOrEqual(390);
+    await expect(page.getByText('Showing Tall ones')).toBeVisible();
+  });
+
+  test('the filters, or the first card, lie half over the header', async ({ page }) => {
+    const over = async (what: ReturnType<Page['locator']>) => {
+      const header = (await page.locator('header').boundingBox())!;
+      const box = (await what.boundingBox())!;
+      const edge = header.y + header.height;
+      return box.y < edge && box.y + box.height > edge;
+    };
+    await page.goto(`${PARTS}/cards`);
+    expect(await over(button(page, 'All'))).toBe(true);
+    await page.goto(`${PARTS}/over`);
+    expect(await over(page.getByText('Over the edge'))).toBe(true);
+  });
+
+  test('the search clears and keeps the focus, and Enter puts the keyboard away', async ({ page }) => {
+    await page.goto(`${PARTS}/cards`);
+    const search = page.getByRole('searchbox', { name: 'Find a card' });
+    await search.fill('lemon');
+    await expect(page.getByText('“lemon”')).toBeVisible();
+    await button(page, 'Clear search').click();
+    await expect(search).toHaveValue('');
+    await expect(search).toBeFocused();
+    await search.press('Enter');
+    await expect(search).not.toBeFocused();
+  });
+
+  test('a cover’s title moves into the bar, and its buttons stay in reach', async ({ page }) => {
+    await page.goto(`${PARTS}/cards`);
+    await page.getByRole('link', { name: 'Honey cake' }).tap();
+    await expect(h1(page, 'Honey cake')).toBeVisible();
+    const bar = page.locator('[data-bar]');
+    await expect(bar).not.toContainText('Honey cake');
+    await page.evaluate(() => window.scrollTo(0, 400));
+    await expect(bar).toContainText('Honey cake');
+    for (const name of ['Back', 'More actions', 'Edit', 'Share']) await expect(button(page, name)).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 1280, height: 700 });
+    // On a computer they are at the top, away from the messages at the bottom.
+    expect((await button(page, 'Edit').boundingBox())!.y).toBeLessThan(64);
+    expect((await button(page, 'Share').boundingBox())!.y).toBeLessThan(64);
+    const [more, edit] = [(await button(page, 'More actions').boundingBox())!, (await button(page, 'Share').boundingBox())!];
+    expect(edit.x + edit.width <= more.x || more.x + more.width <= edit.x).toBe(true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await button(page, 'Back').tap();
+    await expect(h1(page, 'Cards')).toBeVisible();
+  });
+
+  test('they have no accessibility problems', async ({ page }) => {
+    for (const path of ['cards', 'cover/Lemon cake']) {
+      await page.goto(`${PARTS}/${path}`);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+      expect(violations).toEqual([]);
+    }
+  });
+});
+
 test('the parts have no accessibility problems', async ({ page }) => {
   await start(page);
   for (const step of [async () => {}, () => open(page)]) {

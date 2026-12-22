@@ -51,3 +51,13 @@ export function parseNumber(value: unknown): number | null {
   const number = Number.parseFloat(text);
   return Number.isFinite(number) ? number : null;
 }
+
+/**
+ * Like parseNumber, for prices only: a dot before exactly three digits separates
+ * thousands, so "1.200" is 1200 and "1.234,50" is 1234,5. In a recipe "1.250" kg
+ * must stay one and a quarter, so amounts never go through here.
+ */
+export function parsePrice(text: string): number | null {
+  const plain = text.replace(/\s/g, '');
+  return parseNumber(/^[1-9]\d{0,2}(\.\d{3})+(,\d*)?$/.test(plain) ? plain.replaceAll('.', '') : plain);
+}

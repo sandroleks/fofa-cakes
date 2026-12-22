@@ -5,7 +5,8 @@ import {
 import styles from './Toast.module.css';
 
 export interface ToastOptions {
-  text: string;
+  /** Text only. A component may choose the words by the screen she is on. */
+  text: ReactNode;
   /** Adds an Undo button. It reports its own failures. */
   undo?: () => void | Promise<void>;
   tone?: 'plain' | 'problem';
@@ -132,7 +133,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     >
       <span className={styles.text}>{item.text}</span>
       {item.undo && (
-        <button type="button" className={styles.undo}
+        <button type="button" className={styles.undo} data-undo
           onClick={() => { dispatch({ done: item.id }); void item.undo?.(); }}>
           Undo
         </button>
