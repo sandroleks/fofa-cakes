@@ -640,6 +640,8 @@ test('busy blocks a second tap at once, and says so only after 400 ms', async ({
   await page.goto(`${PARTS}/extras`);
   const save = page.getByRole('button', { name: /^(Save|Saving…)$/ });
   const { width } = await box(save);
+  // Stopped, so that the time the taps take on a busy computer doesn't count.
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
   await save.click();
   await expect(save).toBeDisabled();
   await save.click({ force: true });
