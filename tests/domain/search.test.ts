@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amountText, inputText, parseNumber, unitPriceText } from '../../src/domain/format';
+import { amountText, inputText, parseAmount, parseNumber, unitPriceText } from '../../src/domain/format';
 import { canAddToPantry, findIn, searchByName } from '../../src/domain/search';
 import type { Ingredient } from '../../src/domain/types';
 
@@ -67,4 +67,21 @@ describe('texts', () => {
     expect(amountText(null, 'g')).toBe('No amount');
   });
   it('refuses numbers too large to store', () => expect(parseNumber('9'.repeat(400))).toBeNull());
+});
+
+describe('parseAmount', () => {
+  it('reads a dot before three digits as thousands in g and ml only', () => {
+    expect(parseAmount('1.000', 'g')).toBe(1000);
+    expect(parseAmount(' 2.500 ', 'ml')).toBe(2500);
+    expect(parseAmount('1.234,5', 'g')).toBe(1234.5);
+    expect(parseAmount('1.250', 'kg')).toBe(1.25);
+    expect(parseAmount('1.000', 'L')).toBe(1);
+  });
+  it('is parseNumber otherwise', () => {
+    expect(parseAmount('0.250', 'g')).toBe(0.25);
+    expect(parseAmount('1,5', 'g')).toBe(1.5);
+    expect(parseAmount('12.5', 'g')).toBe(12.5);
+    expect(parseAmount('', 'g')).toBeNull();
+    expect(parseAmount('some', 'ml')).toBeNull();
+  });
 });

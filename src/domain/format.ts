@@ -53,9 +53,19 @@ export function parseNumber(value: unknown): number | null {
 }
 
 /**
+ * Like parseNumber, for an amount in `unit`: in grams and millilitres a dot before exactly three
+ * digits separates thousands, so "1.000" g is a thousand. "1.250" kg stays one and a quarter.
+ */
+export function parseAmount(text: string, unit: Unit): number | null {
+  const plain = text.replace(/\s/g, '');
+  const grouped = (unit === 'g' || unit === 'ml') && /^[1-9]\d{0,2}(\.\d{3})+(,\d*)?$/.test(plain);
+  return parseNumber(grouped ? plain.replaceAll('.', '') : plain);
+}
+
+/**
  * Like parseNumber, for prices only: a dot before exactly three digits separates
  * thousands, so "1.200" is 1200 and "1.234,50" is 1234,5. In a recipe "1.250" kg
- * must stay one and a quarter, so amounts never go through here. She may type the € too.
+ * must stay one and a quarter: for amounts there is parseAmount. She may type the € too.
  */
 export function parsePrice(text: string): number | null {
   const plain = text.replace(/\s/g, '').replace(/^€|€$/, '');
