@@ -10,10 +10,11 @@ import {
   type ReactNode,
 } from 'react';
 import { costCake, type CakeCost, type CostInput } from '../domain/cost';
-import type { Cake, Ingredient, ShownCake } from '../domain/types';
+import type { Cake, Ingredient, Settings, ShownCake } from '../domain/types';
 import { forget, remember, remembered, whoIsHere, type Account, type Who } from './account';
 import { cachePersister, closeCache, ownsCache, purgeCaches } from './cache';
 import { dropStoredSession, forgetRefreshFailure, storedUserId, supabase } from './client';
+import { createDamaged, type DamagedWork } from './damaged';
 import { dropAllDrafts, dropDraft, dropIfSame, isUnsaved, keepDraft, readDrafts } from './drafts';
 import { withLimit } from './limit';
 import { deviceOutbox } from './outbox';
@@ -167,6 +168,7 @@ interface Store {
   saveState: SaveState;
   reports: readonly Report[];
   typing: Typing;
+  damaged: DamagedWork;
   /** Prices she began to type and never finished. */
   left: readonly Typed[];
   /** True when her data was read again. */
@@ -353,7 +355,9 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
   const [typing] = useState(() => createTyping(account.id));
   useEffect(() => void typing.start(), [typing]);
   const typed = useSyncExternalStore(typing.subscribe, typing.left);
-  const unread = useSyncExternalStore(typing.subscribe, typing.reports);
+  const [damaged] = useState(() => createDamaged(account.id));
+  useEffect(() => void damaged.start(), [damaged]);
+  const unread = useSyncExternalStore(damaged.subscribe, damaged.reports);
   const cakes = view?.cakes;
   // Not what the cake costs already: it was saved in the moment she left.
   const left = useMemo(() => typed.filter(({ cake, price }) =>
@@ -368,8 +372,8 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
   const reports = useMemo(() => [...failures, ...unread], [failures, unread]);
 
   const store = useMemo<Store>(
-    () => ({ account, canSave, workspace, saver, notice, saveState, reports, typing, left, refresh, retry, signOut }),
-    [account, canSave, workspace, saver, notice, saveState, reports, typing, left, refresh, retry, signOut],
+    () => ({ account, canSave, workspace, saver, notice, saveState, reports, typing, damaged, left, refresh, retry, signOut }),
+    [account, canSave, workspace, saver, notice, saveState, reports, typing, damaged, left, refresh, retry, signOut],
   );
 
   let content = children;
@@ -468,7 +472,9 @@ export function useSave() {
        * the same, nothing is overwritten, and the shell asks her.
        */
       ingredient: (item: Ingredient, from?: Ingredient | null) => saver.ingredient(item, from),
-      settings: saver.settings, remove: saver.remove, restore: saver.restore,
+      /** `from`: the values as they were when she began, or, for Undo, as she saved them. As for an ingredient. */
+      settings: (settings: Settings, from?: Settings) => saver.settings(settings, from),
+ remove: saver.remove, restore: saver.restore,
     };
   }, [saver, screen, typing]);
 }
@@ -517,11 +523,11 @@ export function useSaveState(): SaveState & { tryNow(): void } {
 
 /** Failures that no screen took. For the shell. `insist`: her value after all. */
 export function useProblems(): { reports: readonly Report[] } & Pick<Saver, 'dismiss' | 'insist'> {
-  const { reports, saver, typing } = useStore();
+  const { reports, saver, damaged } = useStore();
   return useMemo(() => ({
     reports, insist: saver.insist,
-    dismiss: async (id: string) => { if (!typing.dismiss(id)) await saver.dismiss(id); },
-  }), [reports, saver, typing]);
+    dismiss: async (id: string) => { if (!damaged.dismiss(id)) await saver.dismiss(id); },
+  }), [reports, saver, damaged]);
 }
 
 /** For the notice about the connection. */

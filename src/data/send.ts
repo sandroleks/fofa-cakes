@@ -8,7 +8,7 @@ import {
   bringBack, cakeRow, ingredientFields, ingredientRow, noRow, remove, saveIngredient, saveSettings, settingsFields,
   trySave, type Result,
 } from './changes';
-import { sameIngredient } from './conflicts';
+import { sameIngredient, sameSettings } from './conflicts';
 import type { Change } from './layers';
 import { toCake, toIngredient, toSettings, type SettingsRow } from './workspace';
 
@@ -122,9 +122,4 @@ function removeLate(client: SupabaseClient, { kind, id, from }: Of<'remove'>, si
 async function readIngredient(client: SupabaseClient, id: string, signal: AbortSignal): Promise<Row<Ingredient>> {
   const row = await ingredientRow(client, id, signal);
   return row ? { value: toIngredient(row), stamp: row.updated_at } : { value: null, stamp: null };
-}
-
-function sameSettings(a: Settings | null, b: Settings | null): boolean {
-  if (!a || !b) return a === b;
-  return (Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]).every((key) => a[key] === b[key]);
 }
