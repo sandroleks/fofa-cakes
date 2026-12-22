@@ -1,2 +1,8 @@
 .DS_Store
 .vercel
+node_modules
+dist
+private
+.env*.local
+supabase/.temp
+supabase/.branches
