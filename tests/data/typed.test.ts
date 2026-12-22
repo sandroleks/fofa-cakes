@@ -153,6 +153,7 @@ describe('what is damaged', () => {
     expect(reports().map(({ text }) => text).sort()).toEqual([
       'Couldn’t read a price you were typing.', 'Couldn’t read the price you were typing for Carrot cake.',
     ]);
+    expect(reports().map(({ what, about }) => `${what} ${about}`).sort()).toEqual(['unreadable carrot', 'unreadable lemon']);
     for (const { id } of reports()) expect(dismiss(id)).toBe(true);
     expect(reports()).toEqual([]);
     expect(dismiss('another')).toBe(false);

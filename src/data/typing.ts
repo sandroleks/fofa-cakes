@@ -52,7 +52,7 @@ export function createTyping(accountId: string) {
         else known.set(one.cake.id, { typed: one });
       }
       reports = damaged.map(({ id, name }) => ({
-        id: DAMAGED + id, keepOpen: false,
+        id: DAMAGED + id, what: 'unreadable', about: id, keepOpen: false,
         text: name ? `Couldn’t read the price you were typing for ${name}.` : 'Couldn’t read a price you were typing.',
       }));
       emit();

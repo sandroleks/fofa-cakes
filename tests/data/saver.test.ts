@@ -412,7 +412,7 @@ describe('a change that failed', () => {
     await settle();
     await fail(refusal());
     expect([...device.entries.values()]).toMatchObject([{ failed: { kind: 'refused', draft: false } }]);
-    expect(saver.reports()).toEqual([{ id: expect.any(String), text: LEMON_FAILED, keepOpen: true }]);
+    expect(saver.reports()).toEqual([{ id: expect.any(String), what: 'cake', about: 'lemon', text: LEMON_FAILED, keepOpen: true }]);
     expect(saver.unsaved()).toEqual(['Lemon cake']);
     device.refuses.drafts = false;
     await saver.kick();
