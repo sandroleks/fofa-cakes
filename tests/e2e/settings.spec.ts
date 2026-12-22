@@ -720,7 +720,9 @@ test.describe('a copy of her data', () => {
     await age(23);
     await page.reload();
     await button(page, 'Yes, it’s there').tap();
-    await expect(lastCopy(page)).toContainText(day(new Date(Date.now() - 23 * 3_600_000)));
+    await expect(lastCopy(page)).toBeVisible();
+    const last = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).last as string, `fofa-copy/${account.id}`);
+    expect(Math.abs(Date.now() - 23 * 3_600_000 - Date.parse(last))).toBeLessThan(60_000);
     await button(page, 'Undo').tap();
     await expect(main(page)).toContainText(ARRIVED);
     await age(25);
