@@ -6,6 +6,12 @@
 .notice { color: var(--lose); font-weight: 600; }
 .notice:empty { margin-bottom: -18px; }
 
+/* Under the empty name, between the fields: it has its place all the time. */
+.named { position: relative; }
+.named:has(.hint) { margin-bottom: 16px; }
+.hint { position: absolute; top: calc(100% + 4px); left: 2px; color: var(--muted); font-size: 15px; line-height: 20px; }
+.gone { visibility: hidden; }
+
 /* One line, and as many more as a long name needs, up to three. */
 .form .name { display: block; max-height: 108px; padding-block: 13px; line-height: 1.4; field-sizing: content; resize: none; }
 
@@ -32,6 +38,9 @@
   .form :is(label) { font-size: 14px; line-height: 1.3; }
   .form :is(label) + * { margin-top: -3px; }
   .form .name { padding-block: 8px; }
+  /* There is no room under it, but beside its label. */
+  .named:has(.hint) { margin-bottom: 0; }
+  .hint { top: 0; right: 0; left: auto; font-size: 14px; line-height: 18px; }
   .picker { top: 24px; }
   .form .package input { scroll-margin-bottom: 20px; }
   .line { margin-top: -4px; }
@@ -40,5 +49,6 @@
 
 /* Very large text, or a very narrow screen. */
 @container (max-width: 15em) {
+  .hint { position: static; margin-top: 4px; }
   .pair { grid-template-columns: minmax(0, 1fr); }
 }

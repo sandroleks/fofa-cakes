@@ -2,14 +2,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Ingredient } from '../../src/domain/types';
 import {
-  begin, begunFrom, change, chooseUnit, errorsOf, isOddPrice, isUnsaved, typeAmount, valuesOf, withPackage, type Typed,
+  begin, begunFrom, change, chooseUnit, errorsOf, isOddPrice, isUnsaved, typeAmount, valuesOf, withPackage, type FormStart, type Typed,
 } from '../../src/screens/Pantry/rules';
 
 const TODAY = '2026-12-22';
 const flour: Ingredient = {
   id: 'flour', legacyId: null, name: 'Flour', price: 0.89, amount: 1, unit: 'kg', note: 'Continente', checkedOn: '2026-07-18', deletedAt: null,
 };
-const typed = (start: Partial<Ingredient>, stored?: Ingredient) => begin(start, stored);
+const typed = (start: FormStart, stored?: Ingredient) => begin(start, stored);
 const values = (now: Typed, stored?: Ingredient) => valuesOf(now, stored, TODAY);
 
 describe('a new ingredient', () => {
@@ -61,6 +61,12 @@ describe('a new ingredient', () => {
     expect(values(rename(amount, 'Fermento 11 g'))).toMatchObject({ amount: 5, unit: null });
     const unit = chooseUnit(typed({ name: 'Farinha 1 kg' }), undefined, 'g');
     expect(values(rename(unit, 'Fermento'))).toMatchObject({ amount: null, unit: 'g' });
+  });
+  it('still knows what came from the name when a closed form is given back', () => {
+    const { mine, fromName } = rename(typed({ name: 'Leite 1 L' }), 'Leite');
+    const back = typed({ ...mine as Partial<Ingredient>, fromName });
+    expect(back.fromName).toMatchObject({ amount: true, unit: true });
+    expect(values(rename(back, 'Fermento'))).toMatchObject({ amount: null, unit: null });
   });
   it('is nothing to lose with only the shop from the one before', () => {
     expect(isUnsaved(typed({ note: 'Lidl' }), undefined)).toBe(false);

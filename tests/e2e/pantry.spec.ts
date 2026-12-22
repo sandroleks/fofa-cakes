@@ -126,6 +126,7 @@ test.describe('the pantry', () => {
       await page.keyboard.type(name!);
       await page.keyboard.press('Enter');
       await page.keyboard.type(price!);
+      await page.keyboard.press('Enter');
       await button(page, 'Save and add another').tap();
       await expect(page.getByText(`${name} saved`)).toBeVisible();
       // A form that was only just emptied has no mistakes.
@@ -332,6 +333,7 @@ test.describe('the pantry', () => {
     await button(page, 'Undo').tap();
     await expect(field(page, 'What did you pay?')).toHaveValue('3,99');
     await expect(field(page, 'Package')).toHaveValue('200');
+    await field(page, 'Package').focus();
     await button(page, 'Save').tap();
     await expect(row(page, 'Cocoa')).toBeVisible();
   });
@@ -384,6 +386,7 @@ test.describe('the pantry', () => {
     await button(page, 'Add ingredient').tap();
     await field(page, 'Name').fill('Mel 500 g');
     await field(page, 'What did you pay?').fill('4');
+    await page.keyboard.press('Enter');
     await tapTwice(page, ...await middle(button(page, 'Save and add another')));
     await expect(field(page, 'Name')).toHaveValue('');
     await page.waitForTimeout(300);
@@ -424,6 +427,7 @@ test.describe('the pantry', () => {
     await page.close();
     await next.goto('/pantry');
     await expect(field(next, 'What did you pay?')).toHaveValue('3,99');
+    await field(next, 'Package').focus();
     await button(next, 'Save and add another').tap();
     await expect(field(next, 'Name')).toHaveValue('');
     // Saved: nothing is left of it.
@@ -469,6 +473,7 @@ test.describe('the pantry', () => {
       await expect(second.page.getByText('You were adding Cocoa 200 g.')).toBeVisible();
       await expect(field(second.page, 'Name')).toHaveValue('Cocoa 200 g');
       await expect(field(second.page, 'What did you pay?')).toHaveValue('3,99');
+      await field(second.page, 'Package').focus();
       await button(second.page, 'Save').click();
       await expect(row(second.page, 'Cocoa')).toBeVisible();
       await expect.poll(async () => stored(client, 'Cocoa 200 g')).toMatchObject({ price: 3.99, amount: 200, unit: 'g' });
