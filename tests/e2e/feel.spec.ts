@@ -17,6 +17,12 @@ const log = (page: Page) => page.evaluate(() => (window as unknown as { log: str
 
 const box = async (target: Locator) => (await target.boundingBox())!;
 
+/** Taps where it is on the glass, as a finger does. On a busy computer `click` may scroll first. */
+async function tapInPlace(page: Page, target: Locator) {
+  const { x, y, width, height } = await box(target);
+  await page.touchscreen.tap(x + width / 2, y + height / 2);
+}
+
 /** A real touch drag, straight down from the middle of `target`. */
 async function drag(page: Page, target: Locator, distance: number, { steps, pause }: { steps: number; pause: number }, lift = true) {
   const from = await box(target);
@@ -191,7 +197,7 @@ test.describe('long pages', () => {
       await page.goto(`${PARTS}/main`);
       await scrollTo(page, 700);
       // One well clear of the bar, so the tap itself doesn't scroll.
-      await page.getByRole('button', { name: 'Item 20', exact: true }).click();
+      await tapInPlace(page, page.getByRole('button', { name: 'Item 20', exact: true }));
       await expect(h1(page, 'Done')).toBeVisible();
       await expect.poll(() => scrollY(page)).toBe(0);
       await back(page);
@@ -220,7 +226,7 @@ test.describe('long pages', () => {
   test('a tab left for another screen is also found again', async ({ page }) => {
     await page.goto(`${PARTS}/pantry`);
     await scrollTo(page, 500);
-    await page.getByRole('button', { name: 'Item 12', exact: true }).click();
+    await tapInPlace(page, page.getByRole('button', { name: 'Item 12', exact: true }));
     await expect(h1(page, 'Done')).toBeVisible();
     await page.goBack();
     await expect.poll(() => scrollY(page)).toBe(500);
@@ -277,9 +283,7 @@ test.describe('long pages', () => {
     await page.goto(`${PARTS}/main`);
     await scrollTo(page, 700);
     await expect(page.locator('[data-bar][data-collapsed]')).toBeVisible();
-    // Where it is on the glass: on a busy computer `click` may first scroll to a sticky button.
-    const { x, y, width, height } = await box(button(page, 'Add item'));
-    await page.touchscreen.tap(x + width / 2, y + height / 2);
+    await tapInPlace(page, button(page, 'Add item'));
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
