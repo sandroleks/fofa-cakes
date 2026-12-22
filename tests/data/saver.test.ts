@@ -894,24 +894,49 @@ describe('an ingredient, with the value she started from', () => {
     expect(texts()).toEqual([]);
   });
 
-  it('keeps the question about her price when she only adds the shop, before or after it is asked', async () => {
-    for (const before of [true, false]) {
+  it.each(['at once', 'while it is on its way', 'once it is asked'])(
+    'keeps the question about her price when she adds the shop %s, and saves the shop', async (when) => {
       const { saver, answer, texts, last } = setup();
+      const addShop = () => void saver.ingredient({ ...item(saver), note: 'Mill' }, item(saver));
       void saver.ingredient({ ...flour, price: 2 }, flour);
-      if (before) void saver.ingredient({ ...item(saver), note: 'Mill' }, item(saver));
+      if (when === 'at once') addShop();
       await settle();
+      if (when === 'while it is on its way') addShop();
       await answer(elsewhere({ price: 9 }));
-      if (!before) {
-        void saver.ingredient({ ...item(saver), note: 'Mill' }, item(saver));
-        await settle();
-        await answer();
-      } else {
-        // The second one speaks for both.
+      if (when === 'once it is asked') addShop();
+      await settle();
+      if (when === 'while it is on its way') {
+        // The second one was made on the first, so it speaks for both.
         expect(last().change).toMatchObject({ item: { price: 2, note: 'Mill' }, from: { price: 0.89, note: '' } });
         await answer(elsewhere({ price: 9 }));
       }
-      expect(texts()).toEqual([expect.stringMatching(/9,00\s€.*2,00\s€/)]);
-    }
+      expect(last().change).toMatchObject({ item: { price: 9, note: 'Mill' }, from: { price: 9, note: '' } });
+      await answer();
+      expect(texts()).toEqual([expect.stringMatching(/^The price of Flour is now 9,00\s€.*Yours was 2,00\s€\.$/)]);
+      expect(item(saver)).toMatchObject({ price: 9, note: 'Mill' });
+    });
+
+  it('that replaces a waiting one keeps what that one changed, also from an old form', async () => {
+    const { saver, device } = setup();
+    saver.setSending(false, true);
+    // One form that stays open, saved three times.
+    void saver.ingredient({ ...flour, price: 2 }, flour);
+    void saver.ingredient({ ...flour, note: 'Mill' }, flour);
+    void saver.ingredient({ ...flour, price: 3 }, flour);
+    await settle();
+    expect(item(saver)).toMatchObject({ price: 3, note: 'Mill' });
+    expect([...device.entries.values()]).toMatchObject([{ change: { item: { price: 3, note: 'Mill' }, from: { price: 0.89, note: '' } } }]);
+  });
+
+  it('keeps a waiting price when she then wants her name after all', async () => {
+    const { saver, answer } = setup();
+    void saver.ingredient({ ...flour, name: 'Flour T55' }, flour);
+    await settle();
+    await answer(elsewhere({ name: 'Farinha' }));
+    saver.setSending(false, true);
+    void saver.ingredient({ ...item(saver), name: 'Flour', price: 2 }, item(saver));
+    await saver.insist(saver.reports()[0]!.id);
+    expect(item(saver)).toMatchObject({ name: 'Flour T55', price: 2 });
   });
 
   it('asks only about what she has not changed since', async () => {
@@ -972,6 +997,39 @@ describe('her usual costs, with the values she started from', () => {
     await saver.insist(saver.reports()[0]!.id);
     await settle();
     expect(last().change).toMatchObject({ settings: { hourlyRate: 20, box: 3, energy: 2 } });
+  });
+
+  it('keep the box when the rate is changed twice in a form that stays open', async () => {
+    const { saver, answer, last } = setup();
+    saver.setSending(false, true);
+    void saver.settings(mine({ hourlyRate: 20 }), DEFAULT_SETTINGS);
+    void saver.settings(mine({ box: 9 }), DEFAULT_SETTINGS);
+    void saver.settings(mine({ hourlyRate: 25 }), DEFAULT_SETTINGS);
+    expect(now(saver)).toEqual(mine({ hourlyRate: 25, box: 9 }));
+    saver.setSending(true);
+    await settle();
+    expect(last().change).toMatchObject({ settings: { hourlyRate: 25, box: 9 }, from: DEFAULT_SETTINGS });
+    await answer();
+    // Saved by herself: the same old form doesn't make that a change from elsewhere.
+    void saver.settings(mine({ hourlyRate: 30 }), DEFAULT_SETTINGS);
+    await settle();
+    expect(last().change).toMatchObject({ settings: { hourlyRate: 30, box: 9 }, from: { hourlyRate: 25, box: 9 } });
+  });
+
+  it('ask nothing about a rate she took back before the answer came', async () => {
+    const { saver, answer, texts, fail, last, device } = setup();
+    void saver.settings(mine({ hourlyRate: 20 }), DEFAULT_SETTINGS);
+    await settle();
+    await fail(offline());
+    void saver.settings(DEFAULT_SETTINGS, mine({ hourlyRate: 20 }));
+    await settle();
+    await answer(elsewhere({ hourlyRate: 15 }));
+    // What is left has nothing of hers.
+    await answer(elsewhere({ hourlyRate: 15 }));
+    expect(last().change).toMatchObject({ settings: { hourlyRate: 12 } });
+    expect(texts()).toEqual([]);
+    expect(now(saver).hourlyRate).toBe(15);
+    expect(device.entries.size).toBe(0);
   });
 
   it('take Undo as she saved it', async () => {

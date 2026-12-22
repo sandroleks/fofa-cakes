@@ -14,7 +14,8 @@ import { sameCake } from '../domain/recipe';
 import { bareCake, type Cake, type Ingredient, type Settings, type ShownCake } from '../domain/types';
 import type { Result } from './changes';
 import {
-  contained, isPrice, isRow, isStored, onTheirs, putOn, rebased, startOver, supersedes, unanswered, type CakeChange,
+  contained, hersIn, inPlaceOf, isPrice, isRow, isStored, onView, partsIn, putOn, rebased, split, startOver, supersedes, unanswered,
+  withoutTakenBack, type CakeChange, type RowChange,
 } from './conflicts';
 import { confirm, lay, rowOf, type Change, type Kind } from './layers';
 import type { Entry, Failure, Finished, Outbox } from './outbox';
@@ -74,8 +75,8 @@ interface Item extends Entry {
   /** Settles when it has been written to this phone, or can't be. */
   written: Promise<unknown>;
   callers: ((outcome: SaveOutcome) => void)[];
-  /** As she made it, before it was put on what the other device has. */
-  wanted?: Change;
+  /** It holds the part of that change that needed no answer. */
+  restOf?: Item;
   taker?: Taker;
 }
 
@@ -87,6 +88,8 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
   let queue: Item[] = [];
   const finished = new Map<string, Finished>();
   let broken: Report[] = [];
+  /** What she has saved during this visit, by row and part. Seeing it again is no change made elsewhere. */
+  const own = new Map<string, unknown>();
   /** Cakes deleted during this visit, so that Undo can show them at once. */
   const removed = new Map<string, { cake: ShownCake; index: number }>();
 
@@ -181,7 +184,7 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
       const item: Item = {
         id, name, taker, at: new Date().toISOString(),
         order: older?.order ?? Math.max(Date.now(), (queue.at(-1)?.order ?? 0) + 1),
-        change: older ? inPlaceOf(older.change, change) : change,
+        change: older ? inPlaceOf(older.change as RowChange, change as RowChange) : change,
         callers: [...(older?.callers ?? []), resolve],
         fresh: sending && !stuck && pending().every((other) => other.fresh),
         sent: false, kept: true, written: Promise.resolve(),
@@ -306,8 +309,9 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
         const { change } = item;
         // The question is only about what she changed, and so is her answer.
         if (outcome.kind === 'changed-elsewhere' && isRow(change) && change.compares && change.from && outcome.theirs) {
-          item.wanted ??= change;
-          item.change = onTheirs(change, outcome.theirs as Ingredient | Settings).change;
+          const { asked, rest } = split(change, outcome.theirs as Ingredient | Settings);
+          if (rest) goAhead(rest, item);
+          item.change = asked;
         }
         await fail(item, outcome);
       }
@@ -316,10 +320,22 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     return true;
   }
 
+  /** What needs no answer goes out by itself, straight after `item` and before what was made on top of it. */
+  function goAhead(change: RowChange, item: Item) {
+    const next = queue.find((other) => other.order > item.order);
+    const rest: Item = {
+      ...item, id: crypto.randomUUID(), order: (item.order + (next?.order ?? item.order + 1)) / 2, change,
+      restOf: item, callers: [], fresh: false, sent: false, kept: true,
+    };
+    queue = [...queue, rest].sort((a, b) => a.order - b.order);
+    // First of all on the phone: the question is about to be reduced to the other part.
+    outbox.hold(entryOf(rest));
+    rest.written = write(rest);
+  }
+
   /** What she changed goes on what the other device has. It is sent once more, unless they chose the same. */
   async function rebase(item: Item, change: Change, theirs: Cake | Ingredient | Settings): Promise<void> {
     await accept(item, { kind: 'changed-elsewhere', theirs });
-    item.wanted ??= item.change;
     item.change = change;
     const isThere = change.type === 'cake' ? (theirs as Cake).myPrice === change.cake.myPrice
       : isRow(change) && isStored(change, theirs as Ingredient | Settings);
@@ -348,6 +364,8 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     const merged = item.change.type === 'cake' && item.change.merged;
     const done = { version: merged ? undefined : result.version, at: Date.now() };
     finished.set(item.id, done);
+    const { change: made } = item;
+    if (isRow(made)) Object.entries(hersIn(made)).forEach(([part, value]) => own.set(`${rowOf(made)}/${part}`, value));
     await outbox.finish(item.id, done);
     await accept(item, result);
     queue = queue.filter((other) => other !== item);
@@ -366,7 +384,15 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     const mine = cakeOf(item);
     if (failure.kind === 'changed-elsewhere') await accept(item, failure);
     item.failed = { ...failure, draft: false };
-    takeOver(item);
+    const left = takeOver(item);
+    if (!left) {
+      // She has taken all of it back already, and with it what it had answered.
+      await clearOlder(item);
+      await close(item.id);
+      tell(item, { kind: 'refused', message: explain({ code: 'closed' }) });
+      return;
+    }
+    item.change = left;
     emit();
     if (!discarded) {
       await keep(item);
@@ -382,13 +408,19 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     tell(item, problem);
   }
 
-  /** The next change to the row started from a value that never arrived. It takes over the one before. */
-  function takeOver(item: Item) {
-    const next = queue.find((other) => other.order > item.order && !other.failed && rowOf(other.change) === rowOf(item.change));
-    if (!next || !('from' in next.change)) return;
+  /**
+   * The next change to the row started from a value that never arrived. It takes over the one
+   * before. Returns what is left of the failed one: null when she has taken it back.
+   */
+  function takeOver(item: Item): Change | null {
+    const next = queue.find((other) => other.order > item.order && !other.failed
+      && other.restOf !== item && rowOf(other.change) === rowOf(item.change));
+    if (!next || !('from' in next.change)) return item.change;
+    const left = withoutTakenBack(item, next.change);
     next.change = startOver(next.change, item);
     next.fresh = false;
     next.written = write(next);
+    return left;
   }
 
   /** Her cake as a draft, and only then the change marked as failed. */
@@ -407,7 +439,7 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     for (const other of queue) {
       if (!other.failed || other.order >= item.order || rowOf(other.change) !== rowOf(change)) continue;
       if (!isRow(other.change) || !isRow(change)) continue;
-      const left = unanswered(other, item.wanted ?? change);
+      const left = unanswered(other, change);
       if (!left) older.add(other.id);
       else if (left !== other.change) {
         other.change = left;
@@ -488,6 +520,21 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
   const shown = (kind: Kind, id: string) => view()?.[kind].find((item) => item.id === id);
   const nameOf = (kind: Kind, id: string) => shown(kind, id)?.name ?? (kind === 'cakes' ? 'a cake' : 'an ingredient');
 
+  /** What she changed in a form, on what she sees now. */
+  function onTop(change: RowChange, now: Ingredient | Settings | null): RowChange {
+    if (!now || !change.from) return change;
+    const row = rowOf(change);
+    const waiting = (part: string, value: unknown, without?: Item) => pending().some((item) =>
+      item !== without && isRow(item.change) && rowOf(item.change) === row && hersIn(item.change)[part] === value);
+    const all = queryClient.getQueryData<Workspace>(key);
+    const stored = change.type === 'settings' ? all?.settings : all?.ingredients.find(({ id }) => id === change.item.id);
+    const known = partsIn(change, stored ?? now);
+    const older = replaceable(change);
+    return onView(change, now,
+      (part, value) => own.get(`${row}/${part}`) === value || waiting(part, value),
+      (part, value) => known[part] !== value && !waiting(part, value, older));
+  }
+
   /** Each promise settles after the first try, and never rejects. */
   const changes = {
     cake: (cake: ShownCake, taker?: Taker) => add({ type: 'cake', cake }, nameOrNew(cake), taker),
@@ -530,16 +577,14 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
       const now = (shown('ingredients', item.id) as Ingredient | undefined) ?? null;
       const name = item.name.trim();
       if (from === undefined) return add({ type: 'ingredient', item, from: now }, name);
-      const change: Change = { type: 'ingredient', item, from, compares: true };
-      return add(rebased(change, now) ?? change, name);
+      return add(onTop({ type: 'ingredient', item, from, compares: true }, now), name);
     },
 
     /** `from`: as for an ingredient. */
     settings(settings: Settings, from?: Settings): Promise<SaveOutcome> {
       const now = view()?.settings ?? from ?? settings;
       if (from === undefined) return add({ type: 'settings', settings, from: now }, 'Settings');
-      const change: Change = { type: 'settings', settings, from, compares: true };
-      return add(rebased(change, now) ?? change, 'Settings');
+      return add(onTop({ type: 'settings', settings, from, compares: true }, now), 'Settings');
     },
 
     remove(kind: Kind, id: string): Promise<SaveOutcome> {
@@ -662,12 +707,6 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
       await outbox.clear();
     },
   };
-}
-
-/** A newer change to an ingredient or the settings, that starts where the older one did. */
-function inPlaceOf(older: Change, newer: Change): Change {
-  const compares = [older, newer].some((change) => isRow(change) && change.compares);
-  return { ...newer, from: (older as { from: unknown }).from, ...(compares && { compares }) } as Change;
 }
 
 const nameOrNew = (cake: Cake) => cake.name.trim() || 'a new cake';
