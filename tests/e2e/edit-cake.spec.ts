@@ -335,6 +335,8 @@ test.describe('on a phone', () => {
     await form.getByRole('button', { name: 'Save', exact: true }).tap();
     await expect(amountOf(page, 'Lemons')).toBeFocused();
     await expect(rows(page)).toHaveCount(2);
+    // The closed form takes its step out of the history first.
+    await expect.poll(() => page.evaluate(() => (history.state as { depth?: number } | null)?.depth ?? 0)).toBe(0);
     // In the pantry it isn't offered again, nor while the recipe waits.
     await page.goto('/pantry');
     await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: 'Lemons' })).toBeVisible();
