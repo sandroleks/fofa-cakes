@@ -1,7 +1,7 @@
 // The changes on their way, kept in IndexedDB until the database has answered,
 // and what became of the finished ones. Apart for every account.
 // Nothing here throws, and nothing waits for ever for a storage that hangs.
-import { delMany, entries, get, keys, type UseStore } from 'idb-keyval';
+import { del, delMany, entries, get, keys, type UseStore } from 'idb-keyval';
 import type { Cake, Ingredient, Settings, ShownCake } from '../domain/types';
 import type { Change } from './layers';
 import { onPhone } from './limit';
@@ -147,7 +147,14 @@ export function deviceOutbox(accountId: string): Outbox {
       return true;
     }, false),
 
-    close: (id) => outbox((store) => together(store, (rows) => settle(rows, id, closed())), undefined),
+    close: (id) => outbox(async (store) => {
+      try {
+        await together(store, (rows) => settle(rows, id, closed()));
+      } catch {
+        // No room for the note. The change itself must go, or its message would come back.
+        await del(change(id), store);
+      }
+    }, undefined),
 
     finish: (id, result) => outbox((store) => together(store, (rows) => settle(rows, id, result)), undefined),
 

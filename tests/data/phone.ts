@@ -1,6 +1,7 @@
 // A phone for the saver's tests: what stays on it when the app is closed, and
 // what two tabs share. Every step can be watched or made to fail.
 import type { Broken, Entry, Finished, Outbox } from '../../src/data/outbox';
+import { sameCake } from '../../src/domain/recipe';
 import type { ShownCake } from '../../src/domain/types';
 
 export interface KeptDraft { cake: ShownCake; source: string; changedAt: string }
@@ -63,7 +64,11 @@ export function phone() {
         drafts.set(`${cake.id}/${source}`, structuredClone({ cake, source, changedAt }));
         return true;
       },
-      of: async (cakeId: string) => [...drafts.values()].filter((draft) => draft.cake.id === cakeId),
+      dropIfSame: async (cakeId: string, cake: ShownCake) => {
+        const same = [...drafts.values()].filter((draft) => draft.cake.id === cakeId && sameCake(draft.cake, cake));
+        same.forEach((draft) => drafts.delete(`${cakeId}/${draft.source}`));
+        return same.map((draft) => draft.source);
+      },
       drop: async (cakeId: string, source: string) => { drafts.delete(`${cakeId}/${source}`); },
     },
     /** The cakes kept as drafts, in the order they were kept. */

@@ -14,7 +14,7 @@ import type { Cake, Ingredient, ShownCake } from '../domain/types';
 import { forget, remember, remembered, whoIsHere, type Account, type Who } from './account';
 import { cachePersister, closeCache, ownsCache, purgeCaches } from './cache';
 import { dropStoredSession, forgetRefreshFailure, storedUserId, supabase } from './client';
-import { draftsFor, dropAllDrafts, dropDraft, keepDraft, readDrafts } from './drafts';
+import { dropAllDrafts, dropDraft, dropIfSame, keepDraft, readDrafts } from './drafts';
 import { withLimit } from './limit';
 import { deviceOutbox } from './outbox';
 import type { Report, SaveProblem } from './reports';
@@ -238,7 +238,7 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
     drafts: {
       keep: (cake, source, changedAt) => keepDraft(account.id, cake, source, changedAt),
       drop: (cakeId, source) => dropDraft(account.id, cakeId, source),
-      of: (cakeId) => draftsFor(account.id, cakeId),
+      dropIfSame: (cakeId, saved) => dropIfSame(account.id, cakeId, saved),
     },
     // Another tab may have signed someone else in: nothing of hers goes out as them.
     owner: async () => (await supabase.auth.getSession()).data.session?.user.id === account.id,

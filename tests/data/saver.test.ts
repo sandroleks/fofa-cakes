@@ -358,6 +358,39 @@ describe('a change that failed', () => {
     expect(device.kept()).toMatchObject([{ myPrice: 50 }]);
   });
 
+  it('stays while a later change to the cake waits: it may be what she wants now', async () => {
+    const { saver, device, texts, answer, shown } = setup();
+    void saver.cake({ ...shown(), myPrice: 48 });
+    void saver.cake({ ...shown(), myPrice: 50 });
+    await settle();
+    // Back to 48: once still being typed, and once refused because the signal went.
+    await device.drafts.keep({ ...shown(), myPrice: 48 }, 'edit', '2026-12-22T10:00:00.000Z');
+    saver.setAllowed(false);
+    await saver.cake({ ...shown(), myPrice: 48 });
+    saver.setAllowed(true);
+    expect(texts()).toEqual([LEMON_FAILED]);
+    await answer(saved(2));
+    await answer(saved(3));
+    expect(shown()).toMatchObject({ myPrice: 50, version: 3 });
+    expect(device.kept()).toMatchObject([{ myPrice: 48 }, { myPrice: 48 }]);
+    expect(texts()).toEqual([LEMON_FAILED]);
+  });
+
+  it('leaves what she types while the old draft is being dropped', async () => {
+    const { saver, device, answer } = setup();
+    await device.drafts.keep({ ...lemon, myPrice: 48 }, 'edit', '2026-12-22T10:00:00.000Z');
+    const { dropIfSame } = device.drafts;
+    device.drafts.dropIfSame = async (cakeId, cake) => {
+      const dropped = await dropIfSame(cakeId, cake);
+      await device.drafts.keep({ ...lemon, myPrice: 49 }, 'edit', '2026-12-22T10:00:01.000Z');
+      return dropped;
+    };
+    void saver.cake({ ...lemon, myPrice: 48 });
+    await settle();
+    await answer(saved(2));
+    expect(device.kept()).toMatchObject([{ myPrice: 49 }]);
+  });
+
   it('has its draft cleared once something made from it is saved', async () => {
     const { saver, device, texts, answer, fail } = setup();
     void saver.cake({ ...lemon, myPrice: -1 });
@@ -978,6 +1011,45 @@ describe('what another tab leaves behind', () => {
     await settle();
     expect(first.calls).toHaveLength(2);
     expect(first.last()).toMatchObject({ late: true, change: { type: 'settings' } });
+  });
+});
+
+describe('a change that vanished from the phone', () => {
+  async function vanished(owner = async () => true) {
+    const made = setup({ owner });
+    void made.saver.cake({ ...lemon, myPrice: 48 });
+    await settle();
+    await made.fail(offline());
+    made.device.entries.clear();
+    return made;
+  }
+
+  it('is kept there again before it is sent', async () => {
+    const { saver, device, calls } = await vanished();
+    void saver.kick();
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect([...device.entries.values()]).toMatchObject([{ change: { cake: { myPrice: 48 } } }]);
+    expect(saver.state().kept).toBe(true);
+  });
+
+  it('is sent although it can’t be kept, and she is told', async () => {
+    const { saver, device, calls } = await vanished();
+    device.refuses.outbox = true;
+    void saver.kick();
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(saver.state()).toMatchObject({ kind: 'waiting', kept: false });
+  });
+
+  it('is not written back after she signed out in another tab', async () => {
+    let hers = true;
+    const { saver, device, calls } = await vanished(async () => hers);
+    hers = false;
+    void saver.kick();
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(device.entries.size).toBe(0);
   });
 });
 

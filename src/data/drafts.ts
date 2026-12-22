@@ -1,6 +1,7 @@
 // Unsaved versions of cakes, kept on this phone. One cake can have several: the
 // one from the editor, and one for each change that failed.
 import { del, delMany, entries, keys, set } from 'idb-keyval';
+import { sameCake } from '../domain/recipe';
 import type { ShownCake } from '../domain/types';
 import { onPhone } from './limit';
 import { isCake, isObject } from './shape';
@@ -31,6 +32,28 @@ export function keepDraft(
 export function dropDraft(accountId: string, cakeId: string, source = 'edit'): Promise<void> {
   // When storage fails nothing was kept, so there is nothing to drop.
   return drafts((store) => del(key(accountId, cakeId, source), store), undefined);
+}
+
+/**
+ * After a save: drops the drafts of a cake that hold just what was saved, and says
+ * which. Looking and dropping are one step, so what she typed meanwhile stays.
+ */
+export function dropIfSame(accountId: string, cakeId: string, saved: ShownCake): Promise<string[]> {
+  const start = key(accountId, cakeId, '');
+  return drafts((store) => store('readwrite', (rows) => new Promise<string[]>((resolve, reject) => {
+    const dropped: string[] = [];
+    rows.openCursor(IDBKeyRange.bound(start, `${start}\uffff`)).onsuccess = (event) => {
+      const cursor = (event.target as IDBRequest<IDBCursorWithValue | null>).result;
+      if (!cursor) return;
+      if (isDraft(cursor.value) && sameCake(cursor.value.cake, saved)) {
+        dropped.push(cursor.value.source);
+        cursor.delete();
+      }
+      cursor.continue();
+    };
+    rows.transaction.oncomplete = () => resolve(dropped);
+    rows.transaction.onabort = () => reject(rows.transaction.error);
+  })), []);
 }
 
 /** Newest first. Damaged ones are skipped, never deleted. Empty when storage fails. */

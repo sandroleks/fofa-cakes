@@ -38,8 +38,8 @@ export interface SaverOptions {
   drafts: {
     keep(cake: ShownCake, source: string, changedAt: string): Promise<boolean>;
     drop(cakeId: string, source: string): Promise<void>;
-    /** Every draft of a cake. */
-    of(cakeId: string): Promise<{ cake: ShownCake; source: string }[]>;
+    /** Drops the drafts of a cake that hold just what was saved, and returns their sources. */
+    dropIfSame(cakeId: string, saved: ShownCake): Promise<string[]>;
   };
   /** Whether the signed-in user is still the one these changes belong to. */
   owner(): Promise<boolean>;
@@ -250,8 +250,10 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
         return true;
       }
       if (note) return settle(item, { kind: 'saved', version: note.version });
-      // Gone without a note, so nobody knows what became of it: it is sent, with care.
+      // Gone without a note, so nobody knows what became of it. `attempt` keeps it
+      // on the phone again, and sends it with care.
       item.fresh = false;
+      item.kept = false;
     }
     const outcome = await attempt(item);
     return !stopped && queue.includes(item) && settle(item, outcome);
@@ -268,6 +270,11 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     const work = async (): Promise<Outcome> => {
       if (!(await owner())) return UNKNOWN;
       signal.throwIfAborted();
+      if (!item.fresh && !item.kept) {
+        await write(item);
+        if (!item.kept) emit();
+        signal.throwIfAborted();
+      }
       const outcome = await send(withVersion(item.change), !item.fresh, signal).catch((problem: unknown): Outcome =>
         (refusedByServer(problem) ? { kind: 'refused', message: explain(problem) } : UNKNOWN));
       // The account may have changed while the request was out.
@@ -371,19 +378,22 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
   async function clearOlder(item: Item, saved = false): Promise<void> {
     const { change } = item;
     const older = new Set(queue.filter((other) => supersedes(item, other)).map((other) => other.id));
+    /** Where the drafts came from that are gone already. Dropping them again could hit a newer one. */
+    let dropped: string[] = [];
     if (change.type === 'cake') {
       const { cake } = change;
       madeFrom(change).forEach((id) => older.add(id));
-      if (saved) {
-        // Neither does the same thing, typed again: it is stored now.
+      // Neither does the same thing, typed again: it is stored now. Not while a later
+      // change waits: that one will be saved over it, and she may have gone back to this.
+      if (saved && !pending().some((other) => rowOf(other.change) === rowOf(change))) {
         for (const { failed, id, change: other } of queue) {
           if (failed && other.type === 'cake' && other.cake.id === cake.id && sameCake(other.cake, cake)) older.add(id);
         }
-        for (const draft of await drafts.of(cake.id)) if (sameCake(draft.cake, cake)) older.add(draft.source);
+        dropped = await drafts.dropIfSame(cake.id, cake);
       }
       await Promise.all([...older].map((id) => drafts.drop(cake.id, id)));
     }
-    const told = [...older].filter((id) => itemOf(id)?.failed || broken.some((report) => report.id === id));
+    const told = [...older, ...dropped].filter((id) => itemOf(id)?.failed || broken.some((report) => report.id === id));
     await Promise.all(told.map(close));
   }
 
