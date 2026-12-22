@@ -1,33 +1,21 @@
 .size { container-type: inline-size; display: flex; flex-direction: column; gap: 10px; }
-.size input { font-size: 22px; font-weight: 700; scroll-margin-top: 44px; }
+.size input { scroll-margin-top: 44px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chips > * { flex: 1 0 auto; padding-inline: 10px; }
 
-/* The answer: the price stands out, the cost beside it is quieter. */
-.result {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 4px 16px;
-  margin: 4px 0 0;
-  padding: 14px 18px 12px;
-  border-radius: 20px;
-  background: var(--pink);
-}
-.result dt { font-size: 15px; line-height: 1.3; }
-.result dd { margin: 0; font-size: 17px; font-weight: 600; line-height: 34px; white-space: nowrap; }
-.price { margin-left: auto; text-align: right; }
-.price dd { font-size: 28px; font-weight: 800; }
-.before { color: var(--muted); font-weight: 400; }
-.note { color: var(--muted); font-size: 16px; }
-.note p + p { margin-top: 4px; }
+/* The answer. Everything else is quieter. */
+.price { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; padding-top: 4px; font-weight: 600; }
+.price strong { font-size: 28px; font-weight: 800; line-height: 1.3; }
+.before { color: var(--muted); }
+.note { margin-top: 2px; color: var(--muted); font-size: 16px; }
+.note + .note { margin-top: 4px; }
 
-.amounts { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 4px; padding: 0; list-style: none; }
-.amounts li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
+.amounts { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.amounts li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; padding: 9px 0; }
+.amounts li + li { border-top: 1px solid var(--line); }
 .name { flex: 1 1 120px; min-width: 0; line-height: 1.25; overflow-wrap: anywhere; }
 .amount { margin-left: auto; white-space: nowrap; }
-.amount strong { font-size: 18px; font-weight: 800; }
+.amount strong { font-weight: 700; }
 
 /* Stays at the bottom of the panel, so that she can save without scrolling through a long recipe. */
 .actions {
@@ -35,8 +23,8 @@
   z-index: 1;
   bottom: calc(-1 * (var(--gutter) + env(safe-area-inset-bottom)));
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
   margin: 0 calc(-1 * var(--gutter)) calc(-1 * (var(--gutter) + env(safe-area-inset-bottom)));
   padding: 8px var(--gutter) calc(14px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
@@ -46,19 +34,17 @@
 }
 /* With the keyboard open, what she types and its result need the room. */
 .actions[data-typing] { position: static; }
+.actions > p { flex: 1 1 100%; min-width: 0; font-size: 16px; line-height: 1.35; }
+.actions > button { flex: 1 1 auto; min-height: var(--button); padding-inline: 8px; }
 /* A long name is cut, but never its size. */
-.newName { display: flex; color: var(--muted); font-size: 16px; white-space: pre; }
+.newName { display: flex; min-height: 1.35em; color: var(--muted); white-space: pre; }
 .newName b { color: var(--text); font-weight: 600; }
 .newName .bare { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
-.unfinished { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
-.unfinished p { font-size: 16px; line-height: 1.35; }
 
 @media (max-width: 260px) {
   .actions { position: static; }
   .newName { display: block; white-space: normal; }
 }
 @media (min-width: 700px) {
-  .actions { flex-flow: row wrap; border-radius: 0 0 var(--radius) var(--radius); }
-  .actions > * { flex: 1 1 180px; }
-  .actions > .newName, .actions > .unfinished { flex-basis: 100%; min-width: 0; }
+  .actions { border-radius: 0 0 var(--radius) var(--radius); box-shadow: none; }
 }

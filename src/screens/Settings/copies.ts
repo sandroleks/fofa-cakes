@@ -79,7 +79,7 @@ export function useCopies() {
       const next = { ...copies, last: now.toISOString() };
       write(account.id, next);
       setCopies(next);
-      toast({ text: 'Copy saved in your downloads' });
+      toast({ text: 'Copy saved in your downloads. Send it to yourself too, in case you lose your phone.' });
     },
   };
 }

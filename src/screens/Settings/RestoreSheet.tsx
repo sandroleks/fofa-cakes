@@ -6,7 +6,6 @@ import { useConnection } from '../../data/store';
 import { NotEmptyError, restorer, type Copy } from '../../import/backup';
 import type { MoveReport } from '../../import/move';
 import { Button } from '../../ui/Button';
-import { CakeTile } from '../../ui/CakePicture';
 import { navigate } from '../../ui/history';
 import { Sheet } from '../../ui/Sheet';
 import { useToast } from '../../ui/Toast';
@@ -15,6 +14,10 @@ import styles from './Settings.module.css';
 
 /** How long restoring may take, in ms. */
 const LIMIT = 30_000;
+
+const listed = new Intl.ListFormat('en-GB', { type: 'conjunction' });
+/** At most four by name, so that she knows it is the right copy. */
+const someOf = (names: string[]) => listed.format(names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names);
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
@@ -76,18 +79,13 @@ export function RestoreSheet({ copy, onClose }: { copy: Copy; onClose: () => voi
   const title = !report ? 'Restore this copy?' : report.problems.length === 0 ? 'Everything is back' : 'Please check these';
   return (
     <Sheet title={title} open onClose={onClose}>
-      {cakes.length > 0 && (
-        <div className={styles.found} aria-hidden="true">
-          {cakes.slice(0, cakes.length > 5 ? 4 : 5).map((cake) => <CakeTile key={cake.legacyId} cake={cake} size={60} />)}
-          {cakes.length > 5 && <span className={styles.more}>+{cakes.length - 4}</span>}
-        </div>
-      )}
       {!report && (
         <div>
           <p className={styles.count}>
             {[cakes.length > 0 && plural(cakes.length, 'cake'), ingredients.length > 0 && plural(ingredients.length, 'ingredient')].filter(Boolean).join(' and ')}
           </p>
           <p className={styles.hint}>{copy.savedAt ? `Saved on ${dayText(copy.savedAt)}` : 'From an older copy'}, with your usual costs.</p>
+          {cakes.length > 0 && <p className={styles.names}>{someOf(cakes.map(({ name }) => name))}</p>}
         </div>
       )}
       <div role="status">

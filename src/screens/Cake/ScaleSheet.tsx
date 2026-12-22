@@ -11,7 +11,6 @@ import { Amount } from '../../ui/Amount';
 import { Button } from '../../ui/Button';
 import { Chip } from '../../ui/Chip';
 import { navigate } from '../../ui/history';
-import { IngredientTile } from '../../ui/IngredientTile';
 import { NumberField } from '../../ui/NumberField';
 import { Sheet } from '../../ui/Sheet';
 import { About, useToast } from '../../ui/Toast';
@@ -121,22 +120,20 @@ export function ScaleSheet({ cake, onClose }: { cake: ShownCake; onClose: () => 
         </div>
       </div>
 
-      {known ? (
-        <dl className={styles.result}>
-          <div>
-            <dt>Cost</dt>
-            <dd>{next && <span className={styles.before}>{eur(now.total)} → </span>}<Amount value={(next ?? now).total} /></dd>
-          </div>
-          <div className={styles.price}>
-            <dt>Suggested price</dt>
-            <dd><Amount value={(next ?? now).suggestedPrice} /></dd>
-          </div>
-        </dl>
-      ) : <p className={styles.note}>This recipe isn’t complete yet, so there is no price.</p>}
-      <div className={styles.note}>
-        <p>Your time and the box stay the same.</p>
+      <div>
+        {known ? (
+          <>
+            <p className={styles.price}>
+              <span>Suggested price</span>
+              <strong><Amount value={(next ?? now).suggestedPrice} /></strong>
+            </p>
+            <p className={styles.note}>
+              It costs you {next && `${eur(now.total)} → `}{eur((next ?? now).total)}. Your time and the box stay the same.
+            </p>
+          </>
+        ) : <p className={styles.note}>This recipe isn’t complete yet, so there is no price.</p>}
         {cake.myPrice !== null && (
-          <p>Your own price, {eur(cake.myPrice)}, stays with this cake. A new cake starts with the suggested price.</p>
+          <p className={styles.note}>Your own price, {eur(cake.myPrice)}, stays with this cake. A new cake starts with the suggested price.</p>
         )}
       </div>
 
@@ -146,7 +143,6 @@ export function ScaleSheet({ cake, onClose }: { cake: ShownCake; onClose: () => 
           const after = scaled?.lines[index];
           return (
             <li key={index}>
-              <IngredientTile ingredient={{ name }} />
               <span className={styles.name}>{together(name)}</span>{' '}
               <span className={styles.amount}>
                 {after && line.amount !== null && <span className={styles.before}>{amountText(line.amount, line.unit)} → </span>}
@@ -158,25 +154,23 @@ export function ScaleSheet({ cake, onClose }: { cake: ShownCake; onClose: () => 
       </ul>
 
       <div className={styles.actions} data-typing={typing || undefined}>
+        {unfinished.has(cake.id) && <p>You have unsaved changes to this recipe. Finish them before you change this cake.</p>}
         {/* Its place is kept, so that nothing moves when the name comes. */}
         <p className={styles.newName}>
-          {scaled ? <>New cake: <b className={styles.bare}>{newName.slice(0, sizeAt)}</b><b>{newName.slice(sizeAt)}</b></> : 'Choose a size first.'}
+          {scaled && <>New cake: <b className={styles.bare}>{newName.slice(0, sizeAt)}</b><b>{newName.slice(sizeAt)}</b></>}
         </p>
-        <Button full onClick={saveNew}>Save as a new cake</Button>
         {unfinished.has(cake.id) ? (
-          <div className={styles.unfinished}>
-            <p>You have unsaved changes to this recipe. Finish them before you change this cake.</p>
-            <Button
-              kind="outline" full
-              onClick={() => {
-                showDraft(cake.id);
-                navigate(`/cakes/${cake.id}/edit`);
-              }}
-            >
-              Finish the recipe
-            </Button>
-          </div>
-        ) : <Button kind="outline" full disabled={!unfinished.ready} onClick={change}>Change this cake</Button>}
+          <Button
+            kind="quiet"
+            onClick={() => {
+              showDraft(cake.id);
+              navigate(`/cakes/${cake.id}/edit`);
+            }}
+          >
+            Finish the recipe
+          </Button>
+        ) : <Button kind="quiet" disabled={!unfinished.ready} onClick={change}>Change this cake</Button>}
+        <Button onClick={saveNew}>Save as a new cake</Button>
       </div>
     </Sheet>
   );

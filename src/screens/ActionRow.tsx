@@ -1,10 +1,8 @@
-// Something she can do, as a row in a card or a panel: an icon on its tint, what it is, and a few
-// words about it.
+// Something she can do, as a row in a card or a panel: an icon, what it is, and a few words about
+// it where the name alone doesn't say enough.
 import type { LucideIcon } from 'lucide-react';
 import type { ChangeEvent, ReactNode } from 'react';
 import { Link } from 'wouter';
-import type { Tint } from '../drawings/tints';
-import { IconTile } from '../ui/IconTile';
 import styles from './ActionRow.module.css';
 
 export function ActionRows({ children }: { children: ReactNode }) {
@@ -13,31 +11,27 @@ export function ActionRows({ children }: { children: ReactNode }) {
 
 type Props = {
   icon: LucideIcon;
-  tint: Tint;
   title: string;
   note?: ReactNode;
-  /** An icon at the right: what a tap leads to. */
-  end?: LucideIcon;
   danger?: boolean;
 } & (
   | { onClick: () => void; disabled?: boolean; href?: undefined; onFile?: undefined }
   | { href: string; onClick?: undefined; onFile?: undefined }
   /** Lets her choose a file. */
   | { onFile: (file: File) => void; href?: undefined; onClick?: undefined }
-  /** Nothing to do here now. */
+  /** Nothing to do here now: `note` says why. */
   | { onClick?: undefined; href?: undefined; onFile?: undefined }
 );
 
-export function ActionRow({ icon, tint, title, note, end: End, danger, ...how }: Props) {
+export function ActionRow({ icon: Icon, title, note, danger, ...how }: Props) {
   const className = danger ? `${styles.row} ${styles.danger}` : styles.row;
   const content = (
     <>
-      <IconTile icon={icon} tint={tint} />
+      <Icon aria-hidden size={24} strokeWidth={1.9} className={styles.icon} />
       <span className={styles.text}>
         <span className={styles.title}>{title}</span>{' '}
         {note && <span className={styles.note}>{note}</span>}
       </span>
-      {End && <End aria-hidden size={22} strokeWidth={1.9} className={styles.end} />}
     </>
   );
   if (how.href !== undefined) return <Link href={how.href} className={className}>{content}</Link>;

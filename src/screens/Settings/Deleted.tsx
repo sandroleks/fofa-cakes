@@ -128,7 +128,7 @@ export function Deleted() {
                   <span className={styles.name}>{together(row.name)}</span>{' '}
                   <span className={styles.when}>Deleted {when(row.deletedAt)}</span>
                 </span>
-                <Button kind="outline" className={styles.restore} disabled={offline} aria-label={`Restore ${row.name}`} onClick={() => restore(row)}>
+                <Button kind="quiet" className={styles.restore} disabled={offline} aria-label={`Restore ${row.name}`} onClick={() => restore(row)}>
                   Restore
                 </Button>
               </Card>

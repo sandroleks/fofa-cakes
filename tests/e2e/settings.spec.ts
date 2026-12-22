@@ -108,7 +108,7 @@ test.describe('her usual costs', () => {
     await seed(client, 'sample');
     await page.goto('/');
     await button(page, 'Settings').tap();
-    await expect(button(page, 'Save')).toBeDisabled();
+    await expect(button(page, 'Save')).toHaveCount(0);
     await page.getByLabel('Box').fill('2,75');
     await page.getByLabel('Markup').fill('80');
     await button(page, 'Save').tap();
@@ -145,6 +145,75 @@ test.describe('her usual costs', () => {
     await button(page, 'Undo').tap();
     await expect(rate(page)).toHaveValue('12,00');
     await expect.poll(async () => (await settingsOf(client)).hourlyRate).toBe(12);
+  });
+
+  test('by keyboard: Enter saves, and the list stays until she has read it', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await page.goto('/settings');
+    await rate(page).tap();
+    await page.keyboard.type('15');
+    await page.keyboard.press('Enter');
+    await expect(dialog(page)).toContainText(CAKE);
+    await settle(page);
+    await expect(dialog(page)).toBeVisible();
+    await expect.poll(async () => (await settingsOf(client)).hourlyRate).toBe(15);
+    await page.keyboard.press('Enter');
+    await expect(dialog(page)).toHaveCount(0);
+  });
+
+  const RATE_THERE = 'The hourly rate is now 15,00 €, changed on another device. Yours was 20,00 €.';
+  /** Another device changes something, and this phone doesn't hear of it. */
+  const elsewhere = async (client: SupabaseClient, change: object) =>
+    expect((await client.from('settings').update(change).gte('hourly_rate', 0)).error).toBeNull();
+
+  test('a rate that another device changed is never written over: she is asked, on Save', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await page.goto('/settings');
+    await expect(rate(page)).toHaveValue('12,00');
+    await rate(page).fill('20');
+    await elsewhere(client, { hourly_rate: 15, box: 9 });
+    await button(page, 'Save').tap();
+    await expect(page.getByRole('alert').filter({ hasText: RATE_THERE })).toBeVisible();
+    // The list said "saved" for a moment. It doesn't stand in the way of the question.
+    await expect(dialog(page)).toHaveCount(0);
+    expect(await settingsOf(client)).toMatchObject({ hourlyRate: 15, box: 9 });
+    await expect(rate(page)).toHaveValue('15,00');
+    await settle(page);
+    await button(page, 'Use mine').tap();
+    await expect.poll(() => settingsOf(client)).toMatchObject({ hourlyRate: 20, box: 9 });
+    await expect(rate(page)).toHaveValue('20,00');
+  });
+
+  test('and on Undo', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await page.goto('/settings');
+    await rate(page).fill('20');
+    await button(page, 'Save').tap();
+    await expect.poll(async () => (await settingsOf(client)).hourlyRate).toBe(20);
+    await elsewhere(client, { hourly_rate: 15 });
+    await settle(page);
+    await button(page, 'Undo').tap();
+    await expect(page.getByRole('alert')).toContainText('The hourly rate is now 15,00 €, changed on another device. Yours was 12,00 €.');
+    expect((await settingsOf(client)).hourlyRate).toBe(15);
+  });
+
+  test('what only the other device changed stays, and two saves in a row ask nothing', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await page.goto('/settings');
+    await page.getByLabel('Box').fill('2');
+    await elsewhere(client, { hourly_rate: 15 });
+    await button(page, 'Save').tap();
+    await expect.poll(() => settingsOf(client)).toMatchObject({ hourlyRate: 15, box: 2 });
+    await expect(rate(page)).toHaveValue('15,00');
+    for (const [typed, stored] of [['16', 16], ['17', 17]] as const) {
+      await rate(page).fill(typed);
+      await button(page, 'Save').tap();
+      await settle(page);
+      await button(page, 'Done').tap();
+      await expect.poll(async () => (await settingsOf(client)).hourlyRate).toBe(stored);
+      await settle(page);
+    }
+    await expect(page.getByRole('alert')).toHaveCount(0);
   });
 
   test('something that isn’t a cost is explained, and not saved', async ({ her: { page, client } }) => {

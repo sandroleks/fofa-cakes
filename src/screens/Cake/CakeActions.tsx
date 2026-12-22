@@ -35,18 +35,18 @@ export function CakeActions({ cake }: { cake: ShownCake }) {
             {offline && <p>You’re offline. You can do this when you’re back online.</p>}
             <ActionRows>
               <ActionRow
-                icon={Scaling} tint="butter" title="Scale" disabled={offline} onClick={() => setOpen('scale')}
-                note={cake.tinCm === null ? 'More or less of everything' : 'For another tin'}
+                icon={Scaling} title="Scale" disabled={offline} onClick={() => setOpen('scale')}
+                note={cake.tinCm === null ? 'For more or fewer people' : 'For another tin'}
               />
               <ActionRow
-                icon={Copy} tint="pistachio" title="Duplicate" note="Start a new cake from this one" disabled={offline}
+                icon={Copy} title="Duplicate" disabled={offline}
                 onClick={() => {
                   close();
                   reopen(duplicateCake(cake, crypto.randomUUID(), cakes.map(({ name }) => name)));
                 }}
               />
               <ActionRow
-                icon={Trash2} tint="apricot" title="Delete" danger note="You can bring it back for 30 days" disabled={offline}
+                icon={Trash2} title="Delete" danger note="You can bring it back for 30 days" disabled={offline}
                 onClick={() => {
                   close();
                   remove(cake);
