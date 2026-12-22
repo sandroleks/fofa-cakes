@@ -28,6 +28,18 @@ describe('moving old data', () => {
   it.skipIf(!existsSync(PRIVATE_EXPORT))('moves the real export', () =>
     expectCleanMove(readFileSync(PRIVATE_EXPORT, 'utf8')));
 
+  it('moves text holding half an emoji or an empty character', async () => {
+    const { before } = await expectCleanMove(JSON.stringify({
+      settings: { menuTitle: `${'m'.repeat(39)}🍰` },
+      ingredients: [{ id: 'i', name: 'Flo\u0000ur \ud83c', note: '\u0000', price: 1, amount: 1, unit: 'kg' }],
+      recipes: [{
+        id: 'r', name: 'Cake \udf70', description: `${'a'.repeat(159)}🍰`, weightLabel: '1\u0000 kg',
+        lines: [{ ingredientId: 'i', amount: 100, unit: 'g' }],
+      }],
+    }));
+    expect(before.cakes[0]!.description).toBe(`${'a'.repeat(159)}🍰`);
+  });
+
   it('notices a missing cake and a different price', async () => {
     const { data, before } = await expectCleanMove(messyJson);
     expect(findProblems(data, { ...before, cakes: before.cakes.slice(1) })).toEqual(['Scaled is missing.']);
@@ -103,6 +115,16 @@ describe('findProblems', () => {
     expect(findProblems(data, withCake((cake) => ({
       ...cake, lines: [{ ...cake.lines[0]!, ingredientId: idOf('flour#2') }, cake.lines[1]!, cake.lines[2]!],
     })))).toEqual(['Scaled is different: ingredients.', "Scaled doesn't cost the same as before."]);
+
+    // A line that had no ingredient must not have gained one made in the app.
+    const madeInApp = { ...before.ingredients[0]!, id: 'made-in-app', legacyId: null, price: 0, deletedAt: null };
+    expect(findProblems(data, {
+      ...before,
+      ingredients: [...before.ingredients, madeInApp],
+      cakes: before.cakes.map((cake) => (cake.legacyId === 'broken'
+        ? { ...cake, lines: [{ ...cake.lines[0]!, ingredientId: madeInApp.id }, ...cake.lines.slice(1)] }
+        : cake)),
+    })).toEqual(['Untitled cake is different: ingredients.']);
 
     expect(findProblems(data, withCake((cake) => ({ ...cake, onMenu: true }))))
       .toEqual(['Scaled is different: menu choice.']);

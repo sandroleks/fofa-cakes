@@ -81,7 +81,11 @@ export function MoveData({ workspace, onMoved }: { workspace: Workspace; onMoved
       await onMoved();
     } catch (problem) {
       console.error(problem);
-      setError('Couldn’t finish moving. Check your connection and try again. Nothing will be added twice.');
+      // A code means the database or API answered, so the connection isn't the cause.
+      const refused = typeof problem === 'object' && problem !== null && 'code' in problem && Boolean(problem.code);
+      setError(refused
+        ? 'Couldn’t move your data. Nothing was lost, and your old data is still on this device.'
+        : 'Couldn’t finish moving. Check your connection and try again. Nothing will be added twice.');
     } finally {
       setBusy(false);
     }

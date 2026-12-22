@@ -56,8 +56,25 @@ type Raw = Record<string, unknown>;
 const isRaw = (value: unknown): value is Raw =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const rows = (value: unknown): Raw[] => (Array.isArray(value) ? value.filter(isRaw) : []);
+/** Postgres refuses U+0000 and half an emoji, so neither gets past here. */
 const text = (value: unknown): string =>
-  value === null || value === undefined || value === false ? '' : String(value);
+  value === null || value === undefined || value === false
+    ? ''
+    : String(value).replaceAll('\u0000', '').toWellFormed();
+
+const graphemes = new Intl.Segmenter();
+
+/** At most `limit` code points, as the database counts, without splitting a character she sees. */
+function cut(value: string, limit: number): string {
+  let kept = '';
+  let length = 0;
+  for (const { segment } of graphemes.segment(value)) {
+    length += [...segment].length;
+    if (length > limit) break;
+    kept += segment;
+  }
+  return kept;
+}
 const atLeastZero = (value: unknown, fallback: number): number =>
   Math.max(0, parseNumber(value) ?? fallback);
 const aboveZero = (value: unknown): number | null => {
@@ -106,7 +123,7 @@ export function parseLegacy(json: string): ImportData {
     energy: atLeastZero(rawSettings.energy, DEFAULT_SETTINGS.energy),
     delivery: atLeastZero(rawSettings.delivery, DEFAULT_SETTINGS.delivery),
     markup: atLeastZero(rawSettings.markup, DEFAULT_SETTINGS.markup),
-    menuTitle: text(rawSettings.menuTitle).trim().slice(0, 40) || DEFAULT_SETTINGS.menuTitle,
+    menuTitle: cut(text(rawSettings.menuTitle).trim(), 40) || DEFAULT_SETTINGS.menuTitle,
   };
 
   const ingredientId = idMaker('ingredient');
@@ -166,8 +183,8 @@ export function parseLegacy(json: string): ImportData {
       name,
       type: row.type === 'cheesecake' || row.type === 'dessert' ? row.type : 'cake',
       tinCm: aboveZero(parseNumber(row.tinCm) ?? 18),
-      description: text(row.description).slice(0, 160),
-      weightLabel: text(row.weightLabel).slice(0, 40),
+      description: cut(text(row.description), 160),
+      weightLabel: cut(text(row.weightLabel), 40),
       onMenu: row.menuVisible !== false,
       box: atLeastZero(row.box, settings.box),
       energy: atLeastZero(row.energy, settings.energy),

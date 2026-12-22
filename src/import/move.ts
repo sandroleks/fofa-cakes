@@ -10,13 +10,16 @@ export interface MoveReport {
   cakes: number;
   /** Number of ingredients in the old data, not the number added this time. */
   ingredients: number;
-  /** Cakes that are missing or cost something else after the move. Should be empty. */
+  /**
+   * Settings, ingredients and cakes that are missing, differ in any field or cost
+   * something else after the move. Should be empty.
+   */
   problems: string[];
   /** Gaps the old data already had. */
   issues: ImportIssue[];
 }
 
-/** Moves old data into the account, then reads it back and checks every cake. */
+/** Moves old data into the account, then reads it back and checks all of it. */
 export async function moveToAccount(client: SupabaseClient, data: ImportData): Promise<MoveReport> {
   const { error } = await client.rpc('import_legacy', { p_data: toPayload(data) });
   if (error) throw error;
@@ -59,8 +62,11 @@ function linesDiffer(moved: ImportCake['lines'], saved: Cake['lines'], legacyOf:
   if (moved.length !== saved.length) return true;
   return moved.some((line, index) => {
     const other = saved[index]!;
-    const legacyId = other.ingredientId === null ? null : (legacyOf.get(other.ingredientId) ?? null);
-    return line.ingredientLegacyId !== legacyId || line.amount !== other.amount || line.unit !== other.unit;
+    // An ingredient made in the app has no old id, so "none" is checked on its own.
+    const sameIngredient = line.ingredientLegacyId === null
+      ? other.ingredientId === null
+      : other.ingredientId !== null && legacyOf.get(other.ingredientId) === line.ingredientLegacyId;
+    return !sameIngredient || line.amount !== other.amount || line.unit !== other.unit;
   });
 }
 

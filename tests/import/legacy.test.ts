@@ -77,6 +77,28 @@ describe('parseLegacy', () => {
     ]);
   });
 
+  const firstCake = (recipe: object) => parseLegacy(JSON.stringify({ recipes: [recipe] })).cakes[0]!;
+
+  it('never cuts an emoji in half at a length limit', () => {
+    const start = 'a'.repeat(159);
+    expect(firstCake({ description: `${start}🍰 and more` }).description).toBe(`${start}🍰`);
+    // An emoji made of several characters goes whole or not at all.
+    expect(firstCake({ description: `${start}👩‍🍳` }).description).toBe(start);
+    expect(firstCake({ weightLabel: `${'b'.repeat(39)}🍰🍰` }).weightLabel).toBe(`${'b'.repeat(39)}🍰`);
+    const { settings } = parseLegacy(JSON.stringify({ recipes: [], settings: { menuTitle: `${'c'.repeat(39)}🍰🍰` } }));
+    expect(settings.menuTitle).toBe(`${'c'.repeat(39)}🍰`);
+  });
+
+  it('removes characters the database refuses', () => {
+    const odd = parseLegacy(JSON.stringify({
+      ingredients: [{ id: 'i\u0000', name: 'Flo\u0000ur', note: 'half \ud83c', price: 1, amount: 1, unit: 'kg' }],
+      recipes: [{ name: '\u0000', description: 'burnt\u0000 top', lines: [{ ingredientId: 'i\u0000', amount: 1, unit: 'g' }] }],
+    }));
+    expect(odd.ingredients[0]).toMatchObject({ legacyId: 'i', name: 'Flour', note: 'half \ufffd' });
+    expect(odd.cakes[0]).toMatchObject({ name: 'Untitled cake', description: 'burnt top' });
+    expect(odd.cakes[0]!.lines[0]!.ingredientLegacyId).toBe('i');
+  });
+
   it('refuses files that are not backups', () => {
     expect(() => parseLegacy('hello')).toThrow('This is not a Fofa backup file.');
     expect(() => parseLegacy('{"a":1}')).toThrow('This file has no cakes or ingredients.');
