@@ -1,6 +1,6 @@
 // What a screen hears about a change it made, and what the shell tells her about one that failed.
-import { eur } from '../domain/format';
-import type { Cake, Ingredient, ShownCake } from '../domain/types';
+import { amountText, eur, numberText } from '../domain/format';
+import type { Cake, Ingredient, Settings, ShownCake } from '../domain/types';
 import type { Entry } from './outbox';
 
 /** `mine` is her version. Saving it again, or something made from it, also clears its draft. */
@@ -39,35 +39,114 @@ export interface Report {
   choice?: { mine: string; theirs: string };
 }
 
-export function reportOf({ id, name, change, failed }: Entry): Report {
-  const report: Report = { id, text: `Couldn’t save your change to ${name}.`, keepOpen: false };
-  if (change.type === 'cake') {
-    return failed?.draft ? { ...report, draftOf: change.cake.id } : { ...report, keepOpen: true };
+/** One thing she can change, by name and as she reads it. */
+type Field<T> = [label: string, text: (value: T) => string];
+
+const short = (text: string, most = 40) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
+const quoted = (text: string) => (text.trim() ? `“${short(text.trim())}”` : 'empty');
+const day = (date: string | null) => date?.split('-').reverse().join('/') ?? 'no date';
+
+const INGREDIENT: Field<Ingredient>[] = [
+  ['name', (item) => quoted(item.name)],
+  ['price', (item) => eur(item.price)],
+  ['package', (item) => (item.amount === null ? 'no amount' : amountText(item.amount, item.unit))],
+  ['note', (item) => quoted(item.note)],
+];
+/** Changes along with the price, so it only counts when nothing else did. */
+const CHECKED: Field<Ingredient> = ['check date', (item) => day(item.checkedOn)];
+
+const SETTINGS: Field<Settings>[] = [
+  ['hourly rate', (costs) => eur(costs.hourlyRate)],
+  ['box', (costs) => eur(costs.box)],
+  ['energy', (costs) => eur(costs.energy)],
+  ['delivery', (costs) => eur(costs.delivery)],
+  ['markup', (costs) => `${numberText(costs.markup)} %`],
+  ['menu title', (costs) => quoted(costs.menuTitle)],
+];
+
+const differing = <T>(fields: Field<T>[], a: T, b: T) => fields.filter(([, text]) => text(a) !== text(b));
+
+function ingredientDiff(a: Ingredient, b: Ingredient): Field<Ingredient>[] {
+  const found = differing(INGREDIENT, a, b);
+  return found.length > 0 ? found : differing([CHECKED], a, b);
+}
+
+/** "price 0,99 €, package 1 kg and 2 more": the message has to stay small. */
+function listed<T>(fields: Field<T>[], value: T): string {
+  const some = fields.slice(0, 2).map(([label, text]) => `${label} ${text(value)}`).join(', ');
+  return fields.length > 2 ? `${some} and ${fields.length - 2} more` : some;
+}
+
+/** What she would lose. */
+function yours<T>(fields: Field<T>[], mine: T): string {
+  if (fields.length === 0) return '';
+  return fields.length === 1 ? ` Yours was ${fields[0]![1](mine)}.` : ` Yours: ${listed(fields, mine)}.`;
+}
+
+/** Both sides. `of` is " of Flour", or nothing for her usual costs. */
+function bothSides<T>(all: string, of: string, fields: Field<T>[], mine: T, theirs: T, from: T): string {
+  const [only] = fields;
+  if (only && fields.length === 1 && only[1](theirs) !== only[1](from)) {
+    return `The ${only[0]}${of} is now ${only[1](theirs)}, changed on another device.${yours(fields, mine)}`;
   }
-  if (failed?.kind === 'changed-elsewhere') {
-    const choice = { mine: 'Use mine', theirs: 'Keep theirs' };
-    if (change.type === 'ingredient') {
+  const now = only ? ` Now: ${listed(fields, theirs)}. Yours: ${listed(fields, mine)}.` : '';
+  return `${all} changed on another device.${now}`;
+}
+
+/** What to say about a change that failed, and what she can choose. */
+function wording({ name, change, failed }: Entry): Pick<Report, 'text' | 'choice'> {
+  const choice = { mine: 'Use mine', theirs: 'Keep theirs' };
+  const elsewhere = failed?.kind === 'changed-elsewhere';
+  switch (change.type) {
+    case 'cake': return { text: `Couldn’t save your change to ${short(name)}.` };
+    case 'ingredient': {
       const { item, from } = change;
-      const theirs = failed.theirs as Ingredient | null;
-      const what = theirs && theirs.price !== from?.price ? `The price of ${name}` : name;
-      const mine = theirs?.price === item.price ? '' : ` Yours was ${eur(item.price)}.`;
-      return { ...report, text: `${what} was changed on another device.${mine}`, choice };
+      const known = short((from ?? item).name.trim());
+      if (!elsewhere) {
+        if (from) return { text: `Couldn’t save your change to ${known}.${yours(ingredientDiff(item, from), item)}` };
+        const filled = INGREDIENT.filter(([label]) => label !== 'name' && (label !== 'note' || item.note.trim()));
+        return { text: `Couldn’t add ${known}.${yours(filled, item)}` };
+      }
+      const theirs = (failed.theirs ?? item) as Ingredient;
+      const start = from ?? item;
+      if (theirs.deletedAt !== null) {
+        return {
+          text: `${known} was deleted on another device.${yours(ingredientDiff(item, start), item)}`,
+          choice: { mine: 'Bring it back', theirs: 'Leave it deleted' },
+        };
+      }
+      return { text: bothSides(`${known} was`, ` of ${known}`, ingredientDiff(item, theirs), item, theirs, start), choice };
     }
-    if (change.type === 'settings') {
-      return { ...report, text: 'Your settings were changed on another device.', choice };
+    case 'settings': {
+      const { settings, from } = change;
+      if (elsewhere) {
+        const theirs = failed.theirs as Settings;
+        return {
+          text: bothSides('Your usual costs were', '', differing(SETTINGS, settings, theirs), settings, theirs, from), choice,
+        };
+      }
+      const fields = differing(SETTINGS, settings, from);
+      const what = fields.length === 1 ? `the ${fields[0]![0]}` : 'your usual costs';
+      return { text: `Couldn’t save your change to ${what}.${yours(fields, settings)}` };
     }
-    return {
-      ...report, text: `${name} was changed on another device, so it wasn’t deleted.`,
-      choice: { mine: 'Delete it', theirs: 'Keep it' },
-    };
+    case 'remove':
+      if (!elsewhere) return { text: `Couldn’t delete ${short(name)}.` };
+      return {
+        text: `${short(name)} was changed on another device, so it wasn’t deleted.`,
+        choice: { mine: 'Delete it', theirs: 'Keep it' },
+      };
+    case 'restore': return { text: `Couldn’t bring back ${short(name)}.` };
   }
-  if (change.type === 'remove') return { ...report, text: `Couldn’t delete ${name}.` };
-  if (change.type === 'restore') return { ...report, text: `Couldn’t bring back ${name}.` };
-  return report;
+}
+
+export function reportOf(entry: Entry): Report {
+  const { id, change, failed } = entry;
+  const report = { id, ...wording(entry), keepOpen: change.type === 'cake' && !failed?.draft };
+  return change.type === 'cake' && failed?.draft ? { ...report, draftOf: change.cake.id } : report;
 }
 
 /** For an entry that can't be read any more. */
 export function brokenReport(id: string, name: string | undefined, draftOf?: string): Report {
-  const text = name ? `Couldn’t save your change to ${name}.` : 'Couldn’t save a change you made.';
+  const text = name ? `Couldn’t save your change to ${short(name)}.` : 'Couldn’t save a change you made.';
   return { id, text, draftOf, keepOpen: false };
 }

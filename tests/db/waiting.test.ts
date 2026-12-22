@@ -82,7 +82,7 @@ describe('a waiting ingredient change', () => {
     await again();
     expect((await now()).ingredients[0]!.price).toBe(1.29);
     expect(shown().ingredients[0]!.price).toBe(1.29);
-    expect(texts()).toEqual([expect.stringMatching(/^The price of Flour was changed on another device\. Yours was 0,99\s€\.$/)]);
+    expect(texts()).toEqual([expect.stringMatching(/^The price of Flour is now 1,29\s€, changed on another device\. Yours was 0,99\s€\.$/)]);
     await saver.insist(saver.reports()[0]!.id);
     await expect.poll(async () => (await now()).ingredients[0]!.price).toBe(0.99);
   });
@@ -142,7 +142,7 @@ describe('waiting settings', () => {
     await saveSettings(client, { ...DEFAULT_SETTINGS, hourlyRate: 30 });
     await again();
     expect((await now()).settings.hourlyRate).toBe(30);
-    expect(texts()).toEqual(['Your settings were changed on another device.']);
+    expect(texts()).toEqual([expect.stringMatching(/^The hourly rate is now 30,00\s€, changed on another device\. Yours was 25,00\s€\.$/)]);
   });
 });
 

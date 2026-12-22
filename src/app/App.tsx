@@ -146,6 +146,17 @@ function useAfter(on: boolean, delay: number): boolean {
   return on && passed;
 }
 
+/** Whether to say something that is `on`: only the first time in a visit, and until she closes it. */
+function useOnce(on: boolean): [show: boolean, close: () => void] {
+  const [was, setWas] = useState(on);
+  const [done, setDone] = useState(false);
+  if (was !== on) {
+    setWas(on);
+    if (was) setDone(true);
+  }
+  return [on && !done, () => setDone(true)];
+}
+
 /** A change that failed. It stays until she has dealt with it. */
 function Problem({ report, more }: { report: Report; more: number }) {
   const { dismiss, insist } = useProblems();
@@ -156,9 +167,8 @@ function Problem({ report, more }: { report: Report; more: number }) {
   return (
     <div role="alert" className={status.bar}>
       <div className={status.text}>
-        <p>{text}</p>
+        <p>{text}{more > 0 && <span className={status.more}> And {more} more after this.</span>}</p>
         {keepOpen && <p>Keep Fofa open: this phone couldn’t keep your version.</p>}
-        {more > 0 && <p className={status.more}>{more} more {more === 1 ? 'message' : 'messages'} after this one</p>}
       </div>
       {choice && (
         <div className={status.choice}>
@@ -174,41 +184,53 @@ function Problem({ report, more }: { report: Report; more: number }) {
   );
 }
 
-/** About the connection, changes that aren't saved yet, and changes that failed. */
+/**
+ * About changes that aren't saved, and the connection. One at a time, the most
+ * urgent first; the next follows when it is closed or no longer true.
+ */
 function Notices({ connection }: { connection: 'offline' | 'unreachable' | null }) {
+  const { reports } = useProblems();
   const { kind, kept, unreadable, tryNow } = useSaveState();
   const saving = useAfter(kind === 'saving', 400);
   const waiting = kind === 'waiting';
-  const { reports } = useProblems();
+  const [unread, closeUnread] = useOnce(unreadable);
 
-  if (!connection && !saving && !waiting && !unreadable && reports.length === 0) return null;
-  const keepOpen = !kept && <p>Keep Fofa open until it’s saved.</p>;
-  return (
+  let notice: ReactNode = null;
+  if (!kept && (saving || waiting)) {
+    // First of all: closing the app now would lose it.
+    notice = (
+      <div role="status" className={status.bar}>
+        <p className={status.text}>{waiting ? 'Not saved yet.' : 'Saving…'} Keep Fofa open until it’s saved.</p>
+        {waiting && <Button kind="outline" onClick={tryNow}>Try now</Button>}
+      </div>
+    );
+  } else if (reports[0]) {
+    notice = <Problem key={reports[0].id} report={reports[0]} more={reports.length - 1} />;
+  } else if (waiting) {
+    notice = (
+      <div role="status" className={status.bar}>
+        <p className={status.text}>Not saved yet. Fofa keeps trying.</p>
+        <Button kind="outline" onClick={tryNow}>Try now</Button>
+      </div>
+    );
+  } else if (connection === 'offline') {
+    notice = <div role="status" className={status.bar}><p>You’re offline. You can look things up.</p></div>;
+  } else if (connection === 'unreachable') {
+    notice = <div role="alert" className={status.bar}><p>Can’t reach Fofa right now.</p><TryAgain /></div>;
+  } else if (unread) {
+    notice = (
+      <div role="status" className={status.bar}>
+        <p className={status.text}>Couldn’t read the changes kept on this phone.</p>
+        <IconButton label="Close" icon={X} onClick={closeUnread} />
+      </div>
+    );
+  } else if (saving) {
+    notice = <div role="status" className={status.bar}><p>Saving…</p></div>;
+  }
+  return notice && (
     <>
       <div className={status.room} />
-      <div className={status.notices}>
-        {/* One at a time, so that they never cover the page. */}
-        {reports[0] && <Problem key={reports[0].id} report={reports[0]} more={reports.length - 1} />}
-        {unreadable && (
-          <div role="status" className={status.bar}>
-            <p>Couldn’t read the changes kept on this phone.</p>
-            <Button kind="outline" onClick={tryNow}>Try now</Button>
-          </div>
-        )}
-        {connection === 'offline' && (
-          <div role="status" className={status.bar}><p>You’re offline. You can look things up.</p></div>
-        )}
-        {connection === 'unreachable' && (
-          <div role="alert" className={status.bar}><p>Can’t reach Fofa right now.</p><TryAgain /></div>
-        )}
-        {saving && <div role="status" className={status.bar}><div><p>Saving…</p>{keepOpen}</div></div>}
-        {waiting && (
-          <div role="status" className={status.bar}>
-            <div><p>Not saved yet. Fofa keeps trying.</p>{keepOpen}</div>
-            <Button kind="outline" onClick={tryNow}>Try now</Button>
-          </div>
-        )}
-      </div>
+      <div className={status.notices}>{notice}</div>
     </>
   );
 }
