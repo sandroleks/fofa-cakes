@@ -1,38 +1,30 @@
-// What is hers, in her own hands: what she deleted, a copy of everything, and the way back from one.
+// What is hers, in her own hands: a copy of everything, what she deleted, and the way back from a copy.
 import { ArchiveRestore, Download, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useAccount, useConnection, useWorkspace } from '../../data/store';
-import { isEmptyAccount, readCopy, type Copy } from '../../import/backup';
+import { CopyError, isEmptyAccount, readCopy, type Copy } from '../../import/backup';
 import { Card } from '../../ui/Card';
 import { ActionRow, ActionRows } from '../ActionRow';
-import { useUnfinished } from '../EditCake/useDraft';
-import { dayText, useCopies } from './copies';
+import { CopyQuestion } from './CopyQuestion';
+import { dayText, momentText, useCopies } from './copies';
 import { RestoreSheet } from './RestoreSheet';
 import styles from './Settings.module.css';
-
-const listed = new Intl.ListFormat('en-GB', { type: 'conjunction' });
 
 export function YourData() {
   const workspace = useWorkspace();
   const { canSave } = useAccount();
   const { notice } = useConnection();
-  const { last, some, due, save } = useCopies();
-  const unfinished = useUnfinished();
+  const { last, some, due, asOf, step, save, answer } = useCopies();
   const [copy, setCopy] = useState<Copy | null>(null);
-  const [wrong, setWrong] = useState(false);
+  const [wrong, setWrong] = useState('');
 
   const offline = !canSave && notice !== null;
-  const unsaved = [
-    ...unfinished.fresh.map((cake) => cake.name.trim() || 'a new cake'),
-    ...workspace.cakes.filter((cake) => unfinished.has(cake.id)).map((cake) => cake.name),
-  ];
-
   const open = async (file: File) => {
-    setWrong(false);
+    setWrong('');
     try {
-      setCopy(readCopy(await file.text()));
-    } catch {
-      setWrong(true);
+      setCopy(await readCopy(await file.text()));
+    } catch (problem) {
+      setWrong(problem instanceof CopyError ? problem.message : 'Couldn’t read this file. Try again.');
     }
   };
 
@@ -40,24 +32,25 @@ export function YourData() {
     <Card large className={styles.data}>
       <h2>Your data</h2>
       <ActionRows>
-        <ActionRow icon={Trash2} title="Recently deleted" href="/settings/deleted" />
         <ActionRow
           icon={Download} title="Save a copy" disabled={!some} onClick={save}
-          note={!some ? 'As soon as you have a cake or an ingredient'
-            : last ? `Last copy: ${dayText(last)}${due ? '. Time for a new one.' : ''}`
-              : 'One file with everything in Fofa'}
+          note={some ? (
+            <>
+              {last && <b>Last copy: {dayText(last)}{due && '. Time for a new one.'}</b>}
+              Your cakes, ingredients and usual costs. Not recently deleted ones or unfinished recipes.
+              {asOf && ` You’re offline, so the copy is as of ${momentText(asOf)}.`}
+            </>
+          ) : 'As soon as you have a cake or an ingredient'}
         />
-        {!isEmptyAccount(workspace)
-          ? <ActionRow icon={ArchiveRestore} title="Restore from a copy" note="Your account already has cakes, so a copy can’t be restored here." />
-          : offline
-            ? <ActionRow icon={ArchiveRestore} title="Restore from a copy" note="You can do this when you’re back online." />
-            : <ActionRow icon={ArchiveRestore} title="Restore from a copy" note="Choose the file you saved" onFile={open} />}
+        <div className={styles.under}><CopyQuestion step={step} onAnswer={answer} /></div>
+        <ActionRow icon={Trash2} title="Recently deleted" href="/settings/deleted" />
+        {isEmptyAccount(workspace) && !offline
+          && <ActionRow icon={ArchiveRestore} title="Restore from a copy" note="Choose the file you saved" onFile={open} />}
       </ActionRows>
+      {!isEmptyAccount(workspace) && <p className={styles.hint}>A copy can only be restored into an empty account.</p>}
+      {isEmptyAccount(workspace) && offline && <p className={styles.hint}>You can restore a copy when you’re back online.</p>}
       {/* Always there, so that screen readers notice what appears inside. */}
-      <div aria-live="assertive">
-        {wrong && <p role="alert" className={styles.problem}>This file isn’t a copy from Fofa. Choose one with a name like fofa-2026-12-22.json.</p>}
-      </div>
-      {some && unsaved.length > 0 && <p className={styles.hint}>Not in the copy: your unsaved changes to {listed.format(unsaved)}.</p>}
+      <div aria-live="assertive">{wrong && <p role="alert" className={styles.problem}>{wrong}</p>}</div>
       {copy && <RestoreSheet copy={copy} onClose={() => setCopy(null)} />}
     </Card>
   );

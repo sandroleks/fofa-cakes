@@ -6,13 +6,15 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadWorkspace, type Workspace } from '../../src/data/workspace';
 import { costCake } from '../../src/domain/cost';
 import { eur } from '../../src/domain/format';
-import { copyOf } from '../../src/import/backup';
+import { copyOf, readCopy, toBackup } from '../../src/import/backup';
+import { parseLegacy } from '../../src/import/legacy';
 import { SAMPLE } from '../../src/import/sample';
 import { createAccount } from '../helpers/accounts';
 import { api, cutOff, keepADraft, kept, onDevice, reconnect } from './device';
 import { expect, seed, test } from './session';
 
 const CAKE = 'Basque cheesecake';
+const ONLY_EMPTY = 'A copy can only be restored into an empty account.';
 const IMPORT = '**/rest/v1/rpc/import_legacy';
 
 const main = (page: Page) => page.getByRole('main');
@@ -71,7 +73,49 @@ async function another(page: Page): Promise<{ page: Page; client: SupabaseClient
 
 const choose = (page: Page, text: string, name = 'fofa-2026-12-22.json') =>
   file(page).setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.from(text) });
-const sampleCopy = (exportedAt = '2026-12-22T10:00:00.000Z') => JSON.stringify({ ...SAMPLE, app: 'Fofa', version: 2, exportedAt });
+/** The example cake as a copy from Fofa. */
+function sampleCopy(change: (all: Workspace) => Workspace = (all) => all): Promise<string> {
+  const { settings, ingredients, cakes } = parseLegacy(JSON.stringify(SAMPLE));
+  return toBackup(change({
+    settings,
+    ingredients: ingredients.map((item) => ({ ...item, id: item.legacyId, deletedAt: null })),
+    cakes: cakes.map((cake) => ({
+      ...cake, id: cake.legacyId, version: 1,
+      lines: cake.lines.map(({ ingredientLegacyId, ...line }) => ({ ...line, ingredientId: ingredientLegacyId })),
+    })),
+  }), '2026-12-22T10:00:00.000Z');
+}
+
+/** A phone that can share these files. What is shared is noted. `fails`: with this error. */
+async function sharing(page: Page, takes: string[], fails?: string) {
+  await page.addInitScript(({ takes, fails }) => {
+    const shared: { name: string; text: string }[] = [];
+    Object.assign(window, { shared });
+    const can = (data?: ShareData) => (data?.files ?? []).length > 0 && data!.files!.every(({ name }) => takes.some((end) => name.endsWith(end)));
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: can });
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: async (data: ShareData) => {
+        for (const file of data.files ?? []) shared.push({ name: file.name, text: await file.text() });
+        if (fails) throw new DOMException('no', fails);
+      },
+    });
+  }, { takes, fails });
+}
+const shared = (page: Page) => page.evaluate(() => (window as unknown as { shared: { name: string; text: string }[] }).shared);
+const lastCopy = (page: Page) => main(page).getByText(/^Last copy/);
+const costsRow = (page: Page) => main(page).getByRole('button', { name: /^Your usual costs/ });
+const costs = (page: Page) => page.getByRole('dialog', { name: 'Your usual costs' });
+
+/** What this phone remembers of a restore that isn't finished. */
+const onRestoring = (page: Page) => page.evaluate(() => new Promise<string>((resolve) => {
+  const open = indexedDB.open('fofa-restoring');
+  open.onupgradeneeded = () => open.result.createObjectStore('begun');
+  open.onsuccess = () => {
+    const rows = open.result.transaction('begun').objectStore('begun').getAll();
+    rows.onsuccess = () => { open.result.close(); resolve(JSON.stringify(rows.result)); };
+  };
+}));
 
 async function checkPage(page: Page) {
   await page.evaluate(() => Promise.allSettled(document.getAnimations().map((animation) => animation.finished)));
@@ -86,15 +130,20 @@ test('settings, the list of new prices, and a copy to restore fit and are access
   await expect(rate(page)).toHaveValue('12,00');
   await expect(file(page)).toBeEnabled();
   await checkPage(page);
-  await choose(page, sampleCopy());
+  await choose(page, await sampleCopy());
   await expect(dialog(page)).toContainText('1 cake and 8 ingredients');
   await checkPage(page);
   await button(page, 'Close').click();
   await seed(client, 'sample');
   await settle(page);
   await page.reload();
-  await expect(main(page)).toContainText('Your account already has cakes, so a copy can’t be restored here.');
+  await expect(main(page)).toContainText(ONLY_EMPTY);
   await checkPage(page);
+  await costsRow(page).click();
+  await expect(costs(page).getByLabel('Box')).toHaveValue('1,50');
+  await checkPage(page);
+  await settle(page);
+  await button(page, 'Close').click();
   await rate(page).fill('15');
   await button(page, 'Save').click();
   await expect(dialog(page)).toContainText(CAKE);
@@ -109,12 +158,16 @@ test.describe('her usual costs', () => {
     await page.goto('/');
     await button(page, 'Settings').tap();
     await expect(button(page, 'Save')).toHaveCount(0);
-    await page.getByLabel('Box').fill('2,75');
-    await page.getByLabel('Markup').fill('80');
+    await expect(costsRow(page)).toContainText(/Box 1,50\s€, energy 0,80\s€, delivery 0,00\s€, markup 60\s%/);
+    await costsRow(page).tap();
+    await costs(page).getByLabel('Box').fill('2,75');
+    await costs(page).getByLabel('Markup').fill('80');
+    await settle(page);
     await button(page, 'Save').tap();
     await expect(page.getByText('Usual costs saved')).toBeVisible();
     await expect(dialog(page)).toHaveCount(0);
     await expect.poll(() => settingsOf(client)).toMatchObject({ hourlyRate: 12, box: 2.75, energy: 0.8, markup: 80 });
+    await expect(costsRow(page)).toContainText(/Box 2,75\s€/);
     expect((await loadWorkspace(client)).cakes[0]).toMatchObject({ box: 1.5, markup: 60 });
 
     await page.goBack();
@@ -200,8 +253,10 @@ test.describe('her usual costs', () => {
   test('what only the other device changed stays, and two saves in a row ask nothing', async ({ her: { page, client } }) => {
     await seed(client, 'sample');
     await page.goto('/settings');
-    await page.getByLabel('Box').fill('2');
+    await costsRow(page).tap();
+    await costs(page).getByLabel('Box').fill('2');
     await elsewhere(client, { hourly_rate: 15 });
+    await settle(page);
     await button(page, 'Save').tap();
     await expect.poll(() => settingsOf(client)).toMatchObject({ hourlyRate: 15, box: 2 });
     await expect(rate(page)).toHaveValue('15,00');
@@ -220,13 +275,17 @@ test.describe('her usual costs', () => {
     await seed(client, 'sample');
     await page.goto('/settings');
     await rate(page).fill('a lot');
-    await page.getByLabel('Markup').fill('');
     await button(page, 'Save').tap();
     await expect(rate(page)).toBeFocused();
     await expect(main(page)).toContainText('Enter a rate like 12,00.');
-    await expect(main(page)).toContainText('Enter 0 or more.');
-    expect(await settingsOf(client)).toMatchObject({ hourlyRate: 12, markup: 60 });
     await expect(dialog(page)).toHaveCount(0);
+    await costsRow(page).tap();
+    await costs(page).getByLabel('Markup').fill('');
+    await settle(page);
+    await costs(page).getByRole('button', { name: 'Save' }).tap();
+    await expect(costs(page)).toContainText('Enter 0 or more.');
+    await expect(costs(page).getByLabel('Markup')).toBeFocused();
+    expect(await settingsOf(client)).toMatchObject({ hourlyRate: 12, markup: 60 });
   });
 
   test('leaving without saving is said, and Undo brings back what she typed', async ({ her: { page, client } }) => {
@@ -235,7 +294,7 @@ test.describe('her usual costs', () => {
     await button(page, 'Settings').tap();
     await rate(page).fill('14');
     await page.goBack();
-    await expect(page.getByText('Your new costs weren’t saved')).toBeVisible();
+    await expect(page.getByText('Your new hourly rate wasn’t saved')).toBeVisible();
     await button(page, 'Undo').tap();
     await expect(rate(page)).toHaveValue('14,00');
     await button(page, 'Save').tap();
@@ -245,7 +304,37 @@ test.describe('her usual costs', () => {
     await button(page, 'Done').tap();
     await button(page, 'Back').tap();
     await expect(h1(page, 'Cakes')).toBeVisible();
-    await expect(page.getByText('weren’t saved')).toHaveCount(0);
+    await expect(page.getByText('wasn’t saved')).toHaveCount(0);
+  });
+
+  test('closing the panel of her usual costs is not saving them, and Undo opens it as it was, from anywhere', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await page.goto('/settings');
+    await costsRow(page).tap();
+    await costs(page).getByLabel('Delivery').fill('4');
+    await page.goBack();
+    await expect(page.getByText('Your new costs weren’t saved')).toBeVisible();
+    await button(page, 'Undo').tap();
+    await expect(costs(page).getByLabel('Delivery')).toHaveValue('4,00');
+    await page.goBack();
+    await button(page, 'Back').tap();
+    await expect(h1(page, 'Cakes')).toBeVisible();
+    await button(page, 'Undo').tap();
+    await expect(costs(page).getByLabel('Delivery')).toHaveValue('4,00');
+    await settle(page);
+    await button(page, 'Save').tap();
+    await expect.poll(async () => (await settingsOf(client)).delivery).toBe(4);
+  });
+
+  test('a tap on the € opens the field too', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await page.goto('/settings');
+    await main(page).getByText('€', { exact: true }).tap();
+    await expect(rate(page)).toBeFocused();
+    await costsRow(page).tap();
+    await settle(page);
+    await costs(page).getByText('%', { exact: true }).tap();
+    await expect(costs(page).getByLabel('Markup')).toBeFocused();
   });
 
   test('without a connection they can be read, and a copy still be saved', async ({ her: { page, client }, context }) => {
@@ -255,9 +344,12 @@ test.describe('her usual costs', () => {
     await context.setOffline(true);
     await expect(rate(page)).not.toBeEditable();
     await expect(rate(page)).toHaveValue('12,00');
+    await expect(main(page)).toContainText(/You’re offline, so the copy is as of \d\d:\d\d today\./);
     const download = page.waitForEvent('download');
     await saveCopy(page).tap();
-    expect(await readFile(await (await download).path(), 'utf8')).toContain(CAKE);
+    const copy = await readCopy(await readFile(await (await download).path(), 'utf8'));
+    expect(copy.data.cakes.map(({ name }) => name)).toEqual([CAKE]);
+    expect(Math.abs(Date.now() - Date.parse(copy.asOf!))).toBeLessThan(60_000);
   });
 });
 
@@ -276,6 +368,9 @@ test.describe('a copy of her data', () => {
     const today = new Date();
     const two = (value: number) => String(value).padStart(2, '0');
     expect(download.suggestedFilename()).toBe(`fofa-${today.getFullYear()}-${two(today.getMonth() + 1)}-${two(today.getDate())}.json`);
+    await expect(lastCopy(page)).toHaveCount(0);
+    await expect(main(page)).toContainText(`Is ${download.suggestedFilename()} in your downloads?`);
+    await button(page, 'Yes, it’s there').tap();
     await expect(saveCopy(page)).toContainText(`Last copy: ${new Intl.DateTimeFormat('en-GB', { dateStyle: 'long' }).format(today)}`);
     const text = await readFile(await download.path(), 'utf8');
 
@@ -303,34 +398,119 @@ test.describe('a copy of her data', () => {
 
   test('a file that isn’t a copy changes nothing, and the right one can follow', async ({ her: { page, client } }) => {
     await page.goto('/settings');
-    for (const text of ['hello', '{"a":1}', sampleCopy().slice(0, 900), '{"ingredients":[],"recipes":[]}']) {
+    for (const text of ['hello', '{"a":1}', '[1, 2, 3]', '{"ingredients":[],"recipes":[]}']) {
       await choose(page, text, 'notes.json');
       await expect(main(page).getByRole('alert')).toContainText('This file isn’t a copy from Fofa.');
     }
     await expect(dialog(page)).toHaveCount(0);
     expect((await loadWorkspace(client)).ingredients).toEqual([]);
-    await choose(page, sampleCopy());
+    await choose(page, await sampleCopy());
     await expect(main(page).getByRole('alert')).toHaveCount(0);
     await expect(dialog(page)).toContainText('Saved on 22 December 2026');
   });
 
-  test('a lost answer: she tries again, and nothing is there twice', async ({ her: { page, client } }) => {
+  test('a lost answer is not a failure: Fofa looks again, and then knows', async ({ her: { page, client } }) => {
     await page.goto('/settings');
-    await page.route(IMPORT, async (route) => { await route.fetch(); await route.abort(); });
-    await choose(page, sampleCopy());
+    let sent = 0;
+    await page.route(IMPORT, async (route) => { sent += 1; await route.fetch(); await route.abort(); });
+    await choose(page, await sampleCopy());
     await settle(page);
     await button(page, 'Restore').tap();
-    await expect(dialog(page).getByRole('alert')).toContainText('Couldn’t finish. Check your connection and try again. Nothing is added twice.');
-    await page.unroute(IMPORT);
-    await button(page, 'Try again').tap();
-    await expect(dialog(page)).toContainText('Your cake is back, and its price is the same.');
+    await expect(dialog(page)).toContainText('Your cake is back, and its price is the same.', { timeout: 15_000 });
+    expect(sent).toBe(1);
     const { cakes, ingredients } = await loadWorkspace(client);
     expect([cakes.length, ingredients.length]).toEqual([1, 8]);
   });
 
+  test('the app closes in the middle: at the next start it is finished, and only then called done', async ({ her: { page, client } }) => {
+    const copy = await sampleCopy((all) => ({
+      ...all, ingredients: all.ingredients.map((item) => (item.name.startsWith('Flour') ? { ...item, deletedAt: '2026-12-01T00:00:00.000Z' } : item)),
+    }));
+    await page.goto('/settings');
+    // It arrives, and nothing after that does.
+    await page.route(IMPORT, async (route) => {
+      await route.fetch();
+      await page.route('**/rest/v1/**', () => {});
+    });
+    await choose(page, copy);
+    await settle(page);
+    await button(page, 'Restore').tap();
+    await expect.poll(async () => (await loadWorkspace(client)).cakes.length).toBe(1);
+    await page.unrouteAll();
+    await page.goto('/');
+    await expect(page.getByRole('dialog', { name: 'Everything is back' })).toContainText('Your cake is back, and its price is the same.');
+    const flour = (await loadWorkspace(client)).ingredients.find((item) => item.name.startsWith('Flour'));
+    expect(flour?.deletedAt).not.toBeNull();
+    await settle(page);
+    await button(page, 'See your cakes').tap();
+    await page.reload();
+    await expect(main(page)).toContainText(CAKE);
+    await page.waitForTimeout(1000);
+    await expect(dialog(page)).toHaveCount(0);
+  });
+
+  test('the app closes before anything arrived: she is told that, and can go on', async ({ her: { page, client } }) => {
+    await page.goto('/settings');
+    await page.route(IMPORT, () => {});
+    await choose(page, await sampleCopy());
+    await settle(page);
+    await button(page, 'Restore').tap();
+    await expect.poll(async () => (await onRestoring(page))).toContain(CAKE);
+    await page.goto('/');
+    await page.unrouteAll();
+    await expect(dialog(page)).toContainText('You began to restore this copy, and nothing has arrived.');
+    await settle(page);
+    await button(page, 'Restore').tap();
+    await expect(dialog(page)).toContainText('Your cake is back, and its price is the same.');
+    expect((await loadWorkspace(client)).cakes).toHaveLength(1);
+  });
+
+  test('she closes the panel while Fofa doesn’t know: it goes on, and tells her', async ({ her: { page } }) => {
+    await page.goto('/settings');
+    await page.route(IMPORT, async (route) => {
+      await route.fetch();
+      await page.route('**/rest/v1/**', (other) => other.abort());
+      await route.abort();
+    });
+    await choose(page, await sampleCopy());
+    await settle(page);
+    await button(page, 'Restore').tap();
+    await expect(dialog(page).getByRole('alert')).toContainText('No answer yet, so Fofa doesn’t know whether everything arrived.', { timeout: 40_000 });
+    await expect(button(page, 'Check again')).toBeVisible();
+    await button(page, 'Close').tap();
+    await page.unrouteAll();
+    await expect(page.getByRole('dialog', { name: 'Everything is back' })).toBeVisible({ timeout: 25_000 });
+  });
+
+  test('a damaged copy and one from a newer Fofa are refused, each with its reason', async ({ her: { page, client } }) => {
+    await page.goto('/settings');
+    const copy = await sampleCopy();
+    const alert = main(page).getByRole('alert');
+    for (const text of [copy.replace('Basque', 'Basqe'), copy.slice(0, copy.length / 2)]) {
+      await choose(page, text);
+      await expect(alert).toHaveText('This copy is damaged, so nothing was restored.');
+    }
+    await choose(page, copy.replace('"version": 2', '"version": 3'));
+    await expect(alert).toHaveText('This copy is from a newer Fofa. Update Fofa first.');
+    await expect(dialog(page)).toHaveCount(0);
+    expect((await loadWorkspace(client)).ingredients).toEqual([]);
+  });
+
+  test('a file of the old app: what was repaired is said, and never “every price is the same”', async ({ her: { page } }) => {
+    await page.goto('/settings');
+    await choose(page, JSON.stringify({ ...SAMPLE, recipes: [{ ...SAMPLE.recipes[0], type: 'pie' }, { ...SAMPLE.recipes[0], id: 'two', name: 'Two' }] }));
+    await expect(dialog(page)).toContainText('Basque cheesecake: The type couldn’t be read. It’s a cake now.');
+    await settle(page);
+    await button(page, 'Restore').tap();
+    await expect(dialog(page)).toContainText('Your 2 cakes are back.');
+    await expect(dialog(page)).toContainText('Basque cheesecake: The type couldn’t be read. It’s a cake now.');
+    await expect(dialog(page)).not.toContainText('every price is the same');
+    await expect(page.getByRole('dialog', { name: 'Everything is back' })).toHaveCount(0);
+  });
+
   test('she added a cake on another device meanwhile: nothing is mixed', async ({ her: { page, client } }) => {
     await page.goto('/settings');
-    await choose(page, sampleCopy());
+    await choose(page, await sampleCopy());
     await client.from('ingredients').insert({ name: 'Flour', price: 1, amount: 1, unit: 'kg' });
     await settle(page);
     await button(page, 'Restore').tap();
@@ -340,7 +520,7 @@ test.describe('a copy of her data', () => {
 
   test('whatever isn’t as in the copy is listed, never hidden', async ({ her: { page } }) => {
     await page.goto('/settings');
-    await choose(page, sampleCopy());
+    await choose(page, await sampleCopy());
     // As if the database had changed something on the way.
     await page.route('**/rest/v1/cakes?select=*%2C*', async (route) => {
       const answer = await route.fetch();
@@ -358,7 +538,7 @@ test.describe('a copy of her data', () => {
 
   test('she closes the panel while it restores: a message tells her when it’s done', async ({ her: { page } }) => {
     await page.goto('/settings');
-    await choose(page, sampleCopy());
+    await choose(page, await sampleCopy());
     let finish = () => {};
     const held = new Promise<void>((done) => { finish = done; });
     await page.route(IMPORT, async (route) => { await held; await route.continue(); });
@@ -369,16 +549,94 @@ test.describe('a copy of her data', () => {
     await expect(dialog(page)).toHaveCount(0);
     finish();
     await expect(page.getByText('Your cake is back, and its price is the same.')).toBeVisible();
-    await expect(main(page)).toContainText('Your account already has cakes, so a copy can’t be restored here.');
+    await expect(main(page)).toContainText(ONLY_EMPTY);
   });
 
-  test('says what isn’t in the copy', async ({ her: { page, client, account } }) => {
+  test('says what is in the copy, and what isn’t', async ({ her: { page, client } }) => {
     await seed(client, 'sample');
-    await page.goto('/');
-    await expect(main(page)).toContainText(CAKE);
-    await keepADraft(page, account.id, 'Lemon cake');
     await page.goto('/settings');
-    await expect(main(page)).toContainText('Not in the copy: your unsaved changes to Lemon cake.');
+    await expect(main(page)).toContainText('Your cakes, ingredients and usual costs. Not recently deleted ones or unfinished recipes.');
+  });
+
+  test('a phone that can share: the copy goes where she sends it, and only then counts', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await sharing(page, ['.json', '.txt']);
+    await page.goto('/settings');
+    await saveCopy(page).tap();
+    await expect(lastCopy(page)).toBeVisible();
+    await expect(page.getByText('in your downloads?')).toHaveCount(0);
+    const [file] = await shared(page);
+    expect(file!.name).toMatch(/^fofa-\d{4}-\d\d-\d\d\.json$/);
+    expect((await readCopy(file!.text)).data.cakes.map(({ name }) => name)).toEqual([CAKE]);
+  });
+
+  test('Android shares no .json, but the same copy as text', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await sharing(page, ['.txt']);
+    await page.goto('/settings');
+    await saveCopy(page).tap();
+    await expect(lastCopy(page)).toBeVisible();
+    const [file] = await shared(page);
+    expect(file!.name).toMatch(/^fofa-\d{4}-\d\d-\d\d\.txt$/);
+    expect((await readCopy(file!.text)).data.cakes).toHaveLength(1);
+  });
+
+  test('a share she cancels says nothing, and doesn’t count', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await sharing(page, ['.json'], 'AbortError');
+    await page.goto('/settings');
+    await saveCopy(page).tap();
+    await expect.poll(async () => (await shared(page)).length).toBe(1);
+    await page.waitForTimeout(300);
+    await expect(lastCopy(page)).toHaveCount(0);
+    await expect(page.getByText(/downloads|Couldn’t|not saved/)).toHaveCount(0);
+    await expect(saveCopy(page)).toBeEnabled();
+  });
+
+  test('a share the phone refuses becomes a download, and a question', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await sharing(page, ['.json'], 'NotAllowedError');
+    await page.goto('/settings');
+    const download = page.waitForEvent('download');
+    await saveCopy(page).tap();
+    await download;
+    await expect(main(page)).toContainText('in your downloads?');
+    await expect(lastCopy(page)).toHaveCount(0);
+  });
+
+  test('a download that never arrived isn’t a copy', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await page.goto('/settings');
+    await saveCopy(page).tap();
+    await button(page, 'No').tap();
+    await expect(main(page)).toContainText('Then there is no copy yet. Try again.');
+    await expect(lastCopy(page)).toHaveCount(0);
+    await page.reload();
+    await expect(saveCopy(page)).toBeVisible();
+    await expect(lastCopy(page)).toHaveCount(0);
+    await saveCopy(page).tap();
+    await button(page, 'Yes, it’s there').tap();
+    await page.reload();
+    await expect(lastCopy(page)).toBeVisible();
+  });
+
+  test('a copy that isn’t right is never saved', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    // This phone holds something that no copy can bring back.
+    await page.route('**/rest/v1/ingredients*', async (route) => {
+      const answer = await route.fetch();
+      const rows = await answer.json() as { unit: string }[];
+      await route.fulfill({ response: answer, json: rows.map((row, index) => (index === 0 ? { ...row, unit: 'cup' } : row)) });
+    });
+    await sharing(page, ['.json']);
+    await page.goto('/settings');
+    let downloads = 0;
+    page.on('download', () => { downloads += 1; });
+    await saveCopy(page).tap();
+    await expect(main(page).getByRole('alert')).toHaveText('Fofa couldn’t check this copy, so it wasn’t saved. Try again, and tell us if it happens twice.');
+    expect(await shared(page)).toEqual([]);
+    expect(downloads).toBe(0);
+    await expect(lastCopy(page)).toHaveCount(0);
   });
 
   test('after a month without one, a quiet line under her cakes offers it', async ({ her: { page, client, account } }) => {
@@ -403,6 +661,12 @@ test.describe('a copy of her data', () => {
     const download = page.waitForEvent('download');
     await button(page, 'Save a copy').tap();
     expect((await download).suggestedFilename()).toMatch(/^fofa-\d{4}-\d\d-\d\d\.json$/);
+    // Not before she has seen it. The question is not hidden behind the navigation.
+    await expect(button(page, 'Yes, it’s there')).toBeInViewport({ ratio: 1 });
+    const end = (await button(page, 'Yes, it’s there').boundingBox())!;
+    expect(end.y + end.height).toBeLessThanOrEqual((await page.getByRole('navigation').boundingBox())!.y);
+    await expect(reminder).toBeVisible();
+    await button(page, 'Yes, it’s there').tap();
     await expect(reminder).toHaveCount(0);
   });
 
@@ -413,8 +677,19 @@ test.describe('a copy of her data', () => {
     await saveCopy(page).tap();
     const text = await readFile(await (await waiting).path(), 'utf8');
     const { exportedAt } = JSON.parse(text) as { exportedAt: string };
-    expect(text).toBe(copyOf(await loadWorkspace(client), exportedAt).text);
+    expect(text).toBe((await copyOf(await loadWorkspace(client), exportedAt)).text);
   });
+});
+
+test('settings in order, and the copy in sight without scrolling', async ({ her: { page, client } }, info) => {
+  test.skip(info.project.name === 'computer', 'two columns there');
+  await seed(client, 'sample');
+  await page.goto('/settings');
+  await expect(saveCopy(page)).toBeVisible();
+  if (info.project.name === 'phone') await expect(saveCopy(page)).toBeInViewport({ ratio: 1 });
+  const tops = await Promise.all([rate(page), saveCopy(page), main(page).getByRole('link', { name: 'Recently deleted' }), main(page).getByText(ONLY_EMPTY),
+    costsRow(page), button(page, 'Sign out')].map(async (part) => (await part.boundingBox())!.y));
+  expect(tops).toEqual([...tops].sort((a, b) => a - b));
 });
 
 test.describe('signing out', () => {
@@ -439,11 +714,11 @@ test.describe('signing out', () => {
 test('when Fofa can’t be reached, restoring says so and works afterwards', async ({ her: { page, client } }, info) => {
   test.skip(info.project.name !== 'phone', 'the same on every size');
   await page.goto('/settings');
-  await choose(page, sampleCopy());
+  await choose(page, await sampleCopy());
   await settle(page);
   await cutOff(page);
   await button(page, 'Restore').tap();
-  await expect(dialog(page).getByRole('alert')).toContainText('Couldn’t finish.', { timeout: 20_000 });
+  await expect(dialog(page).getByRole('alert')).toContainText('Couldn’t reach Fofa, so nothing was restored yet.', { timeout: 40_000 });
   await reconnect(page);
   await button(page, 'Try again').tap();
   await expect(dialog(page)).toContainText('Your cake is back');

@@ -1,9 +1,15 @@
-// Her own copy of everything, as a file, and the way back from it into an empty account.
-import type { SupabaseClient } from '@supabase/supabase-js';
-import { saveSettings } from '../data/changes';
-import { loadWorkspace, type Workspace } from '../data/workspace';
-import { parseLegacy, type ImportData } from './legacy';
-import { findProblems, moveToAccount, type MoveReport } from './move';
+// Her own copy of everything, as a file, and reading it again. Fofa says that a copy is good, or that
+// everything is back, only when it knows: so its own files are never repaired. One that isn't exactly
+// as Fofa wrote it is refused. (restore.ts brings a copy back into an empty account.)
+import type { Workspace } from '../data/workspace';
+import type { CakeType, Unit } from '../domain/types';
+import { isUnit } from '../domain/units';
+import {
+  isDate, isRaw, parseLegacy, type ImportCake, type ImportData, type ImportIngredient, type ImportIssue,
+} from './legacy';
+import { findProblems } from './move';
+
+const VERSION = 2;
 
 /** Her cakes, and the ingredients that count: a deleted one only while a cake still uses it. */
 function whatCounts(workspace: Workspace): Workspace {
@@ -26,140 +32,179 @@ function idsFor(items: readonly { id: string; legacyId: string | null }[]): Map<
   }));
 }
 
+/** Over everything else in the file, however it is laid out. It notices damage and changes by hand. */
+async function checksumOf(content: object): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(content)));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 /**
- * In the old app's format, so that `parseLegacy` can read it back. A deleted ingredient is kept
- * while a cake uses it, because the price of that cake depends on it.
+ * The text of the file. A deleted ingredient is kept while a cake uses it, because the price of that
+ * cake depends on it. `asOf`: when this phone last heard from the database, if that isn't now.
  */
-export function toBackup(all: Workspace, exportedAt: string): string {
+export async function toBackup(all: Workspace, exportedAt: string, asOf?: string): Promise<string> {
   const { settings, ingredients, cakes } = whatCounts(all);
   const ingredientIds = idsFor(ingredients);
   const cakeIds = idsFor(cakes);
-  return JSON.stringify({
-    app: 'Fofa', version: 2, exportedAt, settings,
+  const { hourlyRate, box, energy, delivery, markup, menuTitle } = settings;
+  const content = {
+    app: 'Fofa', version: VERSION, exportedAt, ...(asOf !== undefined && { asOf }),
+    settings: { hourlyRate, box, energy, delivery, markup, menuTitle },
     ingredients: ingredients.map((item) => ({
       id: ingredientIds.get(item.id), name: item.name, price: item.price, amount: item.amount,
       unit: item.unit, note: item.note, checked: item.checkedOn ?? '',
       ...(item.deletedAt !== null && { deletedAt: item.deletedAt }),
     })),
     recipes: cakes.map((cake) => ({
-      id: cakeIds.get(cake.id), name: cake.name, type: cake.type,
-      tinCm: cake.tinCm ?? 0, // the reader treats a missing size as 18 cm
+      id: cakeIds.get(cake.id), name: cake.name, type: cake.type, tinCm: cake.tinCm,
       description: cake.description, weightLabel: cake.weightLabel, menuVisible: cake.onMenu,
       box: cake.box, energy: cake.energy, delivery: cake.delivery,
       labourHours: cake.labourHours, markup: cake.markup, myPrice: cake.myPrice,
       lines: cake.lines.map((line) => ({
-        ingredientId: line.ingredientId === null ? '' : ingredientIds.get(line.ingredientId) ?? '',
+        ingredientId: line.ingredientId === null ? null : ingredientIds.get(line.ingredientId) ?? null,
         amount: line.amount, unit: line.unit,
       })),
     })),
-  }, null, 2);
+  };
+  return JSON.stringify({ ...content, checksum: await checksumOf(content) }, null, 2);
 }
 
-/** The copy, read back and compared with what she has. `problems` should be empty. */
-export function copyOf(workspace: Workspace, exportedAt: string): { text: string; problems: string[] } {
-  const text = toBackup(workspace, exportedAt);
-  // As the account would be after restoring it.
+/** The copy, read back as it would be later, and compared with what she has. `problems` should be empty. */
+export async function copyOf(workspace: Workspace, exportedAt: string, asOf?: string): Promise<{ text: string; problems: string[] }> {
+  const text = await toBackup(workspace, exportedAt, asOf);
   const { settings, ingredients, cakes } = whatCounts(workspace);
   const ingredientIds = idsFor(ingredients);
   const cakeIds = idsFor(cakes);
-  const expected: Workspace = {
-    settings: { ...settings, menuTitle: settings.menuTitle.trim() },
-    ingredients: ingredients.map((item) => ({ ...item, name: item.name.trim(), legacyId: ingredientIds.get(item.id)!, deletedAt: null })),
-    cakes: cakes.map((cake) => ({ ...cake, name: cake.name.trim(), legacyId: cakeIds.get(cake.id)! })),
-  };
-  const { data } = readCopy(text);
-  const complete = data.ingredients.length === ingredients.length && data.cakes.length === cakes.length;
-  return { text, problems: [...(complete ? [] : ['Something is missing.']), ...findProblems(data, expected)] };
+  try {
+    const { data } = await readCopy(text);
+    // As the account would be after restoring it.
+    return { text, problems: findProblems(data, {
+      settings,
+      ingredients: ingredients.map((item) => ({ ...item, legacyId: ingredientIds.get(item.id)!, deletedAt: null })),
+      cakes: cakes.map((cake) => ({ ...cake, legacyId: cakeIds.get(cake.id)! })),
+    }) };
+  } catch (error) {
+    return { text, problems: [error instanceof Error ? error.message : String(error)] };
+  }
 }
 
 export interface Copy {
   data: ImportData;
-  /** When it was made. Null when the file doesn't say. */
+  /** When it was made. Null when the file doesn't say, as the old app's. */
   savedAt: string | null;
+  /** Made without a connection: how fresh it was. */
+  asOf: string | null;
   /** Ingredients she had deleted, that a cake still uses: id in the file -> when. */
   deleted: ReadonlyMap<string, string>;
 }
 
-/** Reads a copy, or a backup of the old app. Throws when it is anything else, or empty. */
-export function readCopy(text: string): Copy {
-  const data = parseLegacy(text);
-  if (data.cakes.length === 0 && data.ingredients.length === 0) throw new Error('This file has no cakes or ingredients.');
-  const raw = JSON.parse(text) as { app?: unknown; exportedAt?: unknown; ingredients?: unknown };
-  const isTime = (value: unknown): value is string => typeof value === 'string' && !Number.isNaN(Date.parse(value));
-  // The old app knew nothing of deleted ingredients.
-  const rows = raw.app === 'Fofa' && Array.isArray(raw.ingredients) ? raw.ingredients as { id?: unknown; deletedAt?: unknown }[] : [];
+/** Why a file can't be restored. The message is for her. */
+export class CopyError extends Error {}
+const NOT_A_COPY = 'This file isn’t a copy from Fofa. Choose one with a name like fofa-2026-12-22.json.';
+const DAMAGED = 'This copy is damaged, so nothing was restored.';
+const NEWER = 'This copy is from a newer Fofa. Update Fofa first.';
+
+/** Reads a copy, or a backup of the old app. Throws a CopyError for anything else. */
+export async function readCopy(file: string): Promise<Copy> {
+  const text = file.replace(/^\uFEFF/, '');
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    // Cut off, for example.
+    throw new CopyError(/^\s*\{\s*"app"\s*:\s*"Fofa"/.test(text) ? DAMAGED : NOT_A_COPY);
+  }
+  if (!isRaw(raw)) throw new CopyError(NOT_A_COPY);
+  if (raw.app === 'Fofa' && typeof raw.version === 'number' && raw.version > VERSION) throw new CopyError(NEWER);
+  // One of its marks is enough: without the others it isn't whole.
+  if (raw.app === 'Fofa' || 'checksum' in raw) return readOwn(raw);
+
+  if (raw.app !== undefined && raw.app !== 'Fofa Cost') throw new CopyError(NOT_A_COPY);
+  let data: ImportData;
+  try {
+    data = parseLegacy(text);
+  } catch {
+    throw new CopyError(NOT_A_COPY);
+  }
+  if (data.cakes.length === 0 && data.ingredients.length === 0) throw new CopyError(NOT_A_COPY);
+  return { data, savedAt: isTime(raw.exportedAt) ? raw.exportedAt : null, asOf: null, deleted: new Map() };
+}
+
+const isTime = (value: unknown): value is string => typeof value === 'string' && !Number.isNaN(Date.parse(value));
+const TYPES: readonly CakeType[] = ['cheesecake', 'cake', 'dessert'];
+
+/** Everything must be there, and be what Fofa writes and the database takes. Nothing is filled in. */
+async function readOwn(raw: Record<string, unknown>): Promise<Copy> {
+  const damaged = () => new CopyError(DAMAGED);
+  const must = <T>(value: unknown, isRight: (value: unknown) => value is T): T => {
+    if (!isRight(value)) throw damaged();
+    return value;
+  };
+  const row = (value: unknown) => must(value, isRaw);
+  const rows = (value: unknown) => must(value, Array.isArray).map(row);
+  const cost = (value: unknown) => must(value, (it): it is number => typeof it === 'number' && Number.isFinite(it) && it >= 0);
+  const size = (value: unknown) => must(value, (it): it is number | null => it === null || (typeof it === 'number' && Number.isFinite(it) && it > 0));
+  const text = (value: unknown, most = Infinity) => must(value, (it): it is string => typeof it === 'string' && [...it].length <= most);
+  const name = (value: unknown, most?: number) => {
+    if (text(value, most).trim() === '') throw damaged();
+    return value as string;
+  };
+  const unit = (value: unknown): Unit => must(value, isUnit);
+  const unique = <T extends { legacyId: string }>(items: T[]): T[] => {
+    if (new Set(items.map(({ legacyId }) => legacyId)).size !== items.length) throw damaged();
+    return items;
+  };
+
+  const { checksum, ...content } = raw;
+  if (raw.app !== 'Fofa' || raw.version !== VERSION || checksum !== await checksumOf(content)) throw damaged();
+
+  const issues: ImportIssue[] = [];
+  const costs = row(raw.settings);
+  const settings = {
+    hourlyRate: cost(costs.hourlyRate), box: cost(costs.box), energy: cost(costs.energy),
+    delivery: cost(costs.delivery), markup: cost(costs.markup), menuTitle: name(costs.menuTitle, 40),
+  };
+
+  const deleted = new Map<string, string>();
+  const ingredients = unique(rows(raw.ingredients).map((item): ImportIngredient => {
+    const checked = text(item.checked);
+    if (checked !== '' && !isDate(checked)) throw damaged();
+    if (item.deletedAt !== undefined) deleted.set(name(item.id), must(item.deletedAt, isTime));
+    const read = {
+      legacyId: name(item.id), name: name(item.name), price: cost(item.price), amount: size(item.amount),
+      unit: unit(item.unit), note: text(item.note), checkedOn: checked || null,
+    };
+    if (read.amount === null) issues.push({ where: read.name, message: 'Enter the package amount.' });
+    return read;
+  }));
+
+  const byId = new Map(ingredients.map((item) => [item.legacyId, item]));
+  const cakes = unique(rows(raw.recipes).map((item): ImportCake => {
+    const own = name(item.name);
+    return {
+      legacyId: name(item.id), name: own, type: must(item.type, (it): it is CakeType => TYPES.includes(it as CakeType)),
+      tinCm: size(item.tinCm), description: text(item.description, 160), weightLabel: text(item.weightLabel, 40),
+      onMenu: must(item.menuVisible, (it): it is boolean => typeof it === 'boolean'),
+      box: cost(item.box), energy: cost(item.energy), delivery: cost(item.delivery),
+      labourHours: cost(item.labourHours), markup: cost(item.markup), myPrice: size(item.myPrice),
+      lines: rows(item.lines).map((line) => {
+        const id = line.ingredientId === null ? null : name(line.ingredientId);
+        const ingredient = id === null ? undefined : byId.get(id);
+        if (id !== null && !ingredient) throw damaged();
+        const read = { ingredientLegacyId: id, amount: size(line.amount), unit: unit(line.unit) };
+        if (!ingredient) issues.push({ where: own, message: 'An ingredient is missing. Choose one.' });
+        else if (read.amount === null) issues.push({ where: own, message: `Enter the amount of ${ingredient.name}.` });
+        return read;
+      }),
+    };
+  }));
+
   return {
-    data,
-    savedAt: isTime(raw.exportedAt) ? raw.exportedAt : null,
-    deleted: new Map(rows.flatMap((row) => (row && isTime(row.deletedAt) ? [[String(row.id), row.deletedAt] as const] : []))),
+    data: { settings, ingredients, cakes, issues, repairs: [] },
+    savedAt: must(raw.exportedAt, isTime), asOf: raw.asOf === undefined ? null : must(raw.asOf, isTime), deleted,
   };
 }
 
 /** Whether a copy can be restored: nothing of hers may be doubled or overwritten. */
 export const isEmptyAccount = ({ cakes, ingredients }: Workspace) =>
   cakes.length === 0 && ingredients.every((item) => item.deletedAt !== null);
-
-/** The account isn't empty any more: she has added something on another device. */
-export class NotEmptyError extends Error {}
-
-/**
- * Restores a copy, reads everything back and compares it. Call what it returns again when an answer
- * got lost: nothing is added twice.
- */
-export function restorer(client: SupabaseClient, copy: Copy): () => Promise<MoveReport> {
-  let ready: Copy | undefined;
-  let report: MoveReport | undefined;
-  return async () => {
-    if (!ready) {
-      const now = await loadWorkspace(client);
-      if (!isEmptyAccount(now)) throw new NotEmptyError();
-      ready = apartFrom(copy, await deletedIds(client, now));
-    }
-    if (!report) {
-      // First, because the account may have usual costs already, and the import never replaces them.
-      // Then no cake is ever there with another hourly rate than its own.
-      await saveSettings(client, ready.data.settings);
-      report = await moveToAccount(client, ready.data);
-    }
-    // What she had deleted doesn't come back to her pantry. The recipes keep it.
-    await Promise.all([...ready.deleted].map(async ([id, at]) => {
-      const { error } = await client.from('ingredients').update({ deleted_at: at }).eq('legacy_id', id);
-      if (error) throw error;
-    }));
-    return report;
-  };
-}
-
-/** The ids of what she deleted here. The import skips an id that is there already, deleted or not. */
-async function deletedIds(client: SupabaseClient, { ingredients }: Workspace) {
-  const { data, error } = await client.from('cakes').select('legacy_id').returns<{ legacy_id: string | null }[]>();
-  if (error) throw error;
-  return { cakes: new Set(data.map((row) => row.legacy_id)), ingredients: new Set(ingredients.map((item) => item.legacyId)) };
-}
-
-/** The copy with ids of its own, where hers are taken by something deleted. */
-function apartFrom(copy: Copy, taken: { cakes: Set<string | null>; ingredients: Set<string | null> }): Copy {
-  const { data } = copy;
-  const renamer = (ids: string[], others: Set<string | null>) => {
-    if (!ids.some((id) => others.has(id))) return (id: string) => id;
-    let n = 2;
-    while (ids.some((id) => others.has(`${id}~${n}`) || ids.includes(`${id}~${n}`))) n += 1;
-    return (id: string) => `${id}~${n}`;
-  };
-  const ingredient = renamer(data.ingredients.map((item) => item.legacyId), taken.ingredients);
-  const cake = renamer(data.cakes.map((item) => item.legacyId), taken.cakes);
-  return {
-    ...copy,
-    deleted: new Map([...copy.deleted].map(([id, at]) => [ingredient(id), at])),
-    data: {
-      ...data,
-      ingredients: data.ingredients.map((item) => ({ ...item, legacyId: ingredient(item.legacyId) })),
-      cakes: data.cakes.map((item) => ({
-        ...item, legacyId: cake(item.legacyId),
-        lines: item.lines.map((line) => ({
-          ...line, ingredientLegacyId: line.ingredientLegacyId === null ? null : ingredient(line.ingredientLegacyId),
-        })),
-      })),
-    },
-  };
-}

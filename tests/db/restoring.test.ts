@@ -7,9 +7,10 @@ import { loadWorkspace, type Workspace } from '../../src/data/workspace';
 import { costCake } from '../../src/domain/cost';
 import { newCake } from '../../src/domain/recipe';
 import { DEFAULT_SETTINGS } from '../../src/domain/types';
-import { copyOf, NotEmptyError, readCopy, restorer } from '../../src/import/backup';
+import { copyOf as withProblems, readCopy, type Copy } from '../../src/import/backup';
 import { parseLegacy } from '../../src/import/legacy';
 import { moveToAccount } from '../../src/import/move';
+import { NoAnswerError, NotEmptyError, RefusedError, restorer, unfinished, type Begun, type Memory } from '../../src/import/restore';
 import { messyJson, sampleJson } from '../helpers/fixtures';
 import { newAccount } from './accounts';
 
@@ -56,65 +57,190 @@ async function fill(client: SupabaseClient): Promise<Workspace> {
   return loadWorkspace(client);
 }
 
+const AT = '2026-12-22T10:00:00.000Z';
+const copied = async (workspace: Workspace): Promise<Copy> => {
+  const { text, problems } = await withProblems(workspace, AT);
+  expect(problems).toEqual([]);
+  return readCopy(text);
+};
+
+/** What the phone keeps of a restore until it is finished. A restart leaves it alone. */
+function phone(): Memory & { begun: Begun | null } {
+  const memory = {
+    begun: null as Begun | null,
+    get: async () => memory.begun,
+    put: async (begun: Begun) => { memory.begun = structuredClone(begun); },
+    clear: async () => { memory.begun = null; },
+  };
+  return memory;
+}
+
+/** From now on, requests that `which` picks go wrong: they never arrive, or their answer gets lost. */
+function connection(client: SupabaseClient) {
+  const rest = (client as unknown as { rest: { fetch: typeof fetch } }).rest;
+  const real = rest.fetch;
+  return {
+    breaks(which: (url: string, method: string) => boolean, arrives: boolean) {
+      rest.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        if (!which(String(input), init?.method ?? 'GET')) return real(input, init);
+        if (arrives) await real(input, init);
+        throw new TypeError('Failed to fetch');
+      }) as typeof fetch;
+    },
+    works() { rest.fetch = real; },
+  };
+}
+const isImport = (url: string) => url.includes('/rpc/import_legacy');
+
+async function deleteEverything(client: SupabaseClient) {
+  const { cakes, ingredients } = await loadWorkspace(client);
+  for (const { id } of cakes) await remove(client, 'cakes', id);
+  for (const item of ingredients) if (item.deletedAt === null) await remove(client, 'ingredients', item.id);
+}
+
 describe('a copy', () => {
   it('comes back in a second, empty account: every cake, ingredient, cost and price', async () => {
     const before = await fill(await newAccount({ member: true }));
     expect(before.cakes.length).toBe(8);
-    const { text, problems } = copyOf(before, '2026-12-22T10:00:00.000Z');
-    expect(problems).toEqual([]);
-
     const second = await newAccount({ member: true });
     // She has looked at her usual costs there already.
     await saveSettings(second, { ...DEFAULT_SETTINGS, hourlyRate: 99 });
-    const report = await restorer(second, readCopy(text))();
+    const memory = phone();
+    const report = await restorer(second, await copied(before), memory)();
     expect(report).toMatchObject({ cakes: 8, problems: [] });
+    expect(memory.begun).toBeNull();
     const after = await loadWorkspace(second);
     expect(whatSheSees(after)).toEqual(whatSheSees(before));
     expect(after.ingredients.filter((item) => item.deletedAt !== null).map((item) => item.price)).toEqual([1.99]);
 
     // And a copy of that is the same again.
     const third = await newAccount({ member: true });
-    await restorer(third, readCopy(copyOf(after, '').text))();
+    await restorer(third, await copied(after), phone())();
     expect(whatSheSees(await loadWorkspace(third))).toEqual(whatSheSees(before));
   });
 
   it('comes back in the same account once she has deleted everything there', async () => {
     const client = await newAccount({ member: true });
     const before = await fill(client);
-    const { text } = copyOf(before, '');
-    const empty = async () => {
-      const { cakes, ingredients } = await loadWorkspace(client);
-      for (const { id } of cakes) await remove(client, 'cakes', id);
-      for (const item of ingredients) if (item.deletedAt === null) await remove(client, 'ingredients', item.id);
-    };
+    const copy = await copied(before);
     for (let time = 0; time < 2; time += 1) {
-      await empty();
-      expect((await restorer(client, readCopy(text))()).problems).toEqual([]);
-      const { settings, cakes, ingredients } = whatSheSees(await loadWorkspace(client));
-      expect({ settings, cakes, ingredients }).toEqual(whatSheSees(before));
+      await deleteEverything(client);
+      expect((await restorer(client, copy, phone())()).problems).toEqual([]);
+      expect(whatSheSees(await loadWorkspace(client))).toEqual(whatSheSees(before));
     }
-  });
-
-  it('is never added twice when an answer got lost', async () => {
-    const before = await fill(await newAccount({ member: true }));
-    const client = await newAccount({ member: true });
-    const restore = restorer(client, readCopy(copyOf(before, '').text));
-    const { rpc } = client;
-    client.rpc = (async (...args: Parameters<typeof rpc>) => {
-      await rpc.apply(client, args);
-      throw new TypeError('Failed to fetch');
-    }) as unknown as typeof rpc;
-    await expect(restore()).rejects.toThrow('Failed to fetch');
-    client.rpc = rpc;
-    expect((await restore()).problems).toEqual([]);
-    expect(whatSheSees(await loadWorkspace(client))).toEqual(whatSheSees(before));
   });
 
   it('is refused by an account that has something already, and changes nothing there', async () => {
     const client = await newAccount({ member: true });
     await saveIngredient(client, ingredient('Flour', 1));
     const before = await loadWorkspace(client);
-    await expect(restorer(client, readCopy(sampleJson))()).rejects.toThrow(NotEmptyError);
+    await expect(restorer(client, await readCopy(sampleJson), phone())()).rejects.toThrow(NotEmptyError);
     expect(await loadWorkspace(client)).toEqual(before);
+  });
+
+  it('is refused by the database without a trace: her usual costs are as they were', async () => {
+    const client = await newAccount({ member: true });
+    await saveSettings(client, { ...DEFAULT_SETTINGS, hourlyRate: 99 });
+    const copy = await readCopy(sampleJson);
+    const memory = phone();
+    copy.data.cakes[0]!.markup = -1; // what the database never takes
+    await expect(restorer(client, copy, memory)()).rejects.toThrow(RefusedError);
+    expect((await loadWorkspace(client)).settings.hourlyRate).toBe(99);
+    expect(memory.begun).toBeNull();
+  });
+});
+
+describe('a restore that is interrupted', () => {
+  const steps: [string, (url: string, method: string) => boolean][] = [
+    ['the import', isImport],
+    ['hiding what she had deleted', (url, method) => method === 'PATCH' && url.includes('/ingredients')],
+    ['reading it all back', (url, method) => method === 'GET' && url.includes('/cakes') && url.includes('cake_ingredients')],
+  ];
+  it.each(steps)('never says that it failed when only the answer got lost: %s', async (_, which) => {
+    const before = await fill(await newAccount({ member: true }));
+    const copy = await copied(before);
+    const client = await newAccount({ member: true });
+    const memory = phone();
+    const net = connection(client);
+    // From the import on: what comes before it isn't meant.
+    let sent = false;
+    net.breaks((url, method) => { sent ||= isImport(url); return sent && which(url, method); }, true);
+    await expect(restorer(client, copy, memory)()).rejects.toThrow(NoAnswerError);
+    net.works();
+
+    // The app was closed. At the next start it is finished, without the file.
+    const left = await unfinished(client, memory);
+    expect(left?.arrived).toBe(true);
+    const report = await restorer(client, left!.copy, memory)();
+    expect(report).toMatchObject({ cakes: 8, problems: [] });
+    expect(whatSheSees(await loadWorkspace(client))).toEqual(whatSheSees(before));
+    expect(await unfinished(client, memory)).toBeNull();
+  }, 30_000);
+
+  it('knows when nothing arrived, and can begin again', async () => {
+    const before = await fill(await newAccount({ member: true }));
+    const client = await newAccount({ member: true });
+    const memory = phone();
+    const net = connection(client);
+    net.breaks(isImport, false);
+    await expect(restorer(client, await copied(before), memory)()).rejects.toThrow(NoAnswerError);
+    net.works();
+    const left = await unfinished(client, memory);
+    expect(left?.arrived).toBe(false);
+    expect((await restorer(client, left!.copy, memory)()).problems).toEqual([]);
+    expect(whatSheSees(await loadWorkspace(client))).toEqual(whatSheSees(before));
+  });
+
+  it('is finished when she chooses the same file again, also on another phone', async () => {
+    const before = await fill(await newAccount({ member: true }));
+    const copy = await copied(before);
+    const client = await newAccount({ member: true });
+    const net = connection(client);
+    net.breaks(isImport, true);
+    await expect(restorer(client, copy, phone())()).rejects.toThrow(NoAnswerError);
+    net.works();
+    expect((await restorer(client, copy, phone())()).problems).toEqual([]);
+    expect(whatSheSees(await loadWorkspace(client))).toEqual(whatSheSees(before));
+  });
+
+  it('is finished in an account where she had deleted the same things before', async () => {
+    const client = await newAccount({ member: true });
+    const before = await fill(client);
+    const copy = await copied(before);
+    await deleteEverything(client);
+    const memory = phone();
+    const net = connection(client);
+    net.breaks(isImport, true);
+    await expect(restorer(client, copy, memory)()).rejects.toThrow(NoAnswerError);
+    net.works();
+    expect((await restorer(client, copy, memory)()).problems).toEqual([]);
+    expect(whatSheSees(await loadWorkspace(client))).toEqual(whatSheSees(before));
+  });
+
+  it('says what differs when it was changed since, and never that all is well', async () => {
+    const client = await newAccount({ member: true });
+    const memory = phone();
+    const net = connection(client);
+    net.breaks(isImport, true);
+    await expect(restorer(client, await readCopy(sampleJson), memory)()).rejects.toThrow(NoAnswerError);
+    net.works();
+    await client.from('cakes').update({ my_price: 1 }).eq('name', 'Basque cheesecake');
+    const left = await unfinished(client, memory);
+    expect((await restorer(client, left!.copy, memory)()).problems).toEqual([
+      'Basque cheesecake is different: price.', 'Basque cheesecake doesn\'t cost the same as before.',
+    ]);
+  });
+
+  it('never mixes with what she added meanwhile on another device', async () => {
+    const client = await newAccount({ member: true });
+    const memory = phone();
+    const net = connection(client);
+    net.breaks(isImport, false);
+    await expect(restorer(client, await readCopy(sampleJson), memory)()).rejects.toThrow(NoAnswerError);
+    net.works();
+    await saveIngredient(client, ingredient('Flour', 1));
+    expect(await unfinished(client, memory)).toBeNull();
+    await expect(restorer(client, await readCopy(sampleJson), memory)()).rejects.toThrow(NotEmptyError);
+    expect((await loadWorkspace(client)).cakes).toEqual([]);
   });
 });

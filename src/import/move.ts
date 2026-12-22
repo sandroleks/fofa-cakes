@@ -21,8 +21,7 @@ export interface MoveReport {
 
 /** Moves old data into the account, then reads it back and checks all of it. */
 export async function moveToAccount(client: SupabaseClient, data: ImportData): Promise<MoveReport> {
-  const { error } = await client.rpc('import_legacy', { p_data: toPayload(data) });
-  if (error) throw error;
+  await sendImport(client, data);
   const saved = await loadWorkspace(client);
   return {
     cakes: data.cakes.length,
@@ -30,6 +29,12 @@ export async function moveToAccount(client: SupabaseClient, data: ImportData): P
     problems: findProblems(data, saved),
     issues: data.issues,
   };
+}
+
+/** All of it arrives, or nothing does. */
+export async function sendImport(client: SupabaseClient, data: ImportData): Promise<void> {
+  const { error } = await client.rpc('import_legacy', { p_data: toPayload(data) });
+  if (error) throw error;
 }
 
 const SETTING_LABELS: [keyof Settings, string][] = [

@@ -93,7 +93,7 @@ export function Deleted() {
   });
   const restore = ({ kind, id, name }: Gone) => {
     putBack(id, true);
-    toast({
+    const withdraw = toast({
       text: <About name={name}> restored</About>,
       about: id,
       undo: () => {
@@ -102,7 +102,10 @@ export function Deleted() {
       },
     });
     void save.restore(kind, id).then((outcome) => {
-      if (outcome.kind !== 'saved' && outcome.kind !== 'waiting') putBack(id, false); // the app says why
+      if (outcome.kind === 'saved' || outcome.kind === 'waiting') return;
+      // The app says that it couldn't.
+      withdraw();
+      putBack(id, false);
     });
   };
 

@@ -17,6 +17,8 @@ import { EditCake } from '../screens/EditCake/EditCake';
 import { showDraft } from '../screens/EditCake/opening';
 import { dropLastLetters } from '../screens/EditCake/useDraft';
 import { Deleted } from '../screens/Settings/Deleted';
+import { RestoreAgain } from '../screens/Settings/RestoreAgain';
+import { forgetRestore } from '../screens/Settings/restoring';
 import { Settings } from '../screens/Settings/Settings';
 import { eur } from '../domain/format';
 import type { ShownCake } from '../domain/types';
@@ -46,6 +48,7 @@ export function App({ probe, timing }: { probe?: ReactNode; timing?: Timing }) {
       <PricesProvider>
         <Shell />
         <PriceQuestions />
+        <RestoreAgain />
       </PricesProvider>
       {probe}
     </StoreProvider>
@@ -127,9 +130,9 @@ function Shell() {
         <Route path="/cakes/:id/edit">{({ id }) => <EditCake key={id} id={id!} />}</Route>
         <Route path="/cakes/:id">{({ id }) => <Cake id={id!} />}</Route>
         <Route path="/pantry"><Pantry /></Route>
-          <Route path="/menu"><Menu /></Route>
-          <Route path="/settings"><Settings><Who /></Settings></Route>
-          <Route path="/settings/deleted"><Deleted /></Route>
+        <Route path="/menu"><Menu /></Route>
+        <Route path="/settings"><Settings><Who /></Settings></Route>
+        <Route path="/settings/deleted"><Deleted /></Route>
         <Route>
           <Page title="This page doesn’t exist." pink>
             <p><Link href="/" className={styles.link}>Cakes</Link></p>
@@ -398,6 +401,7 @@ function SignOut() {
     setLosing(null);
     setBusy(true);
     dropLastLetters(account.id);
+    await forgetRestore(account.id);
     await signOut();
   };
   const ask = async () => {
