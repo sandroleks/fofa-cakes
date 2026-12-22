@@ -77,7 +77,8 @@
 
 /* Very large text: the price goes under the name. */
 @media (max-width: 260px) {
-  .field { padding-left: 12px; }
+  .field { gap: 6px; padding-left: 10px; }
+  .field input::placeholder { font-size: 15px; }
   .option { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 0 10px; padding-inline: 10px; }
   .price { grid-column: 2; white-space: normal; }
 }
