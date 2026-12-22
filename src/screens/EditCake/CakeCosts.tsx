@@ -9,7 +9,7 @@ import { NumberField } from '../../ui/NumberField';
 import styles from './CakeCosts.module.css';
 import { NOT_A_NUMBER, orEmpty } from './editing';
 
-export const COSTS = ['box', 'energy', 'delivery', 'labourHours', 'markup'] as const;
+export const COSTS = ['box', 'energy', 'delivery', 'markup'] as const;
 export type CostName = (typeof COSTS)[number];
 export type CostFields = Record<CostName, RefObject<HTMLInputElement | null>>;
 
@@ -17,20 +17,18 @@ const FIELDS: Record<CostName, { label: string; unit: string; price?: boolean }>
   box: { label: 'Box', unit: '€', price: true },
   energy: { label: 'Energy', unit: '€', price: true },
   delivery: { label: 'Delivery', unit: '€', price: true },
-  labourHours: { label: 'Your hours', unit: 'h' },
   markup: { label: 'Markup', unit: '%' },
 };
 
 /** For `fields`: one ref for each cost. */
 export function useCostFields(): CostFields {
   return {
-    box: useRef(null), energy: useRef(null), delivery: useRef(null), labourHours: useRef(null), markup: useRef(null),
+    box: useRef(null), energy: useRef(null), delivery: useRef(null), markup: useRef(null),
   };
 }
 
-export function CakeCosts({ cake, hourlyRate, open, errors, fields, onToggle, onChange, onLeave }: {
+export function CakeCosts({ cake, open, errors, fields, onToggle, onChange, onLeave }: {
   cake: Cake;
-  hourlyRate: number;
   open: boolean;
   errors: Partial<Record<keyof Cake, string>>;
   fields: CostFields;
@@ -42,9 +40,9 @@ export function CakeCosts({ cake, hourlyRate, open, errors, fields, onToggle, on
   const summary = [
     `Box ${known(cake.box, eur(cake.box))}`,
     ...(cake.delivery > 0 ? [`Delivery ${eur(cake.delivery)}`] : []),
-    known(cake.labourHours, `${numberText(cake.labourHours)} h`),
-    known(cake.markup, `${numberText(cake.markup)}%`),
-  ].join(' · ');
+    `${known(cake.labourHours, numberText(cake.labourHours))}\u00a0h of your time`,
+    `${known(cake.markup, numberText(cake.markup))}\u00a0% markup`,
+  ].join(', ');
 
   return (
     <Card>
@@ -72,8 +70,6 @@ export function CakeCosts({ cake, hourlyRate, open, errors, fields, onToggle, on
               format={price ? 'price' : 'number'}
               value={orEmpty(cake[name])}
               error={errors[name]}
-              hint={name === 'labourHours' && !errors[name] && cake.labourHours > 0
-                && `${eur(cake.labourHours * hourlyRate)} at ${eur(hourlyRate)}/h`}
               enterKeyHint={next ? 'next' : 'done'}
               onChange={(value) => onChange({ [name]: value ?? NOT_A_NUMBER })}
               onEnter={() => (next ? fields[next].current?.focus() : fields[name].current?.blur())}

@@ -1,33 +1,32 @@
-// The form for a cake and its recipe. Everything she types is in `edited`, a draft is kept with
-// every change, and nothing is sent before she presses Save.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+// The form for a cake and its recipe. What she types is in `useRecipe`, on the phone with every
+// letter, and nothing is sent before she presses Save (`useSaving`).
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
-import {
-  useAccount, useSave, useSaveState, useWorkspace, type SaveOutcome, type SaveProblem,
-} from '../../data/store';
-import { canSave as complete, checkCake, sameCake } from '../../domain/recipe';
-import type { Cake, CakeType, Ingredient, ShownCake } from '../../domain/types';
+import { useAccount, useWorkspace } from '../../data/store';
+import { canSave as complete, checkCake } from '../../domain/recipe';
+import type { Cake, CakeType, Ingredient } from '../../domain/types';
 import { Button } from '../../ui/Button';
 import { CakePicture } from '../../ui/CakePicture';
 import { Card } from '../../ui/Card';
 import { Chip } from '../../ui/Chip';
 import { Field } from '../../ui/Field';
-import { navigate, useBack } from '../../ui/history';
 import { NumberField } from '../../ui/NumberField';
 import { Page } from '../../ui/Page';
 import { useToast } from '../../ui/Toast';
 import { useTyping } from '../../ui/typing';
+import { useKeptText } from '../../ui/useKeptText';
 import { IngredientForm } from '../Pantry/IngredientForm';
 import { CakeCosts, COSTS, useCostFields } from './CakeCosts';
 import {
-  addLine, NOT_A_NUMBER, orEmpty, putBack, recipeOf, removeLine, setLine, startUnit, typeFromName, type Recipe,
+  addLine, capital, NOT_A_NUMBER, orEmpty, putBack, removeLine, setLine, startUnit, typeFromName,
 } from './editing';
 import styles from './Editor.module.css';
 import { IngredientSearch } from './IngredientSearch';
-import { cameFrom, reopen } from './opening';
+import { addedHere, noteAdded } from './opening';
 import { onlyHere, RecipeRow } from './RecipeRow';
 import { Totals } from './Totals';
-import { useDraft } from './useDraft';
+import { useRecipe, type Start } from './useRecipe';
+import { useSaving } from './useSaving';
 import { WhichVersion } from './WhichVersion';
 
 const TYPES: { value: CakeType; text: string }[] = [
@@ -36,102 +35,69 @@ const TYPES: { value: CakeType; text: string }[] = [
   { value: 'dessert', text: 'Dessert' },
 ];
 
-/** What the editor opens with. */
-export interface Start {
-  cake: ShownCake;
-  /** What to compare with: the stored cake, or an empty new one. */
-  base: Cake;
-  /** The draft it goes on from, by its name in drafts.ts. */
-  source: string;
-  /** It holds changes of hers that aren't saved. */
-  unsaved: boolean;
-  /** The change of hers it was made from, when that one failed. */
-  failed?: string;
-}
-
 /** The parts of the form that show what is wrong with them. A row goes by its key. */
 type Part = 'name' | 'lines' | keyof Cake | (string & {});
 
-type Question = Extract<SaveProblem, { kind: 'changed-elsewhere' }>;
-
-export function Editor({ start }: { start: Start }) {
-  const workspace = useWorkspace();
-  const { ingredients, cakes, settings, ingredient, costOf } = workspace;
+export function Editor({ start: opened, unsaved, onOpen }: {
+  start: Start;
+  /** Holds her version for as long as it isn't saved. */
+  unsaved: RefObject<Cake | null>;
+  onOpen: () => void;
+}) {
+  // It begins once.
+  const [start] = useState(opened);
+  useLayoutEffect(onOpen, []);
+  const { ingredients, cakes, ingredient, costOf } = useWorkspace();
   const { canSave } = useAccount();
-  const { tryNow } = useSaveState();
-  const save = useSave();
   const toast = useToast();
-  const draft = useDraft();
   const typing = useTyping();
-
+  const editing = useRecipe(start);
+  const { recipe: { cake, keys }, latest, change, dirty } = editing;
+  const saving = useSaving(start, editing);
+  const { busy, refused, question, here } = saving;
   const isNew = start.cake.version === 0;
-  const [edited, setEdited] = useState<Recipe | null>(() => (start.unsaved ? recipeOf(start.cake) : null));
-  const [base, setBase] = useState(start.base);
-  const id = edited?.cake.id ?? start.cake.id;
-  const stored = cakes.find((cake) => cake.id === id);
-  /** Until she changes something the page follows what is stored, also when another device changes it. */
-  const [followed, setFollowed] = useState<ShownCake>(stored ?? start.cake);
-  if (stored && stored !== followed) setFollowed(stored);
-  const untouched = useMemo(() => recipeOf(followed), [followed]);
-  const recipe = edited ?? untouched;
-  const { cake, keys } = recipe;
-  const dirty = edited !== null && !sameCake(cake, base);
 
-  const [source] = useState(start.source);
   const [chosenType, setChosenType] = useState(!isNew || start.unsaved);
-  /** The one row whose amount is open, and whether it has just come from the search. */
-  const [open, setOpen] = useState<{ key: string; picked: boolean } | null>(null);
+  /** The one row whose amount is open, and whether Enter there goes back to the search. */
+  const [open, setOpen] = useState<{ key: string; toSearch: boolean } | null>(null);
   const [costsOpen, setCostsOpen] = useState(false);
   const [form, setForm] = useState<Partial<Ingredient> | null>(null);
+  /** What she looks for, also after a reload. */
+  const [query, setQuery] = useKeptText('adding');
+  /** She pressed Save with text left in the search. */
+  const [asked, setAsked] = useState(false);
+  /** The ingredients added from here, by id: one that the database refuses isn't in the pantry. */
+  const [added, setAdded] = useState(addedHere);
   /** What she has left, or tried to save. */
   const [shown, setShown] = useState<ReadonlySet<Part>>(new Set());
-  const [busy, setBusy] = useState(false);
-  const [refused, setRefused] = useState('');
-  /** A save without an answer: the cake as it waits on this phone. */
-  const [waiting, setWaiting] = useState<ShownCake | null>(null);
-  const [question, setQuestion] = useState<Question | null>(null);
 
   const nameField = useRef<HTMLInputElement>(null);
   const tinField = useRef<HTMLInputElement>(null);
+  const hoursField = useRef<HTMLInputElement>(null);
   const searchField = useRef<HTMLInputElement>(null);
   const amountField = useRef<HTMLInputElement>(null);
   const costFields = useCostFields();
+  /** She is entering ingredients: from the search to a row and back, with the keyboard open all along. */
+  const entering = useRef(false);
   /** A row is being added, so the search closes nothing when the focus passes through it. */
   const adding = useRef(false);
   /** The row whose ingredient she chooses in the search. */
   const filling = useRef<string | null>(null);
-  /** The change of hers that failed, by its mark. It is also kept elsewhere until she saves or gives up. */
-  const failed = useRef(start.failed);
-  const here = useRef(true);
-  /** The newest version, also for what comes later than this drawing. */
-  const latest = useRef(recipe);
-  useLayoutEffect(() => { latest.current = recipe; });
-  useEffect(() => {
-    here.current = true;
-    return () => { here.current = false; };
-  }, []);
-  // What she took back with Undo is a draft again.
-  useEffect(() => { if (start.unsaved) draft.keep(start.cake, source); }, []);
   useEffect(() => { if (isNew && !start.unsaved) nameField.current?.focus({ preventScroll: true }); }, []);
+  useLayoutEffect(() => {
+    unsaved.current = dirty ? cake : null;
+    return () => { unsaved.current = null; };
+  });
+
+  /** What the database refused is only here. Noted with this visit, so that a reload has it too. */
+  const homeless = added.filter(({ id }) => !ingredient(id) && cake.lines.some((line) => line.ingredientId === id));
+  useEffect(() => { homeless.forEach(noteAdded); }, [homeless.map(({ id }) => id).join()]);
 
   const show = (part: Part) => setShown((now) => (now.has(part) ? now : new Set([...now, part])));
-
-  /** Every change of hers goes through here. */
-  const change = (make: (now: Recipe) => Recipe) => {
-    const next = make(latest.current);
-    if (next === latest.current) return;
-    if (edited === null) setBase(latest.current.cake);
-    latest.current = next;
-    setEdited(next);
-    draft.keep(next.cake, source);
-  };
   const set = (fields: Partial<Cake>) => change((now) => ({ ...now, cake: { ...now.cake, ...fields } }));
-  /** Later saves go on from this one. Her fields stay as they are. */
-  const goOnFrom = ({ version, after }: ShownCake) => {
-    const { after: _old, ...rest } = latest.current.cake;
-    const next = { ...latest.current, cake: { ...rest, version, ...(after !== undefined && { after }) } };
-    latest.current = next;
-    setEdited(next);
+  /** The search, or a row, loses the focus to `next`. */
+  const leave = (next: EventTarget | null) => {
+    entering.current = entering.current && next instanceof Element && next.closest('[data-row]') !== null;
   };
 
   const cost = useMemo(() => costOf(cake), [costOf, cake]);
@@ -145,211 +111,112 @@ export function Editor({ start }: { start: Start }) {
 
   // Rows
 
-  const openRow = (key: string, picked = false) => {
+  const rowAt = (index: number) => document.querySelectorAll<HTMLElement>('[data-row]')[index]?.querySelector('button');
+  const toSearch = () => searchField.current?.focus({ preventScroll: true });
+  const openRow = (key: string) => {
     if (open?.key === key) amountField.current?.focus();
-    else setOpen({ key, picked });
+    else setOpen({ key, toSearch: entering.current });
   };
   const pick = (item: Ingredient) => {
     const line = { ingredientId: item.id, amount: null, unit: startUnit(item, cakes) };
     const row = filling.current;
     filling.current = null;
     adding.current = true;
+    entering.current = true;
+    setAsked(false);
     if (row !== null && latest.current.keys.includes(row)) {
       const before = latest.current.cake.lines[latest.current.keys.indexOf(row)]!;
       change((now) => setLine(now, row, { ...line, amount: before.amount, unit: before.amount === null ? line.unit : before.unit }));
-      setOpen({ key: row, picked: true });
+      setOpen({ key: row, toSearch: true });
       return;
     }
     change((now) => addLine(now, line));
-    setOpen({ key: latest.current.keys.at(-1)!, picked: true });
+    setOpen({ key: latest.current.keys.at(-1)!, toSearch: true });
   };
   const doneWith = (key: string) => {
-    const line = latest.current.cake.lines[latest.current.keys.indexOf(key)];
-    if (!line?.amount || line.amount < 0) {
+    const at = latest.current.keys.indexOf(key);
+    const amount = latest.current.cake.lines[at]?.amount;
+    if (!amount || amount < 0) {
       show(key);
       return;
     }
-    const picked = open?.picked;
     // The search closes the row when it gets the focus.
-    if (picked) searchField.current?.focus({ preventScroll: true });
-    else {
-      flushSync(() => setOpen(null));
-      document.querySelectorAll<HTMLElement>('[data-row]')[latest.current.keys.indexOf(key)]
-        ?.querySelector('button')?.focus({ preventScroll: true });
+    if (open?.toSearch) {
+      toSearch();
+      return;
     }
+    flushSync(() => setOpen(null));
+    rowAt(at)?.focus({ preventScroll: true });
   };
   const remove = (key: string, name: string) => {
     const at = latest.current.keys.indexOf(key);
     const removed = { key, line: latest.current.cake.lines[at]!, after: latest.current.keys[at - 1] ?? null, index: at };
+    const goesOn = open?.toSearch;
     flushSync(() => {
       change((now) => removeLine(now, key));
       setOpen(null);
     });
-    // On to the row that takes its place, for whoever uses a keyboard.
-    const rows = document.querySelectorAll<HTMLElement>('[data-row]');
-    (rows[at] ?? rows[at - 1])?.querySelector('button')?.focus({ preventScroll: true });
+    // On with the next ingredient, or to the row that takes its place for whoever uses a keyboard.
+    if (goesOn) toSearch();
+    else (rowAt(at) ?? rowAt(at - 1))?.focus({ preventScroll: true });
     toast({
-      text: `${name} removed`,
-      about: id,
+      // The name last: that is the end that may be cut.
+      text: `Removed ${name}`,
+      about: cake.id,
       undo: () => {
         if (here.current) change((now) => putBack(now, removed));
         // She has left: her recipe opens again, with the row.
-        else reopen(putBack(latest.current, removed).cake);
+        else saving.takeBack(putBack(latest.current, removed).cake, latest.current.cake)();
       },
     });
   };
 
-  // Saving
-
-  const back = useBack(isNew ? '/' : `/cakes/${id}`);
-  /** On to the cake's own page, without leaving the form behind in the history. */
-  const openCake = (cakeId: string) => {
-    const path = `/cakes/${cakeId}`;
-    if (!isNew && (cameFrom(path) ?? true)) back();
-    else navigate(path, { replace: true });
-  };
-
-  const arrived = (sent: Cake, now: ShownCake) => {
-    toast({ text: `${sent.name} saved`, ahead: true });
-    // Also when she leaves now: Undo in a message may bring her recipe back.
-    goOnFrom(now);
-    if (!here.current) return;
-    setBusy(false);
-    setWaiting(null);
-    failed.current = undefined;
-    setBase(sent);
-    // Unless she has typed on: that isn't saved yet.
-    if (sameCake(latest.current.cake, sent)) openCake(sent.id);
-  };
-  const onProblem = (problem: SaveProblem) => {
-    setBusy(false);
-    setWaiting(null);
-    if (problem.mine) {
-      failed.current = problem.mine.after;
-      goOnFrom(problem.mine);
-      // With the mark of what failed, so that a later save clears both, also after a restart.
-      draft.keep(latest.current.cake, source);
-    }
-    if (problem.kind === 'refused') setRefused(problem.message);
-    else setQuestion(problem);
-  };
-  const settle = async (sent: Cake, outcome: Promise<SaveOutcome>) => {
-    setBusy(true);
-    setRefused('');
-    const result = await outcome;
-    if (result.kind === 'saved') arrived(sent, result.cake!);
-    else if (result.kind === 'waiting' && here.current) {
-      // It is safe on this phone, and is sent again. The shell says so.
-      setBusy(false);
-      setBase(sent);
-      goOnFrom(result.cake!);
-      setWaiting(result.cake!);
-    }
-  };
-
-  // The change that waited has arrived by itself. (One that failed goes to `onProblem`.)
-  const itself = waiting !== null && stored !== undefined && stored.after !== waiting.after && sameCake(stored, waiting);
-  useEffect(() => { if (itself) arrived(waiting, stored); }, [itself]);
-
-  const submit = async () => {
+  const submit = () => {
     if (busy || !canSave) return;
-    const name = cake.name.trim();
-    if (!complete(errors)) {
-      showErrors();
-      return;
-    }
-    if (waiting && sameCake(cake, waiting)) {
-      setBusy(true);
-      tryNow();
-      // The answer comes through the workspace. Without one she can press again.
-      window.setTimeout(() => setBusy(false), 3000);
-      return;
-    }
-    if (!dirty && refused === '') {
-      openCake(id);
-      return;
-    }
-    if (name !== cake.name) set({ name });
-    const { cake: sent } = latest.current;
-    // First of all on this phone. The saver clears it once this very version is stored.
-    draft.keep(sent, source);
-    await settle(sent, save.cake(sent, { onProblem }));
+    // What she has typed there may be an ingredient she means to add.
+    const left = query.trim() !== '';
+    setAsked(left);
+    if (!complete(errors)) showErrors();
+    else if (left) toSearch();
+    else void saving.submit();
   };
-
   const showErrors = () => {
     setShown(new Set<Part>(['name', 'lines', ...keys, ...Object.keys(errors.other ?? {})]));
-    const [row] = Object.keys(errors.rows);
+    const [row] = Object.keys(errors.rows).map(Number);
     const wrongCost = COSTS.find((part) => errors.other?.[part]);
     if (errors.name) nameField.current?.focus();
     else if (errors.other?.tinCm) tinField.current?.focus();
+    else if (errors.other?.labourHours) hoursField.current?.focus();
     else if (row !== undefined) {
-      const key = keys[Number(row)]!;
-      if (ingredient(cake.lines[Number(row)]!.ingredientId ?? '')) openRow(key, open?.key === key && open.picked);
-      else document.querySelectorAll<HTMLElement>('[data-row]')[Number(row)]?.querySelector('button')?.focus();
-    } else if (errors.lines) searchField.current?.focus({ preventScroll: true });
+      if (ingredient(cake.lines[row]!.ingredientId ?? '')) openRow(keys[row]!);
+      else rowAt(row)?.focus();
+    } else if (errors.lines) toSearch();
     else if (wrongCost) {
       flushSync(() => setCostsOpen(true));
       costFields[wrongCost].current?.focus();
     }
   };
 
-  const keepMine = (problem: Question) => {
-    setQuestion(null);
-    const { theirs, mine } = problem;
-    const now = latest.current.cake;
-    if (theirs) {
-      void settle(now, save.keepMine({ ...now, after: mine.after }, theirs, { onProblem }));
-      return;
-    }
-    // The old one stays deleted, and hers goes on as another cake.
-    const { after: _after, ...rest } = now;
-    const copy: Cake = { ...rest, id: crypto.randomUUID(), legacyId: null, version: 0 };
-    change((all) => ({ ...all, cake: copy }));
-    void settle(copy, save.cake(copy, { onProblem }));
-    giveUp(now, mine);
-  };
-  /** Nothing of this version is needed any more. */
-  const giveUp = (given: ShownCake, problem?: ShownCake) => {
-    if (problem) void save.giveUp(problem);
-    void draft.drop(given, source);
-  };
-  const takeTheirs = ({ theirs, mine }: Question) => {
-    const given = latest.current.cake;
-    setQuestion(null);
-    giveUp(given, mine);
-    toast({ text: theirs ? 'Kept the other device’s version' : 'Changes discarded', about: id, undo: () => reopen(given) });
-    if (theirs) openCake(id);
-    else navigate('/', { replace: true });
-  };
-
-  const onCancel = () => {
-    if (!dirty) return;
-    const given = latest.current.cake;
-    // A version that failed is also in a message of its own.
-    giveUp(given, failed.current !== undefined && failed.current === given.after ? given : undefined);
-    toast({ text: 'Changes discarded', about: id, undo: () => reopen(given) });
-  };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || form || question) return;
     event.preventDefault();
     event.stopPropagation();
-    void submit();
+    submit();
   };
 
-  const again = refused !== '' || waiting !== null;
   return (
     <div onKeyDownCapture={onKeyDown}>
       <Page
         title={isNew ? 'New cake' : 'Edit recipe'}
-        cancel={isNew ? '/' : `/cakes/${id}`}
-        onCancel={onCancel}
+        cancel={isNew ? '/' : `/cakes/${cake.id}`}
+        onCancel={saving.cancel}
         pink
         edge
         actions={(
-          <Button busy={busy && 'Saving…'} disabled={!canSave} aria-keyshortcuts="Control+Enter" onClick={() => void submit()}
+          <Button busy={busy && 'Saving…'} disabled={!canSave} aria-keyshortcuts="Control+Enter" onClick={submit}
             // The field she is in keeps the focus, so what it shows on leaving doesn't move the button.
             onMouseDown={(event) => event.preventDefault()}>
-            {again ? 'Try again' : 'Save'}
+            {saving.again ? 'Try again' : 'Save'}
           </Button>
         )}
       >
@@ -381,14 +248,22 @@ export function Editor({ start }: { start: Start }) {
                 </Chip>
               ))}
             </div>
-            <div className={styles.tin}>
+            <div className={styles.sizes}>
               <NumberField
                 ref={tinField} label="Tin size" unit="cm" enterKeyHint="next"
                 value={orEmpty(cake.tinCm)} error={otherErrors.tinCm}
                 onChange={(value, valid) => set({ tinCm: valid ? value : NOT_A_NUMBER })}
-                onKeyDown={onlyHere}
-                onEnter={() => searchField.current?.focus({ preventScroll: true })}
+                onEnter={() => hoursField.current?.focus()}
                 onBlur={() => show('tinCm')}
+              />
+              {/* Most of what a cake costs is her time, so it is asked here and not among the usual costs. */}
+              <NumberField
+                ref={hoursField} label="Your hours" unit="h" enterKeyHint="next"
+                value={orEmpty(cake.labourHours)} error={otherErrors.labourHours}
+                onChange={(value) => set({ labourHours: value ?? NOT_A_NUMBER })}
+                onKeyDown={onlyHere}
+                onEnter={toSearch}
+                onBlur={() => show('labourHours')}
               />
             </div>
           </Card>
@@ -400,22 +275,28 @@ export function Editor({ start }: { start: Start }) {
                 {cake.lines.map((line, index) => {
                   const key = keys[index]!;
                   const item = line.ingredientId === null ? undefined : ingredient(line.ingredientId);
+                  /** Added from here, and refused by the database. */
+                  const refusedItem = homeless.find((one) => one.id === line.ingredientId);
                   const isOpen = open?.key === key;
                   return (
                     <RecipeRow
-                      key={key} line={line} item={item} cost={cost.lines[index]!}
-                      open={isOpen} picked={isOpen && open.picked} amount={amountField}
+                      key={key} line={line} item={item ?? refusedItem} missing={refusedItem !== undefined} cost={cost.lines[index]!}
+                      open={isOpen} next={isOpen && open.toSearch} amount={amountField}
                       error={shown.has(key) ? errors.rows[index] : undefined}
                       onOpen={() => openRow(key)}
                       onReady={() => { adding.current = false; }}
                       onChange={(fields) => change((now) => setLine(now, key, fields))}
                       onEnter={() => doneWith(key)}
-                      onLeave={() => { if (!adding.current) show(key); }}
-                      onRemove={() => remove(key, item?.name ?? 'Unknown ingredient')}
-                      onPackage={setForm}
+                      onLeave={(next) => {
+                        if (adding.current) return;
+                        show(key);
+                        if (next !== searchField.current) leave(next);
+                      }}
+                      onRemove={() => remove(key, (item ?? refusedItem)?.name ?? 'Unknown ingredient')}
+                      onPantry={setForm}
                       onChoose={() => {
                         filling.current = key;
-                        searchField.current?.focus({ preventScroll: true });
+                        toSearch();
                       }}
                     />
                   );
@@ -428,14 +309,20 @@ export function Editor({ start }: { start: Start }) {
               hint={keys.length === 0 && (ingredients.some(({ deletedAt }) => deletedAt === null)
                 ? 'Pick one, type the amount, then add the next.'
                 : 'Type a name, like “flour”. What isn’t in your pantry yet you add right here.')}
+              query={query} onQuery={(text) => { setQuery(text); setAsked(false); }}
+              asked={asked}
               onPick={pick}
-              onAdd={(name) => setForm({ name })}
-              onFocus={() => { if (!adding.current) setOpen(null); }}
+              onAdd={(name) => setForm({ name: capital(name) })}
+              onFocus={() => {
+                entering.current = true;
+                if (!adding.current) setOpen(null);
+              }}
+              onLeave={leave}
             />
           </section>
 
           <CakeCosts
-            cake={cake} hourlyRate={settings.hourlyRate} open={costsOpen} errors={otherErrors} fields={costFields}
+            cake={cake} open={costsOpen} errors={otherErrors} fields={costFields}
             onToggle={() => setCostsOpen(!costsOpen)} onChange={set} onLeave={show}
           />
           {/* Room to bring the search up to the top while the keyboard takes half of the screen. */}
@@ -444,12 +331,15 @@ export function Editor({ start }: { start: Start }) {
       </Page>
       <Totals
         ingredients={cost.ingredients} suggested={suggested}
-        message={refused || (draft.kept ? undefined : 'This phone can’t keep your changes. Save before you close Fofa.')}
+        message={refused || (editing.kept ? undefined : 'This phone can’t keep your changes. Save before you close Fofa.')}
       />
       {form && (
         <IngredientForm
           start={form}
-          onSaved={(item) => { if (form.id === undefined) pick(item); }}
+          onSaved={(item) => {
+            setAdded([...added.filter(({ id }) => id !== item.id), item]);
+            if (form.id === undefined) pick(item);
+          }}
           onClose={(rest) => {
             const asked = form;
             setForm(null);
@@ -464,8 +354,8 @@ export function Editor({ start }: { start: Start }) {
       )}
       {question && (
         <WhichVersion
-          mine={cake} theirs={question.theirs} onMine={() => keepMine(question)} onTheirs={() => takeTheirs(question)}
-          onClose={() => setQuestion(null)}
+          mine={cake} theirs={question.theirs} onMine={saving.keepMine} onTheirs={saving.takeTheirs}
+          onClose={saving.closeQuestion}
         />
       )}
     </div>

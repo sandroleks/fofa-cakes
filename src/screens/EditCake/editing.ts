@@ -1,6 +1,7 @@
 // The rules of the recipe editor. Nothing here knows about the screen or about saving.
 import type { Draft } from '../../data/drafts';
 import type { Cake, CakeLine, CakeType, Ingredient, ShownCake, Unit } from '../../domain/types';
+import { sameCake } from '../../domain/recipe';
 import { inPantry } from '../../domain/search';
 import { compatible, toBase } from '../../domain/units';
 import { cakeDrawing } from '../../drawings/choose';
@@ -100,6 +101,26 @@ export function typeFromName(name: string): CakeType | null {
   const drawing = cakeDrawing({ name, type: 'cake' });
   if (drawing === 'basque' || /cheesecake$/i.test(drawing)) return 'cheesecake';
   return ['tiramisu', 'pudim'].includes(drawing) || /mousse$/i.test(drawing) ? 'dessert' : null;
+}
+
+/** What this form shows. The rest of a cake is changed on other screens. */
+const SHOWN = ['name', 'type', 'tinCm', 'box', 'energy', 'delivery', 'labourHours', 'markup', 'lines'] as const satisfies (keyof Cake)[];
+const shownOf = (cake: Cake) => Object.fromEntries(SHOWN.map((field) => [field, cake[field]])) as Pick<Cake, (typeof SHOWN)[number]>;
+
+/**
+ * Her edit on top of the cake as it is stored now, when only what this form doesn't show has
+ * changed since she began, such as the price: there is nothing to ask about then. Null when the
+ * recipe has changed too, or when nobody knows what she began with.
+ */
+export function onStored(mine: Cake, began: Cake | undefined, stored: ShownCake): ShownCake | null {
+  if (!began || !sameCake({ ...stored, ...shownOf(began) }, stored)) return null;
+  return { ...stored, ...shownOf(mine) };
+}
+
+/** "farinha" -> "Farinha", for a new name in the pantry. */
+export function capital(name: string): string {
+  const [first = '', ...rest] = name;
+  return first.toLocaleUpperCase() + rest.join('');
 }
 
 /** The stored cake was changed after she began this draft, by something that isn't in it. */
