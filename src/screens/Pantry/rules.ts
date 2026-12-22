@@ -1,9 +1,8 @@
 // The rules of the ingredient form, without React: what she typed on top of what is stored, and
 // what can be told from it. A wrong unit or amount quietly makes every cake's price wrong, so
-// nothing here guesses: what isn't clear stays empty, and the form asks.
+// nothing here guesses: without a size at the end of the name, amount and unit are hers to fill in.
 import { unitCost } from '../../domain/cost';
 import { parseAmount } from '../../domain/format';
-import { kindOf, usualUnit } from '../../domain/kinds';
 import { packageIn, sameThing } from '../../domain/package';
 import type { Ingredient, Unit } from '../../domain/types';
 
@@ -45,16 +44,11 @@ export function todayHere(): string {
 }
 
 /** The form as she sees it. */
-export function valuesOf({ mine, before, dotted }: Typed, stored: Stored, today = todayHere()): Content {
-  const merged = { name: '', price: null, amount: null, note: '', ...pick(stored, KEYS), ...before, ...mine };
-  const kind = kindOf(merged.name);
-  const usual = dotted && kind?.by !== 'count' ? null : usualUnit(kind, merged.amount);
-  const unit = mine.unit ?? before.unit ?? stored?.unit ?? usual;
-  // Pieces are the only usual unit that "1.000" can have.
-  const amount = dotted && unit === 'piece' && merged.amount !== null ? parseAmount(dotted, 'g') : merged.amount;
+export function valuesOf({ mine, before }: Typed, stored: Stored, today = todayHere()): Content {
+  const merged = { name: '', price: null, amount: null, unit: null, note: '', ...pick(stored, KEYS), ...before, ...mine };
   // A new price has been checked today, unless she says otherwise.
   const priced = !stored || PRICED.some((key) => mine[key] !== undefined && mine[key] !== before[key]);
-  return { ...merged, amount, unit, checkedOn: mine.checkedOn !== undefined ? mine.checkedOn : priced ? today : stored.checkedOn };
+  return { ...merged, checkedOn: mine.checkedOn !== undefined ? mine.checkedOn : priced ? today : stored.checkedOn };
 }
 
 export type Errors = Partial<Record<'name' | 'price' | 'amount' | 'unit', string>>;

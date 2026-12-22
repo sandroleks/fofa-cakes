@@ -314,6 +314,7 @@ test.describe('the pantry', () => {
     await field(page, 'Name').fill('Flour');
     await field(page, 'What did you pay?').fill('0,79');
     await field(page, 'Package').fill('1');
+    await form(page).getByRole('combobox', { name: 'Unit' }).selectOption('kg');
     await field(page, 'Shop or brand').fill('Lidl');
     await button(page, 'Save').tap();
     await expect(rows(page)).toHaveCount(2);
@@ -502,8 +503,7 @@ test.describe('the pantry', () => {
     expect(Math.max(...seen.flatMap((places) => places.map((value, index) => Math.abs(value - seen[0]![index]!))))).toBeLessThanOrEqual(1);
     expect(new Set(seen.map((places) => places.length)).size).toBe(1);
 
-    // This phone is slow to read. Meanwhile she opens the butter. (As if the app was opened anew.)
-    await page.evaluate(() => sessionStorage.removeItem('fofa-forms-offered'));
+    // This phone is slow to read. Meanwhile she opens the butter.
     await page.addInitScript(() => {
       const openDatabase = indexedDB.open.bind(indexedDB);
       indexedDB.open = (name: string, version?: number) => {
@@ -532,19 +532,19 @@ test.describe('the pantry', () => {
     await expect(field(page, 'Name')).toHaveValue('Cocoa');
   });
 
-  test('an open form is offered once after a start, and again when she has typed', async ({ her: { page, client } }) => {
+  test('an open form is offered after every reload, until she saves or closes it', async ({ her: { page, client } }) => {
     await open(page, client);
     await button(page, 'Add ingredient').tap();
     await field(page, 'Name').fill('Canela');
     await page.reload();
     await expect(page.getByText('You were adding Canela.')).toBeVisible();
     await expect(field(page, 'Name')).toHaveValue('Canela');
-    // She leaves it at that.
-    await page.reload();
-    await expect(row(page, BUTTER)).toBeVisible();
-    await page.waitForTimeout(700);
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    // It isn't lost: the next start offers it.
+    // Also when she has typed nothing since.
+    for (let again = 0; again < 3; again += 1) {
+      await page.reload();
+      await expect(field(page, 'Name')).toHaveValue('Canela');
+    }
+    // And in the next start.
     const next = await page.context().newPage();
     await page.close();
     await next.goto('/pantry');
@@ -614,6 +614,10 @@ test.describe('the pantry', () => {
     const recipe = page.getByRole('list', { name: 'Recipe' }).getByRole('listitem');
     await expect(recipe).toHaveCount(6);
     await expect(recipe.last()).toContainText('Canela');
+    // She goes on with how much of it.
+    await expect(page.getByRole('textbox', { name: 'Amount of Canela' })).toBeFocused();
+    await page.keyboard.type('5');
+    await expect(page.getByRole('textbox', { name: 'Amount of Canela' })).toHaveValue('5');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect.poll(async () => stored(client, 'Canela')).toMatchObject({ price: 2, amount: 40, unit: 'g' });
   });

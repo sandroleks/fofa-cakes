@@ -24,6 +24,11 @@ describe('a new ingredient', () => {
     expect(errorsOf(values(five))).toEqual({ unit: 'Choose a unit for the package.' });
     expect(errorsOf(values(chooseUnit(five, undefined, 'g')))).toEqual({});
   });
+  it('never has a unit from what the ingredient is', () => {
+    for (const name of ['Farinha', 'Leite', 'Ovos', 'Açúcar em pó']) {
+      for (const amount of [1, 12, 500]) expect(values(typeAmount(typed({ name }), undefined, amount, true, String(amount))).unit).toBeNull();
+    }
+  });
   it('asks for the amount before the unit', () => {
     expect(errorsOf(values(typed({})))).toEqual({
       name: 'Enter a name.', price: 'Enter what you paid.', amount: 'Enter the package amount.',
@@ -79,7 +84,7 @@ describe('“1.000”', () => {
     expect(values(typeAmount(grams, undefined, 0.25, true, '0.250')).amount).toBe(0.25);
     expect(values(typeAmount(grams, undefined, 1, true, '1,000')).amount).toBe(1);
   });
-  it('counts pieces too', () => expect(values(dotted({ name: 'Caixas para bolo' }))).toMatchObject({ amount: 1000, unit: 'piece' }));
+  it('counts pieces too', () => expect(values(chooseUnit(dotted(), undefined, 'piece'))).toMatchObject({ amount: 1000, unit: 'piece' }));
 });
 
 describe('isOddPrice', () => {

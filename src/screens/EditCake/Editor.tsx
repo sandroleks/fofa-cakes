@@ -84,7 +84,12 @@ export function Editor({ start: opened, unsaved, onOpen }: {
   /** The row whose ingredient she chooses in the search. */
   const filling = useRef<string | null>(null);
   useEffect(() => {
-    if (start.toSearch) {
+    if (start.unsaved && cake.lines.at(-1)?.amount === null) {
+      // She was about to say how much of it.
+      adding.current = true;
+      entering.current = true;
+      setOpen({ key: keys.at(-1)!, toSearch: true });
+    } else if (start.toSearch) {
       searchField.current!.scrollIntoView({ block: 'center' });
       toSearch();
     } else if (isNew && !start.unsaved) nameField.current?.focus({ preventScroll: true });
@@ -98,10 +103,7 @@ export function Editor({ start: opened, unsaved, onOpen }: {
   const homeless = added.filter(({ id }) => !ingredient(id) && cake.lines.some((line) => line.ingredientId === id));
   useEffect(() => { homeless.forEach(noteAdded); }, [homeless.map(({ id }) => id).join()]);
   // An ingredient she was adding when the app went away comes after its recipe.
-  useReopened(cake.id, (start) => {
-    if (form) return false;
-    setForm(start);
-  });
+  useReopened(cake.id, (start) => { if (!form) setForm(start); });
 
   const show = (part: Part) => setShown((now) => (now.has(part) ? now : new Set([...now, part])));
   const set = (fields: Partial<Cake>) => change((now) => ({ ...now, cake: { ...now.cake, ...fields } }));

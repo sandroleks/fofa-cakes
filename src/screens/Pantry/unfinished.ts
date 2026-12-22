@@ -29,29 +29,12 @@ async function isOpenElsewhere(accountId: string, id: string): Promise<boolean> 
   return isHeld();
 }
 
-/** What was offered since the app was opened. A reload is no new start, unless she has typed since. */
-const OFFERED = 'fofa-forms-offered';
-function offered(): Record<string, string> {
-  try {
-    return JSON.parse(sessionStorage.getItem(OFFERED) ?? '{}') as Record<string, string>;
-  } catch {
-    return {};
-  }
-}
-function noteOffered({ id, at }: KeptForm) {
-  try {
-    sessionStorage.setItem(OFFERED, JSON.stringify({ ...offered(), [id]: at }));
-  } catch {
-    // Then it is offered once more.
-  }
-}
-
 /**
- * Once, when a screen appears: shows the form she had open there. `recipe`: the cake she edits;
+ * When a screen appears: shows the form she had open there, each time until she saves or closes it. `recipe`: the cake she edits;
  * without one, this is the pantry. `open` shows an IngredientForm with this `start`: it finds what
- * she typed by the id. It returns false when another form is open already.
+ * she typed by the id, unless another form is open already.
  */
-export function useReopened(recipe: string | undefined, open: (start: Partial<Ingredient>, form: KeptForm) => boolean | void): void {
+export function useReopened(recipe: string | undefined, open: (start: Partial<Ingredient>, form: KeptForm) => void): void {
   const { account } = useAccount();
   const toast = useToast();
   const show = useRef(open);
@@ -67,12 +50,11 @@ export function useReopened(recipe: string | undefined, open: (start: Partial<In
         toast({ text: 'Couldn’t read an ingredient you were entering.', tone: 'problem' });
         forgetDamaged(account.id);
       }
-      const before = offered();
-      const [form] = found.filter((one) => before[one.id] !== one.at && (recipe === undefined
+      const form = found.find((one) => (recipe === undefined
         // One that belongs to an unfinished recipe waits there.
         ? !drafts.some(({ cake }) => cake.id === one.recipe) : one.recipe === recipe));
       if (!form || await isOpenElsewhere(account.id, form.id) || gone) return;
-      if (show.current({ id: form.id }, form) !== false) noteOffered(form);
+      show.current({ id: form.id }, form);
     };
     void look();
     return () => { gone = true; };

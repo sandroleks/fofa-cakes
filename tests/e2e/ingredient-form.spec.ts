@@ -123,23 +123,53 @@ test.describe('the form', () => {
     await expect(unit(page)).toHaveValue('kg');
   });
 
-  test('chooses a unit only when the amount can mean one thing', async ({ her: { page, client } }) => {
-    await open(page, client, 'New');
-    await field(page, 'Name').fill('Leite');
+  test('the unit is hers to choose, unless the name says it', async ({ her: { page, client } }) => {
+    await open(page, client, 'Several');
+    for (const [name, amount] of [['Leite', '1'], ['Farinha', '1000'], ['Ovos', '12']]) {
+      await field(page, 'Name').fill(name!);
+      await field(page, 'Package').fill(amount!);
+      await expect(unit(page)).toHaveValue('');
+    }
+    await unit(page).selectOption('piece');
+    await field(page, 'What did you pay?').fill('2,39');
+    await button(page, 'Save and add another').click();
+    // Nothing of it is carried over to the next one.
+    await expect(field(page, 'Name')).toHaveValue('');
+    await field(page, 'Package').fill('6');
     await expect(unit(page)).toHaveValue('');
-    await field(page, 'Package').fill('1');
-    await expect(unit(page)).toHaveValue('L');
-    await field(page, 'Package').fill('200');
-    await expect(unit(page)).toHaveValue('ml');
-    await unit(page).selectOption('g');
-    await field(page, 'Package').fill('1');
+  });
+
+  test('one Enter confirms the package from the name', async ({ her: { page, client } }) => {
+    await open(page, client, 'Several');
+    await page.keyboard.type('Butter 250 g');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('2,49');
+    await expect(field(page, 'What did you pay?')).toHaveAttribute('enterkeyhint', 'next');
+    await page.keyboard.press('Enter');
+    await expect(field(page, 'Package')).toBeFocused();
+    // Selected, so that a correction is only typed.
+    await page.keyboard.type('200');
+    await expect(field(page, 'Package')).toHaveValue('200');
     await expect(unit(page)).toHaveValue('g');
-    await field(page, 'Name').fill('Ovos');
-    await expect(unit(page)).toHaveValue('g');
+    await page.keyboard.press('Enter');
+    await expect(field(page, 'Shop or brand')).toBeFocused();
+  });
+
+  test('a package she hasn’t seen yet is shown before it is saved', async ({ her: { page, client } }) => {
+    await open(page, client, 'New');
+    await field(page, 'What did you pay?').fill('2,49');
+    await field(page, 'Name').fill('Butter 250 g');
+    // Straight from the name to the button.
+    await button(page, 'Save').tap();
+    await expect(field(page, 'Package')).toHaveValue('250');
+    await expect(field(page, 'Package')).toBeFocused();
+    expect(await stored(client, 'Butter 250 g')).toBeUndefined();
+    await button(page, 'Save').tap();
+    await expect.poll(async () => stored(client, 'Butter 250 g')).toMatchObject({ amount: 250, unit: 'g' });
   });
 
   for (const way of ['the “next” key', 'the button']) {
-    test(`asks for the unit when the amount could mean several, by ${way}`, async ({ her: { page, client } }) => {
+    test(`asks for a unit that is missing, by ${way}`, async ({ her: { page, client } }) => {
       await open(page, client, 'Several');
       await field(page, 'Name').fill('Fermento');
       await field(page, 'What did you pay?').fill('0,45');
@@ -215,12 +245,9 @@ test.describe('the form', () => {
     }
     await field(page, 'Name').fill('Forminhas cupcake');
     await field(page, 'Package').fill('100');
-    await expect(unit(page)).toHaveValue('piece');
+    await unit(page).selectOption('piece');
     await field(page, 'What did you pay?').fill('1,00');
     await expect(result(page)).toHaveText('0,01 € per piece. Is that right?');
-    await field(page, 'Name').fill('Baunilha');
-    await field(page, 'Package').fill('1');
-    await expect(result(page)).toHaveText('Choose a unit for the package.');
   });
 
   test('says when she has it already, and lets her go on', async ({ her: { page, client } }) => {
@@ -337,7 +364,9 @@ test.describe('the form', () => {
     await page.keyboard.press('Enter');
     await page.keyboard.type('2,49');
     await page.keyboard.press('Enter');
-    // The package is filled in already, so the next empty field is the shop.
+    // The package from the name, to be seen, and then the shop.
+    await expect(field(page, 'Package')).toBeFocused();
+    await page.keyboard.press('Enter');
     await expect(field(page, 'Shop or brand')).toBeFocused();
     await page.keyboard.type('Continente');
     await page.keyboard.press('Enter');
@@ -356,6 +385,7 @@ test.describe('the form', () => {
     await expect(field(page, 'Package')).toBeFocused();
     await expect(field(page, 'Package')).toHaveAttribute('enterkeyhint', 'done');
     await page.keyboard.type('1');
+    await unit(page).selectOption('L');
     await button(page, 'Save and add another').click();
     await expect(field(page, 'Name')).toBeFocused();
     await expect.poll(async () => stored(client, 'Milk')).toMatchObject({ price: 0.95, amount: 1, unit: 'L', note: 'Continente' });

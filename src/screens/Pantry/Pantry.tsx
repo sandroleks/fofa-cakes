@@ -55,8 +55,7 @@ export function Pantry() {
   const [changed, setChanged] = useState<Changed | null>(null);
 
   useReopened(undefined, (start, { another, recipe }) => {
-    if (form || changed || removing) return false;
-    setForm({ start, another, recipe, looking: false });
+    if (!form && !changed && !removing) setForm({ start, another, recipe, looking: false });
   });
 
   /** While the app is starting there is no notice yet, and what she does is taken. */

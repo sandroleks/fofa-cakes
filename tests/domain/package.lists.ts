@@ -1,5 +1,5 @@
-// Names as they stand on receipts and packages, from the reviews. For each: what a package must
-// be if one is read. "-" must stay empty. Where `must` is false, empty is fine too.
+// Names as they stand on receipts and packages, from all rounds of reviews. For each: what a package
+// is, if one is read. "-" must stay empty. Where `must` is false, empty is fine too.
 export interface Case { name: string; package: { amount: number; unit: string } | null; must: boolean }
 
 const read = (text: string, must: boolean): Case[] => text.trim().split('\n').map((line) => {
@@ -7,8 +7,8 @@ const read = (text: string, must: boolean): Case[] => text.trim().split('\n').ma
   return { name: name!, package: amount === '-' ? null : { amount: Number(amount), unit: unit! }, must };
 });
 
-/** Clear, and read before: these must still be filled in. */
-export const CLEAR = read(`
+/** One size at the end, and nothing else to wonder about: these must be read. */
+const CLEAR = read(`
 Farinha T55 1 kg|1|kg
 Ovos M dúzia|12|piece
 Manteiga 250g|250|g
@@ -27,7 +27,6 @@ Azeite 0.75 l|0.75|L
 Óleo 75 cl|750|ml
 Leite 1 litro|1|L
 Farinha 1 quilo|1|kg
-Manteiga 250 gr, sem sal|250|g
 Açúcar 1.000 g|1000|g
 Açúcar 1.500 kg|1.5|kg
 Farinha tipo 65 1 kg|1|kg
@@ -39,8 +38,6 @@ Claras 500 g|500|g
 Яйця 10 шт|10|piece
 Яйця С1 10 шт|10|piece
 Sugar 1 KG|1|kg
-1kg farinha|1|kg
-Caixas para bolo 10 un.|10|piece
 12 ovos|12|piece
 Farinha 1/2 kg|0.5|kg
 Farinha ½ kg|0.5|kg
@@ -56,7 +53,6 @@ Ovos 1/2 dúzia|6|piece
 Ovos 1 dúzia|12|piece
 Ovos dúzia e meia|18|piece
 Ovos 2 dúzias|24|piece
-2 dúzias de ovos|24|piece
 Eggs half a dozen|6|piece
 Яйця десяток|10|piece
 Яйця 2 десятки|20|piece
@@ -78,7 +74,6 @@ Margarina Vaqueiro 1kg|1|kg
 Açúcar em pó RAR 500g|500|g
 Leite Mimosa UHT M/G 1 LT|1|L
 Leite cond. Nestlé 370G|370|g
-Natas p/ bater 35%MG 2X200ML|400|ml
 Baking powder 3 x 15g|45|g
 Amêndoa laminada 0,125 kg|0.125|kg
 Queijo fresco 0.326Kg|0.326|kg
@@ -89,8 +84,13 @@ Rum 70cl|700|ml
 Água 1,5L|1.5|L
 `, true);
 
-/** The rest of the reviewer's lists. */
-export const LISTED = read(`
+/** Everything else: right, or empty. */
+const OTHERS = read(`
+Manteiga 250 gr, sem sal|250|g
+1kg farinha|1|kg
+Caixas para bolo 10 un.|10|piece
+2 dúzias de ovos|24|piece
+Natas p/ bater 35%MG 2X200ML|400|ml
 Farinha Branca de Neve T65 1kg|1|kg
 Farinha Espiga p/ bolos 1 KG|1|kg
 Leite MG 6x1L|6|L
@@ -258,4 +258,164 @@ Natas 2 dl|200|ml
 Farinha kg 1|1|kg
 Massa com ovos 500 g|500|g
 Ovos moles 200 g|200|g
+Fermento para 1 kg de farinha|-
+Fermipan p/ 500 g farinha|-
+Levedura para 1 kg|-
+Gelatina para 500 ml|-
+Pudim para 1 L de leite|-
+Pudim Boca Doce p/ 1/2 L leite|-
+Chantilly p/ 200 ml natas|-
+Vanilla pudding for 500 ml milk|-
+Baking powder for 500 g flour|-
+Preparado gelado faz 1 L|-
+Yeast makes 1 kg|-
+Розпушувач на 1 кг борошна|-
+Дріжджі на 500 г борошна|-
+Желатин на 1 л|-
+Corante para 1 kg de pasta|-
+Queijo fatiado 200g x 10 fatias|-
+Gelatina 10g x 6 folhas|-
+Bolacha 50 g x 12 doses|-
+Croissants 60g x 4|240|g
+Verrines 60ml|-
+Potes 100 ml|-
+Potinhos 100ml|-
+Cuvetes 500 ml|-
+Ramekins 150ml|-
+Pots 100 ml|-
+Tigela 2 L|-
+Jarro medidor 1 L|-
+Shots 60 ml|-
+Dispensador 500 ml|-
+Balde 5 L|-
+Biberão molhos 250 ml|-
+Seringa 60 ml|-
+Баночки 100 мл|-
+Склянки 200 мл|-
+Стаканчики 200 мл|-
+Відро 5 л|-
+Papel 80 g|-
+Cartolina 250 g|-
+Горіхи 2025 г|-
+Luvas 100 L|-
+Luvas 100 un L|100|piece
+Balança 5 kg|-
+Mel 500 g frasco vidro|-
+Leite 1 L garrafa|-
+Farinha 5 1/2 kg|5.5|kg
+Leite 2 1/2 L|2.5|L
+Leite 1,000 L|1|L
+Açúcar 1,000 kg|1|kg
+Açúcar 1.000 kg|1|kg
+Queijo 0,326 kg|0.326|kg
+Queijo 0.326 g|-
+Farinha 10.000 kg|10|kg
+Natas 200 ml = 200 g|-
+Natas 200ml/206g|-
+Leite cond. 397 g (300 ml)|-
+Leite 1L+10%|-
+Farinha 1kg +20% grátis|-
+Farinha 1kg 20% grátis|1|kg
+Pêssego calda 820 g esc. 480 g|-
+Pêssego 820g/480g|-
+Limão 1 un 100 g|-
+Limões rede 1 kg|1|kg
+Limões 4 un rede|4|piece
+Ovos caixa 6|-
+Ovos 6 L|-
+Ovos 6un L|6|piece
+Ovos classe L 1 dúzia|12|piece
+Ovos 1 duzia 60g|-
+Fios de ovos 250 g|-
+Ovos chocolate 12 x 20 g|-
+Claras 1 L|1|L
+Gemas 500 g|500|g
+Massa folhada 230 g 2 un|-
+Massa folhada 2x230g|460|g
+Vagens baunilha 2 un|2|piece
+Baunilha 2 vagens|-
+Vanilla bean x 2|-
+Extrato 30 ml 2x|-
+Pack leite 6x1L|-
+Leite 6 x 200 ml pack|-
+Leite (6 x 1 L)|6|L
+Leite 6×1L|6|L
+Leite 6*1L|6|L
+Leite 6 por 1 L|-
+Leite caixa 6x1L|-
+Água garrafão 5 L|5|L
+Água 6x1,5L|9|L
+Água 1,5L x 6 un|9|L
+Chocolate 70% 100 g x 3 tabletes|300|g
+Chocolate barra 100g 3 barras|-
+Chocolate 811 2,5kg|-
+Chocolate Callebaut W2 2,5 kg|2.5|kg
+Chocolate 33.6% 1kg|1|kg
+Cacau 10/12% 1 kg|-
+Cacau 22-24 250 g|-
+Manteiga 82% MG 250 g|250|g
+Manteiga 250 g 4 un|-
+Manteiga 10 kg caixa|-
+Farinha T.55 1kg|-
+Farinha T 55 1kg|-
+Farinha tipo 55 1 kg|1|kg
+Farinha 0 1 kg|-
+Farinha 00 1 kg|1|kg
+Farinha 000 1kg|1|kg
+Farinha 5kg saco|-
+Farinha 25 kg|25|kg
+Açúcar 1kg x10|10|kg
+Açúcar 10 x 1 kg fardo|10|kg
+Açúcar 10kg (10x1kg)|-
+Sal 1kg.|1|kg
+Sal fino 1kg-|1|kg
+Sal 1 kg, fino|1|kg
+Leite 1L;|1|L
+Leite 1 lt.|1|L
+Leite 1 L tr|1|L
+Butter 227g (8oz)|-
+Butter 1 stick 113 g|-
+Flour 1.5kg bag|-
+Flour 3 lb|-
+Sugar 2 lbs 907 g|-
+Eggs 10 pack|-
+Eggs one dozen|12|piece
+Eggs 1 dozen large|12|piece
+Half a dozen eggs|6|piece
+Dozen eggs medium|12|piece
+Milk 2 pints 1.136 L|-
+Milk 1.136L|1.136|L
+Milk 4 x 1 L|4|L
+Cream 2 for 1 200 ml|-
+Cream 300 ml twin pack|-
+Цукор 1 кг 2 шт|-
+Цукор 2 шт по 1 кг|-
+Цукор 2 по 1 кг|-
+Молоко 1л x 12|12|L
+Молоко 12х1л|12|L
+Молоко 1 л 12 шт ящик|-
+Яйця 3 десятка|-
+Яйця лоток 30 шт|30|piece
+Яйця C0 10 шт|10|piece
+Яйця СВ 10|-
+Масло 200 г 82,5 %|200|g
+Масло 72.5% 180 г|180|g
+Масло 5 кг ящик|5|kg
+Сметана 350г/15%|-
+Дріжджі 42 г кубик|42|g
+Дріжджі 5х11г|55|g
+Ваніль 1 стручок|-
+Ванільний цукор 8 г х 10|80|g
+Ванільний цукор 10 пак. 8 г|-
+Какао 100 г пакет|-
+Мед 1 л|1|L
+Мед 0.5л банка|0.5|L
+Мед 1,4 кг|1.4|kg
+Папір 5 м|-
+Папір 38 см х 5 м|-
+Caixa 12 un cupcakes|12|piece
+Caixas para 6 un|-
+Caixa macarons 6 un|6|piece
 `, false);
+
+export const NAMES: readonly Case[] = [...CLEAR, ...OTHERS];

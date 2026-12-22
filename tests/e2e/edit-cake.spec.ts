@@ -297,6 +297,8 @@ test.describe('on a phone', () => {
     await page.keyboard.press('Enter');
     await page.keyboard.type('1');
     await page.keyboard.press('Enter');
+    await expect(form.getByRole('combobox', { name: 'Unit' })).toBeFocused();
+    await form.getByRole('combobox', { name: 'Unit' }).selectOption('kg');
     // The shop. Enter there saves, and the same press does nothing in the recipe.
     await page.keyboard.press('Enter');
     await expect(form).toHaveCount(0);

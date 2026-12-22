@@ -1,14 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { packageIn, sameThing } from '../../src/domain/package';
-import { CLEAR, LISTED } from './package.lists';
+import { NAMES } from './package.lists';
 
 describe('packageIn', () => {
-  it.each(CLEAR.map((one) => [one.name, one.package] as const))('reads “%s”', (name, expected) => {
-    expect(packageIn(name)).toEqual(expected);
-  });
-  it.each(LISTED.map((one) => [one.name, one.package] as const))('“%s” is right or empty', (name, expected) => {
+  it.each(NAMES.map((one) => [one.name, one] as const))('“%s” is right or empty', (name, { package: right, must }) => {
     const found = packageIn(name);
-    if (found !== null) expect(found).toEqual(expected);
+    if (found !== null || must) expect(found).toEqual(right);
+  });
+  it('reads only the end of a name', () => {
+    expect(packageIn('Farinha 1 kg')).toEqual({ amount: 1, unit: 'kg' });
+    for (const more of ['T55', 'fina', 'x 10 fatias', '(oferta)', '- saco', '82%', '€']) expect(packageIn(`Farinha 1 kg ${more}`)).toBeNull();
+  });
+  it('reads nothing when the size is for something else', () => {
+    for (const link of ['para', 'p/', 'for', 'faz', 'rende', 'makes', 'até', 'à', 'на', 'до', 'з']) {
+      expect(packageIn(`Fermento ${link} 1 kg`)).toBeNull();
+      expect(packageIn(`Fermento ${link} farinha 1 kg`)).toBeNull();
+    }
+  });
+  it('reads no more than 10 kg in grams, and no year', () => {
+    expect(packageIn('Farinha 10000 g')).toEqual({ amount: 10000, unit: 'g' });
+    expect(packageIn('Farinha 10001 g')).toBeNull();
+    expect(packageIn('Горіхи 2025 г')).toBeNull();
   });
   it.each(['pack6', '5saq', '3pk', '1kg500', '6un1L', 'cx6', 'two dozen', '2.6', 'c2', 'C3', '25x25x15', '63/73', '+50g'])(
     'reads nothing beside “%s”', (word) => {
@@ -17,7 +29,8 @@ describe('packageIn', () => {
     },
   );
   it('takes only a count for what holds things', () => {
-    for (const thing of ['Copos', 'Taças', 'Caixa bolo', 'Sacos', 'Garrafas', 'Forminhas', 'Moldes', 'Cups', 'Boxes', 'Стакани', 'Коробки']) {
+    for (const thing of ['Copos', 'Copo', 'Taça', 'Caixa bolo', 'Sacos', 'Garrafa', 'Forminhas', 'Formas', 'Moldes', 'Verrines', 'Pote', 'Cuvetes',
+      'Ramekins', 'Tigela', 'Balde', 'Cups', 'Glass', 'Boxes', 'Bags', 'Bowl', 'Стакани', 'Коробки', 'Баночки']) {
       expect(packageIn(`${thing} 200ml`)).toBeNull();
       expect(packageIn(`${thing} 1 kg`)).toBeNull();
       expect(packageIn(`${thing} 6 x 1 L`)).toBeNull();
@@ -54,19 +67,19 @@ function dice(seed: number) {
 
 const LANGUAGES = {
   portuguese: {
-    words: ['Farinha', 'Açúcar', 'Leite', 'Manteiga', 'Chocolate', 'Mimosa', 'Continente', 's/ sal', 'p/ bater', 'em pó', 'de amêndoa', 'fino', 'UHT', 'M/G', 'biológico'],
+    words: ['Farinha', 'Açúcar', 'Leite', 'Manteiga', 'Chocolate', 'Mimosa', 'Continente', 's/ sal', 'em pó', 'de amêndoa', 'fino', 'UHT', 'M/G', 'biológico'],
     kg: ['kg', 'KG', 'Kg.', 'quilos', 'quilo'], g: ['g', 'gr', 'G', 'gramas'], ml: ['ml', 'ML'], L: ['L', 'l', 'lt', 'litros'], piece: ['un', 'un.', 'unidades'],
-    dozen: 'dúzias', numbers: ['dois', 'três', 'meia', 'doze', 'meio'], several: ['pack', 'saquetas', 'cx', 'folhas'],
+    dozen: 'dúzias', numbers: ['dois', 'três', 'meia', 'doze', 'meio'], several: ['pack', 'saquetas', 'cx', 'folhas'], links: ['para', 'p/', 'rende', 'até'],
   },
   english: {
     words: ['Flour', 'Sugar', 'Milk', 'Butter', 'dark', 'chocolate', 'unsalted', 'Lidl', 'free range', 'self-raising', 'organic', 'fine', 'w/ salt'],
     kg: ['kg', 'KG', 'kilo'], g: ['g', 'grams', 'G'], ml: ['ml', 'mL'], L: ['L', 'litre', 'l'], piece: ['pcs', 'pieces'],
-    dozen: 'dozen', numbers: ['two', 'three', 'half', 'twelve', 'one'], several: ['pack', 'sachets', 'pk', 'sheets'],
+    dozen: 'dozen', numbers: ['two', 'three', 'half', 'twelve', 'one'], several: ['pack', 'sachets', 'pk', 'sheets'], links: ['for', 'makes'],
   },
   ukrainian: {
     words: ['Борошно', 'Цукор', 'Молоко', 'Масло', 'в/г', 'Сільпо', 'пшеничне', 'дрібний', 'домашнє', 'чорний', 'шоколад', 'без солі'],
     kg: ['кг', 'КГ', 'кг.'], g: ['г', 'гр', 'Г'], ml: ['мл', 'МЛ'], L: ['л', 'Л', 'літра'], piece: ['шт', 'шт.'],
-    dozen: 'десятки', numbers: ['два', 'три', 'пів', 'п’ять', 'півтора'], several: ['уп', 'пакетики', 'стіки'],
+    dozen: 'десятки', numbers: ['два', 'три', 'пів', 'п’ять', 'півтора'], several: ['уп', 'пакетики', 'стіки'], links: ['на', 'до', 'з'],
   },
 } as const;
 
@@ -99,6 +112,7 @@ describe.each(Object.entries(LANGUAGES))('names put together at random, in %s', 
     () => ({ text: `${roll.of([20, 33, 70, 82.5, 3.6])}${roll.of(['%', ' %'])}` }),
     () => ({ text: roll.of(['T55', 'T65', 'W2', '25 cm', '20x20 cm', '8 mm', '00']) }),
     // Could mean anything.
+    () => ({ text: roll.of(language.links), doubt: true }),
     () => ({ text: String(roll.of([2, 6, 12, 55, 100, 2026, 0.5])), doubt: true }),
     () => ({ text: roll.of(language.numbers), doubt: true }),
     () => ({ text: `${roll.of(language.several)}${roll.below(9) + 2}`, doubt: true }),
@@ -114,7 +128,7 @@ describe.each(Object.entries(LANGUAGES))('names put together at random, in %s', 
       for (let more = roll.of([0, 1, 1, 1, 2, 2, 3]); more > 0; more -= 1) parts.splice(roll.below(parts.length + 1), 0, roll.of(PARTS)());
       const name = parts.map(({ text }) => text).join(roll.of([' ', ' ', '  ', ', ']));
       const sizes = parts.flatMap(({ size }) => size ?? []);
-      const only = sizes.length === 1 && !parts.some(({ doubt }) => doubt) ? sizes[0]! : null;
+      const only = sizes.length === 1 && !parts.some(({ doubt }) => doubt) ? parts.at(-1)!.size ?? null : null;
       const found = packageIn(name);
       if (only) clear += 1;
       if (found) {
@@ -144,6 +158,9 @@ describe.each(Object.entries(LANGUAGES))('names put together at random, in %s', 
         const thousands = /^\d{1,3}\.\d{3}$/.test(text) && (found.unit === 'g' || found.unit === 'ml');
         return Number(thousands ? text.replace('.', '') : text.replace(',', '.'));
       });
+      // Behind the last number there is only its unit.
+      const tail = name.slice(name.search(/\d\D*$/) + 1).match(/\p{L}+/gu) ?? [];
+      if (said.length > 0) expect(tail.length, `“${name}” was read as ${found.amount} ${found.unit}`).toBeLessThanOrEqual(3);
       const factor = said.length <= 2 ? said.reduce((product, value) => product * value, 1) : Number.NaN;
       const word = said.length === 0 ? [0.5, 1.5, 1] : [1];
       // Two numbers only count as a product when the name says "x".

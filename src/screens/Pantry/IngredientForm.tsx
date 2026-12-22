@@ -9,6 +9,7 @@
 // shell tells her. When the panel closes the focus goes back to what opened it: to put it
 // elsewhere, do so in an effect of what `onSaved` adds.
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { useLocation } from 'wouter';
 import { dropForm, keepForm, knownForm } from '../../data/forms';
 import { useAccount, useSave, useWorkspace, type SaveOutcome } from '../../data/store';
@@ -159,8 +160,13 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
       else close();
       return;
     }
-    // She may not have left the name yet.
+    // She may not have left the name yet. A package that comes from it now is shown to her first.
     const now = withPackage(typed, stored);
+    if (now.fromName && now.fromName !== typed.fromName) {
+      flushSync(() => setTyped(now));
+      refs.amount.current?.focus();
+      return;
+    }
     const values = valuesOf(now, stored);
     const wrong = errorsOf(values);
     setTyped(now);
@@ -221,11 +227,13 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
     return { cakes: lines.filter((some) => some.length > 0).length, units: [...new Set(lines.flat().map((line) => unitText(line.unit)))] };
   };
 
-  // The phone's "next" key goes to the next empty field. When all are filled it saves.
+  // The phone's "next" key goes to the next empty field, and to a package that comes from the name:
+  // one more press confirms it. When all are filled it saves.
   const following = (field: Fields): Fields | undefined => {
     const order: Fields[] = ['name', 'price', 'amount', 'note'];
     const empty = {
-      name: name.trim() === '', price: price === null, amount: amount === null || unit === null, note: !stored && note.trim() === '',
+      name: name.trim() === '', price: price === null, note: !stored && note.trim() === '',
+      amount: amount === null || unit === null || typed.fromName?.amount === true,
     };
     return order.slice(order.indexOf(field) + 1).find((other) => empty[other]);
   };
