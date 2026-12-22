@@ -243,6 +243,32 @@ test.describe('toasts', () => {
     await expect(shown(page, 'Deleted')).toHaveCount(0);
   });
 
+  test('an Undo raised while a problem shows waits until it was readable for four seconds', async ({ page }) => {
+    await button(page, 'Page problem').click();
+    await page.clock.fastForward(1000);
+    await button(page, 'Page undo').click();
+    await expect(shown(page, 'Not saved')).toBeVisible();
+    await expect(undo(page)).toHaveCount(0);
+    await page.clock.fastForward(2800);
+    await expect(shown(page, 'Not saved')).toBeVisible();
+    await page.clock.fastForward(300);
+    await expect(shown(page, 'Deleted')).toBeVisible();
+    await expect(shown(page, 'Not saved')).toHaveCount(0);
+    // And it still has all its own time.
+    await page.clock.fastForward(9800);
+    await expect(undo(page)).toBeVisible();
+    await page.clock.fastForward(300);
+    await expect(undo(page)).toHaveCount(0);
+  });
+
+  test('a problem already read makes way for Undo at once', async ({ page }) => {
+    await button(page, 'Page problem').click();
+    await page.clock.fastForward(4500);
+    await button(page, 'Page undo').click();
+    await expect(shown(page, 'Deleted')).toBeVisible();
+    await expect(shown(page, 'Not saved')).toHaveCount(0);
+  });
+
   test('it moves into an open sheet, keeps its time and can be used there', async ({ page }) => {
     await button(page, 'Page undo').click();
     await page.clock.fastForward(8000);
@@ -341,6 +367,12 @@ test.describe('number field', () => {
       await expect(slow).toHaveValue('12,5');
       await page.waitForTimeout(100);
     }
+  });
+
+  test('a new reset key drops what she typed, also when the value was already empty', async ({ page }) => {
+    await field(page, 'Reset').fill('abc');
+    await button(page, 'Reset field').click();
+    await expect(field(page, 'Reset')).toHaveValue('');
   });
 });
 

@@ -1,4 +1,10 @@
-import { useRef, useState, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
+// A number she types, with a comma or a dot.
+//
+// The field is not a plain controlled input: what she typed stays on screen while
+// `value` only echoes it (also late), and is replaced when `value` changes to
+// anything else. To put the field back when `value` may not change (it is null
+// already and the text is wrong), change `resetKey`.
+import { useRef, useState, type InputHTMLAttributes, type Key, type ReactNode, type Ref } from 'react';
 import { inputText, parseNumber } from '../domain/format';
 import { Field } from './Field';
 import styles from './NumberField.module.css';
@@ -31,19 +37,25 @@ export interface NumberFieldProps
   error?: ReactNode;
   /** Enter, or the keyboard's "next" or "done" key: name it with `enterKeyHint`. */
   onEnter?: () => void;
+  /** Change it to show `value` again, dropping whatever she typed. */
+  resetKey?: Key;
   /** The large price field. */
   big?: boolean;
   ref?: Ref<HTMLInputElement>;
 }
 
 export function NumberField({
-  label, value, onChange, onEnter, unit, hint, error, big, className, ...input
+  label, value, onChange, onEnter, resetKey, unit, hint, error, big, className, ...input
 }: NumberFieldProps) {
   const focusing = useRef(false);
   // What she typed stays on screen until the value is changed from outside.
   // `sent` holds what was reported and may still come back as `value`.
   const [state, setState] = useState<Typing>({ seen: value, typed: null, sent: [] });
-  if (!Object.is(state.seen, value)) {
+  const [reset, setReset] = useState(resetKey);
+  if (!Object.is(reset, resetKey)) {
+    setReset(resetKey);
+    setState({ seen: value, typed: null, sent: [] });
+  } else if (!Object.is(state.seen, value)) {
     const back = state.sent.findIndex((sent) => Object.is(sent.value, value));
     const same = state.typed !== null && isNumberOrEmpty(state.typed) && Object.is(parseNumber(state.typed), value);
     setState(back >= 0 || same

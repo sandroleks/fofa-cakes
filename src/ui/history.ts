@@ -1,6 +1,10 @@
 // The app's use of the browser's history, so that Android's back button always
 // goes to the previous screen, and closes an open sheet first.
 //
+// To move between screens use wouter's <Link> or useLocation (or `navigate`
+// below). Never call history.pushState yourself: nothing would be redrawn, and
+// the count of sheet steps kept here would be lost.
+//
 // Each screen is one history entry, and each open sheet one more on top of it.
 // The entry says how many sheet steps deep it is; this module keeps that equal
 // to the number of sheets that are open. Which screen is drawn is kept here too.
@@ -58,24 +62,30 @@ history.scrollRestoration = 'manual';
 
 /** Cakes, Pantry and Menu sit side by side: between them there is no forward or back. */
 const TABS = ['/', '/pantry', '/menu'];
+/** Where each of them was scrolled to, however she comes back to it. */
+const tabScrolled = new Map<string, number>();
+
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 type Direction = 'forward' | 'back' | 'none';
 
-/** Draws the screen the history now points at. */
-function draw(direction: Direction) {
+/** Draws the screen the history now points at. `moved`: the browser has already shown it moving. */
+function draw(direction: Direction, moved = false) {
   const next = { path: window.location.pathname, screen: screenKey() };
   if (next.path === current.path && next.screen === current.screen) return;
   const sideways = TABS.includes(next.path) && TABS.includes(current.path);
   scrolled.set(current.screen, window.scrollY);
+  if (TABS.includes(current.path)) tabScrolled.set(current.path, window.scrollY);
   current = next;
-  const top = direction === 'back' ? scrolled.get(next.screen) ?? 0 : 0;
+  // Back finds the screen as she left it; a tab does so from anywhere.
+  const top = (direction === 'back' ? scrolled.get(next.screen) : tabScrolled.get(next.path)) ?? 0;
   const show = () => {
     drawnPath = window.location.pathname;
     listeners.forEach((listener) => listener());
   };
 
-  const moves = direction !== 'none' && typeof document.startViewTransition === 'function'
-    && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const moves = direction !== 'none' && !moved
+    && typeof document.startViewTransition === 'function' && !reducedMotion();
   if (moves) {
     document.documentElement.dataset.direction = sideways ? 'sideways' : direction;
     const transition = document.startViewTransition(() => {
@@ -91,7 +101,7 @@ function draw(direction: Direction) {
   }
 }
 
-window.addEventListener('popstate', () => {
+window.addEventListener('popstate', (event) => {
   if (travelling) {
     travelling = false;
   } else if (depth() > layers.length) {
@@ -100,7 +110,8 @@ window.addEventListener('popstate', () => {
   } else {
     closeSheets(depth());
   }
-  draw('back');
+  // Android's and iOS's back gestures may have animated the change themselves.
+  draw('back', event.hasUAVisualTransition);
   while (!travelling && waiting.length > 0) waiting.shift()!();
 });
 
@@ -111,9 +122,31 @@ export interface NavigateOptions {
   replace?: boolean;
 }
 
-/** Opens a screen. Open sheets close, and leave no step behind. */
+/** Closes the sheets and goes to the top, leaving history as it was before them. */
+function toTop() {
+  const sheets = depth();
+  closeSheets(0);
+  const scroll = () => window.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' });
+  if (sheets > 0) {
+    waiting.unshift(scroll);
+    travelBack(sheets);
+  } else {
+    scroll();
+  }
+}
+
+/**
+ * Opens a screen. Open sheets close, and leave no step behind. Opening the screen
+ * she is already on adds nothing: it goes to its top.
+ */
 export function navigate(to: string | URL, { replace = false }: NavigateOptions = {}): void {
   whenArrived(() => {
+    const target = new URL(to, window.location.href);
+    const { pathname, search, hash } = window.location;
+    if (target.pathname === pathname && target.search === search && target.hash === hash) {
+      toTop();
+      return;
+    }
     // The new screen may take the lowest sheet's step; a replaced one may not.
     const extra = replace ? depth() : depth() - 1;
     closeSheets(0);
@@ -122,8 +155,6 @@ export function navigate(to: string | URL, { replace = false }: NavigateOptions 
       if (replace) history.replaceState({ inApp, key }, '', to);
       else if (depth() > 0) history.replaceState({ inApp: true, key: newKey() }, '', to);
       else history.pushState({ inApp: true, key: newKey() }, '', to);
-      // Tapping the page she is on takes her to its top.
-      if (!replace && window.location.pathname === current.path) window.scrollTo(0, 0);
       draw(replace ? 'none' : 'forward');
     };
     if (extra > 0) {

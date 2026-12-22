@@ -46,5 +46,18 @@
   .place { bottom: 24px; left: calc(var(--side) + 12px); }
 }
 
-/* Over a sheet it sits at the top of the screen, above the panel. */
-.place.inSheet { top: calc(env(safe-area-inset-top) + 8px); bottom: auto; left: 12px; }
+/*
+ * Over a sheet it sits at the top of the screen, and takes its own room there, so
+ * that the panel below can never be covered. The room for an ordinary message is
+ * always kept, so nothing moves when one arrives; only a longer one makes a tall
+ * panel shorter.
+ */
+.place.inSheet {
+  position: static;
+  flex: none;
+  align-self: stretch;
+  min-height: calc(88px + env(safe-area-inset-top));
+  padding: calc(env(safe-area-inset-top) + 8px) 12px 8px;
+}
+/* Very large text scrolls rather than push the panel off the screen. */
+.inSheet .text { max-height: 40dvh; overflow-y: auto; }

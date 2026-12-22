@@ -11,9 +11,24 @@
   background: var(--page);
 }
 .bar.sub { top: 0; padding-top: calc(10px + env(safe-area-inset-top)); }
-.bar[data-collapsed] { box-shadow: 0 1px 0 var(--line); }
+/*
+ * The bar is up: as much room under its buttons as over them. Painted below the
+ * bar rather than added to it, so nothing on the page moves.
+ */
+.bar[data-collapsed]::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: 6px;
+  background: inherit;
+  box-shadow: 0 1px 0 var(--line);
+}
+/* The row is 44 px high, and so are the actions in it. */
+.bar .actions button { min-height: var(--tap); }
 /* A button that stays on screen needs no scrolling to be reached. */
-.bar button { scroll-margin-top: -68px; }
+.bar button { scroll-margin-top: -74px; }
 .row { display: flex; align-items: center; gap: 8px; height: var(--tap); }
 /* Lines the arrow and the icons up with the text. */
 .row > button:first-child { margin-left: -8px; }

@@ -38,6 +38,11 @@
 .item[aria-current] { color: var(--accent); font-weight: 700; }
 .item[aria-current] .pill { background: var(--pink); color: var(--text); }
 
+/* Only hidden, so that nothing else on the page moves. */
+@media (max-width: 1023.98px) {
+  .nav[data-away] { visibility: hidden; }
+}
+
 @media (min-width: 1024px) {
   .nav {
     top: 0;
