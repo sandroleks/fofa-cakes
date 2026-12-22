@@ -22,13 +22,16 @@ export function contained(change: Change): string[] {
 }
 
 /**
- * Whether a failed change no longer matters once `newer` has an outcome. For anything
- * but a cake the whole row is replaced each time, so the newest one is what she wants.
+ * Whether a failed change no longer matters once `newer` has an outcome. For an
+ * ingredient that depends on what it changed: see `unanswered`.
  */
 export function supersedes(newer: Entry, older: Entry): boolean {
   if (!older.failed || rowOf(newer.change) !== rowOf(older.change)) return false;
   if (newer.change.type === 'cake') return contained(newer.change).includes(older.id);
-  return older.change.type !== 'cake' && older.order < newer.order;
+  if (older.change.type === 'cake' || older.order >= newer.order) return false;
+  // Bringing it back says nothing about a value that she had changed.
+  if (newer.change.type === 'restore') return older.change.type === 'remove' || older.change.type === 'restore';
+  return !(newer.change.type === 'ingredient' && older.change.type === 'ingredient');
 }
 
 /** Another device changed the price too, or deleted the cake. Both go to `keepMine`; `mine` to `giveUp`. */
@@ -43,36 +46,82 @@ export interface PriceQuestion {
 export const putOn = (theirs: Cake, change: CakeChange): CakeChange =>
   ({ ...change, cake: { ...theirs, myPrice: change.cake.myPrice }, merged: true });
 
+type IngredientChange = Extract<Change, { type: 'ingredient' }>;
+
+/**
+ * What she can change of an ingredient, and what of it belongs together. A price says
+ * nothing without its package: hers on theirs would make every cake wrong.
+ */
+type Part = readonly (keyof Ingredient)[];
+const PARTS: readonly Part[] = [['name'], ['note'], ['price', 'amount', 'unit']];
+
+const same = (a: Ingredient, b: Ingredient, part: Part) => part.every((key) => {
+  const [x, y] = [a[key], b[key]];
+  return typeof x === 'string' && typeof y === 'string' ? x.trim() === y.trim() : x === y;
+});
+const differing = (a: Ingredient, b: Ingredient) => PARTS.filter((part) => !same(a, b, part));
+/** `to`, with these parts of `of`. */
+const withParts = (to: Ingredient, of: Ingredient, parts: readonly Part[]): Ingredient =>
+  ({ ...to, ...Object.fromEntries(parts.flat().map((key) => [key, of[key]])) });
+
 /** Everything she can edit is equal, and both are deleted or neither. Null is "not there". */
 export function sameIngredient(a: Ingredient | null, b: Ingredient | null): boolean {
   if (!a || !b) return a === b;
-  return a.name.trim() === b.name.trim() && sameCost(a, b) && a.note.trim() === b.note.trim() && a.checkedOn === b.checkedOn
-    && (a.deletedAt === null) === (b.deletedAt === null);
+  return differing(a, b).length === 0 && a.checkedOn === b.checkedOn && (a.deletedAt === null) === (b.deletedAt === null);
 }
-
-/** A price says nothing without its package. */
-const sameCost = (a: Ingredient, b: Ingredient) => a.price === b.price && a.amount === b.amount && a.unit === b.unit;
 
 /**
  * What she changed of an ingredient, on top of what the other device has. `clash`: both
- * changed the same thing, or it was deleted there, so she has to choose. A price and a
- * package count as the same thing: hers on theirs would make every cake wrong.
+ * changed the same part, or it was deleted there, so she has to choose.
  */
 export function onIngredient(item: Ingredient, from: Ingredient, theirs: Ingredient): { item: Ingredient; clash: boolean } {
-  let clash = theirs.deletedAt !== null && from.deletedAt === null;
-  /** Whether hers goes in. */
-  const hers = (same: (a: Ingredient, b: Ingredient) => boolean) => {
-    if (same(item, from)) return false;
-    if (!same(theirs, from) && !same(theirs, item)) clash = true;
-    return true;
-  };
-  const merged = { ...theirs, deletedAt: null };
-  if (hers((a, b) => a.name.trim() === b.name.trim())) merged.name = item.name;
-  if (hers((a, b) => a.note.trim() === b.note.trim())) merged.note = item.note;
-  if (hers(sameCost)) Object.assign(merged, { price: item.price, amount: item.amount, unit: item.unit });
+  const hers = differing(item, from);
+  const clash = (theirs.deletedAt !== null && from.deletedAt === null)
+    || hers.some((part) => !same(theirs, from, part) && !same(theirs, item, part));
   // The day of the check goes with the price, and is never a question.
-  if (item.checkedOn !== from.checkedOn) merged.checkedOn = item.checkedOn;
-  return { item: merged, clash };
+  const { checkedOn } = item.checkedOn === from.checkedOn ? theirs : item;
+  return { item: { ...withParts(theirs, item, hers), checkedOn, deletedAt: null }, clash };
+}
+
+/** The parts of a failed change that she would lose. */
+function atStake({ change, failed }: Entry): readonly Part[] {
+  const { item, from, compares } = change as IngredientChange;
+  // `onIngredient` has put only hers on theirs.
+  const theirs = compares && failed?.kind === 'changed-elsewhere' ? failed.theirs as Ingredient | null : null;
+  const other = theirs ?? from;
+  return other ? differing(item, other) : PARTS;
+}
+
+/**
+ * The next change to the row was made on top of one that has failed. It takes over where
+ * that one started, so that it speaks for both.
+ */
+export function startOver(next: Change, failed: Entry): Change {
+  const { change } = failed;
+  if (!('from' in next) || !('from' in change)) return next;
+  if (change.type !== 'ingredient' || !change.from || !next.from) return { ...next, from: change.from } as Change;
+  // Only for the parts it has from that one. The rest is as she saw it, perhaps from the
+  // other device, or in the first moment after a start, before the older one was there.
+  const from = next.from as Ingredient;
+  const built = atStake(failed).filter((part) => same(from, change.item, part));
+  return { ...next, from: withParts(from, change.from, built) } as Change;
+}
+
+/**
+ * What is left of the question about a failed change, once a newer change to the same
+ * ingredient has an outcome. She has answered it only for what she has changed since.
+ * Null when nothing is left.
+ */
+export function unanswered(older: Entry, newer: Change): Change | null {
+  const { change, failed } = older;
+  if (change.type !== 'ingredient' || newer.type !== 'ingredient' || !newer.from) return null;
+  const open = atStake(older);
+  const since = differing(newer.item, newer.from);
+  const left = open.filter((part) => !since.includes(part));
+  if (left.length === 0) return null;
+  if (left.length === open.length) return change;
+  const stored = failed?.kind === 'changed-elsewhere' ? failed.theirs as Ingredient | null : change.from;
+  return { ...change, item: withParts(change.item, stored ?? change.item, open.filter((part) => !left.includes(part))) };
 }
 
 /**

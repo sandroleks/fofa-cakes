@@ -14,7 +14,7 @@ import { sameCake } from '../domain/recipe';
 import { bareCake, type Cake, type Ingredient, type Settings, type ShownCake } from '../domain/types';
 import type { Result } from './changes';
 import {
-  contained, isPrice, onIngredient, putOn, rebased, sameIngredient, supersedes, type CakeChange,
+  contained, isPrice, onIngredient, putOn, rebased, sameIngredient, startOver, supersedes, unanswered, type CakeChange,
 } from './conflicts';
 import { confirm, lay, rowOf, type Change, type Kind } from './layers';
 import type { Entry, Failure, Finished, Outbox } from './outbox';
@@ -74,6 +74,8 @@ interface Item extends Entry {
   /** Settles when it has been written to this phone, or can't be. */
   written: Promise<unknown>;
   callers: ((outcome: SaveOutcome) => void)[];
+  /** As she made it, before it was put on what the other device has. */
+  wanted?: Change;
   taker?: Taker;
 }
 
@@ -304,6 +306,7 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
         const { change } = item;
         // The question is only about what she changed, and so is her answer.
         if (outcome.kind === 'changed-elsewhere' && change.type === 'ingredient' && change.compares && change.from && outcome.theirs) {
+          item.wanted ??= change;
           item.change = { ...change, item: onIngredient(change.item, change.from, outcome.theirs as Ingredient).item };
         }
         await fail(item, outcome);
@@ -316,6 +319,7 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
   /** What she changed goes on what the other device has. It is sent once more, unless they chose the same. */
   async function rebase(item: Item, change: Change, theirs: Cake | Ingredient): Promise<void> {
     await accept(item, { kind: 'changed-elsewhere', theirs });
+    item.wanted ??= item.change;
     item.change = change;
     const isThere = change.type === 'cake' ? (theirs as Cake).myPrice === change.cake.myPrice
       : change.type === 'ingredient' && sameIngredient(theirs as Ingredient, change.item);
@@ -362,7 +366,7 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     const mine = cakeOf(item);
     if (failure.kind === 'changed-elsewhere') await accept(item, failure);
     item.failed = { ...failure, draft: false };
-    if (failure.kind === 'refused') startOver(item);
+    takeOver(item);
     emit();
     if (!discarded) {
       await keep(item);
@@ -379,10 +383,11 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
   }
 
   /** The next change to the row started from a value that never arrived. It takes over the one before. */
-  function startOver(item: Item) {
+  function takeOver(item: Item) {
     const next = queue.find((other) => other.order > item.order && !other.failed && rowOf(other.change) === rowOf(item.change));
-    if (!next || !('from' in next.change) || !('from' in item.change)) return;
-    next.change = { ...next.change, from: item.change.from } as Change;
+    if (!next || !('from' in next.change)) return;
+    next.change = startOver(next.change, item);
+    next.fresh = false;
     next.written = write(next);
   }
 
@@ -399,6 +404,16 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     const older = new Set(queue.filter((other) => supersedes(item, other)).map((other) => other.id));
     /** Where the drafts came from that are gone already. Dropping them again could hit a newer one. */
     let dropped: string[] = [];
+    for (const other of queue) {
+      if (!other.failed || other.order >= item.order || other.change.type !== 'ingredient' || rowOf(other.change) !== rowOf(change)) continue;
+      if (change.type !== 'ingredient') continue;
+      const left = unanswered(other, item.wanted ?? change);
+      if (!left) older.add(other.id);
+      else if (left !== other.change) {
+        other.change = left;
+        await write(other);
+      }
+    }
     if (change.type === 'cake') {
       const { cake } = change;
       contained(change).forEach((id) => older.add(id));
@@ -449,6 +464,14 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     }));
     added.filter(({ failed }) => failed).forEach(problems.remember);
     if (added.length > 0) queue.forEach((item) => { item.fresh = false; });
+    if (!ready) {
+      // What she did since the start comes last, also when the phone's clock says otherwise.
+      let last = Math.max(0, ...added.map((item) => item.order));
+      for (const item of queue.filter((other) => other.order <= last)) {
+        item.order = last += 1;
+        item.written = write(item);
+      }
+    }
     queue = [...added, ...queue].sort((a, b) => a.order - b.order);
     emit();
     const damaged = await Promise.all(stored.broken.filter(isNew).map(async ({ id, name, cake }) => {
