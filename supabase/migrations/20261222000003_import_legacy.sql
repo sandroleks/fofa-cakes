@@ -8,6 +8,16 @@ declare
   v_new_cakes uuid[];
   v_ingredients integer;
 begin
+  -- Checked before anything is written, so a bad file changes nothing.
+  if jsonb_typeof(p_data -> 'ingredients') is distinct from 'array'
+     or jsonb_typeof(p_data -> 'cakes') is distinct from 'array'
+     or exists (
+       select 1 from jsonb_array_elements(p_data -> 'cakes') c
+       where jsonb_typeof(c -> 'lines') is distinct from 'array'
+     ) then
+    raise exception 'invalid_import' using errcode = '22023';
+  end if;
+
   insert into public.settings (hourly_rate, box, energy, delivery, markup, menu_title)
   select s.hourly_rate, s.box, s.energy, s.delivery, s.markup, s.menu_title
   from jsonb_populate_record(null::public.settings, p_data -> 'settings') s
@@ -25,7 +35,8 @@ begin
       box, energy, delivery, labour_hours, markup, my_price, position
     )
     select c.legacy_id, c.name, c.type, c.tin_cm, c.description, c.weight_label, c.on_menu,
-           c.box, c.energy, c.delivery, c.labour_hours, c.markup, c.my_price, r.ordinality
+           c.box, c.energy, c.delivery, c.labour_hours, c.markup, c.my_price,
+           (select coalesce(max(k.position), 0) from public.cakes k) + r.ordinality
     from jsonb_array_elements(p_data -> 'cakes') with ordinality r
     cross join lateral jsonb_populate_record(null::public.cakes, r.value) c
     on conflict (user_id, legacy_id) do nothing
