@@ -2077,7 +2077,7 @@ Use exact addresses, not `fofa-cost-*.vercel.app`: anyone can register a matchin
 2. Sign in with a Google account that isn't in `private.members`. Add it as a Google test user first, or Google itself blocks it and the test proves nothing. Expected: "This Fofa is private."
 3. In Supabase → Authentication → Sign In / Providers, turn off "Allow new users to sign up" once Oksana has signed in for the first time. Then try one more new Google account, also added as a test user, and write down what happens: Supabase's docs don't say whether this setting covers Google. If the person comes back to a plain sign-in screen, add a message for the error in the address.
 4. Run the Security Advisor in the Supabase dashboard. Expected: no errors about these tables.
-5. Run `scripts/check-access.sql` from task 8 in the SQL Editor. Expected: it finishes without an error. It stops with one if anyone has more access than they should.
+5. Run `scripts/check-access.sql` from task 8 in the SQL Editor. Expected: it finishes without an error. It stops with one if anyone has more access than they should. (On 2026-12-22, right after the tables were created, the same facts were checked with read-only queries and matched.)
 
 ---
 
@@ -2179,12 +2179,22 @@ do $$
 declare
   found text;
 begin
-  select string_agg(format('%s can %s %s', grantee, privilege_type, table_name), ', ') into found
-  from information_schema.role_table_grants
-  where table_schema = 'public' and (
-    grantee in ('PUBLIC', 'anon', 'service_role')
-    or (grantee = 'authenticated' and privilege_type not in ('SELECT', 'INSERT', 'UPDATE')
-        and not (table_name = 'cake_ingredients' and privilege_type = 'DELETE'))
+  -- Reads the permissions themselves. The information_schema views hide
+  -- whatever the current login isn't part of, so they could pass by accident.
+  select string_agg(format('%s can %s %s', g.who, g.privilege, g.name), ', ') into found
+  from (
+    select coalesce(r.rolname, 'everyone') as who, a.privilege_type as privilege, c.relname as name
+    from pg_class c
+    cross join lateral aclexplode(c.relacl) a
+    left join pg_roles r on r.oid = a.grantee
+    where c.relkind in ('r', 'v', 'm', 'p')
+      and c.relnamespace in ('public'::regnamespace, 'private'::regnamespace)
+  ) g
+  where g.who <> 'postgres' and not (
+    g.who = 'authenticated' and (
+      (g.name in ('settings', 'ingredients', 'cakes') and g.privilege in ('SELECT', 'INSERT', 'UPDATE'))
+      or (g.name = 'cake_ingredients' and g.privilege in ('SELECT', 'INSERT', 'DELETE'))
+    )
   );
   if found is not null then raise exception 'Too much access: %', found; end if;
 
