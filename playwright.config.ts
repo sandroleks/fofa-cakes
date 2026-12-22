@@ -12,7 +12,9 @@ const out = 'node_modules/.fofa-e2e';
 
 export default defineConfig({
   testDir: 'tests/e2e',
-  workers: 1,
+  // Every test makes its own account, so they can run side by side.
+  fullyParallel: true,
+  workers: 4,
   // No service worker may answer in place of the server or the test.
   use: { baseURL: origin, serviceWorkers: 'block' },
   projects: [
