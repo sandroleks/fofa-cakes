@@ -131,6 +131,34 @@ describe('a waiting ingredient change', () => {
   });
 });
 
+describe('an ingredient, with the value she started from', () => {
+  it('never overwrites a price this phone hasn’t heard of, also not with Undo', async () => {
+    const { client, saver, flour, now, texts } = await twoDevices();
+    const mine = { ...flour, price: 0.99 };
+    expect(await saver.ingredient(mine, flour)).toMatchObject({ kind: 'saved' });
+    await saveIngredient(client, { ...flour, price: 1.29 });
+    expect(await saver.ingredient(flour, mine)).toMatchObject({ kind: 'refused' });
+    expect((await now()).ingredients[0]!.price).toBe(1.29);
+    expect(texts()).toEqual([expect.stringMatching(/is now 1,29\s€, changed on another device\. Yours was 0,89\s€\.$/)]);
+    await saver.insist(saver.reports()[0]!.id);
+    await expect.poll(async () => (await now()).ingredients[0]!.price).toBe(0.89);
+  });
+
+  it('keeps what the other device changed about the rest', async () => {
+    const { client, saver, flour, now, texts } = await twoDevices();
+    await saveIngredient(client, { ...flour, name: 'Flour T55', note: 'Mill' });
+    expect(await saver.ingredient({ ...flour, price: 0.99 }, flour)).toMatchObject({ kind: 'saved' });
+    expect((await now()).ingredients[0]).toMatchObject({ name: 'Flour T55', note: 'Mill', price: 0.99 });
+    expect(texts()).toEqual([]);
+  });
+
+  it('adds a new one', async () => {
+    const { saver, flour, now } = await twoDevices();
+    expect(await saver.ingredient({ ...flour, id: randomUUID(), name: 'Butter' }, null)).toMatchObject({ kind: 'saved' });
+    expect((await now()).ingredients.map((item) => item.name)).toEqual(['Butter', 'Flour']);
+  });
+});
+
 describe('waiting settings', () => {
   it('are written over the ones she saw, and not over newer ones', async () => {
     const { client, saver, waits, again, now, texts } = await twoDevices();

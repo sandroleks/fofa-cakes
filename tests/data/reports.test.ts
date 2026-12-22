@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Change } from '../../src/data/layers';
 import type { Failure } from '../../src/data/outbox';
-import { reportOf } from '../../src/data/reports';
+import { brokenReport, reportOf } from '../../src/data/reports';
+import { newCake } from '../../src/domain/recipe';
 import { DEFAULT_SETTINGS, type Ingredient, type Settings } from '../../src/domain/types';
 
 const flour: Ingredient = {
@@ -21,6 +22,26 @@ const price = (mine: Partial<Ingredient>, theirs?: Partial<Ingredient>) => {
 const costs = (mine: Partial<Settings>, theirs?: Partial<Settings>) =>
   report({ type: 'settings', settings: { ...DEFAULT_SETTINGS, ...mine }, from: DEFAULT_SETTINGS },
     theirs ? { kind: 'changed-elsewhere', theirs: { ...DEFAULT_SETTINGS, ...theirs } } : refused, 'Settings').text;
+
+describe('what a report is about', () => {
+  const lemon = { ...newCake('lemon', DEFAULT_SETTINGS), name: 'Lemon cake' };
+  it.each<[string, Change, string | undefined]>([
+    ['cake', { type: 'cake', cake: lemon }, 'lemon'],
+    ['price', { type: 'cake', cake: lemon, wasPrice: null }, 'lemon'],
+    ['ingredient', { type: 'ingredient', item: flour, from: null }, 'flour'],
+    ['settings', { type: 'settings', settings: DEFAULT_SETTINGS, from: DEFAULT_SETTINGS }, undefined],
+    ['remove', { type: 'remove', kind: 'ingredients', id: 'flour', from: flour }, 'flour'],
+    ['restore', { type: 'restore', kind: 'cakes', id: 'lemon' }, 'lemon'],
+  ])('is said apart from the text: %s', (what, change, about) => {
+    expect(report(change, refused, 'Name')).toMatchObject({ what, ...(about && { about }) });
+    expect(report(change, refused, 'Name').about).toBe(about);
+  });
+
+  it('also for what can’t be read any more', () => {
+    expect(brokenReport('1', 'Lemon cake', 'lemon')).toMatchObject({ what: 'unreadable', about: 'lemon', draftOf: 'lemon' });
+    expect(brokenReport('1', undefined).about).toBeUndefined();
+  });
+});
 
 describe('a refused change says what she would lose', () => {
   it.each([

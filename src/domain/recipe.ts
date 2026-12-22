@@ -87,6 +87,9 @@ export function canSave(errors: CakeErrors): boolean {
   return !errors.name && !errors.lines && Object.keys(errors.rows).length === 0 && !errors.other;
 }
 
+/** An emptied field holds NaN, which JavaScript never counts as equal, not even to itself. */
+const equal = (a: unknown, b: unknown) => a === b || (Number.isNaN(a) && Number.isNaN(b));
+
 /** Everything she can edit is equal. Ignores the version and the old id. */
 export function sameCake(a: Cake, b: Cake): boolean {
   const content = (cake: ShownCake) => {
@@ -96,12 +99,12 @@ export function sameCake(a: Cake, b: Cake): boolean {
   const x = content(a);
   const y = content(b);
   return (Object.keys(x) as (keyof typeof x)[]).every((key) =>
-    key === 'lines' ? sameLines(a.lines, b.lines) : x[key] === y[key]);
+    key === 'lines' ? sameLines(a.lines, b.lines) : equal(x[key], y[key]));
 }
 
 function sameLines(a: readonly CakeLine[], b: readonly CakeLine[]): boolean {
   return a.length === b.length && a.every((line, index) => {
     const other = b[index]!;
-    return line.ingredientId === other.ingredientId && line.amount === other.amount && line.unit === other.unit;
+    return line.ingredientId === other.ingredientId && equal(line.amount, other.amount) && line.unit === other.unit;
   });
 }

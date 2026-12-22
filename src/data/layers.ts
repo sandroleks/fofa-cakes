@@ -14,8 +14,8 @@ export type Change =
    * it has been put on the other device's newer cake.
    */
   | { type: 'cake'; cake: ShownCake; replaces?: string; wasPrice?: number | null; merged?: boolean }
-  /** `from` is null for a new one. */
-  | { type: 'ingredient'; item: Ingredient; from: Ingredient | null }
+  /** `from` is null for a new one. `compares`: it only ever goes over `from`, also the first time. */
+  | { type: 'ingredient'; item: Ingredient; from: Ingredient | null; compares?: boolean }
   | { type: 'settings'; settings: Settings; from: Settings }
   | { type: 'remove'; kind: Kind; id: string; from: ShownCake | Ingredient | null }
   /**
