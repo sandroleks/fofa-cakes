@@ -15,7 +15,8 @@ export function Totals({ ingredients, suggested, message }: {
     <>
       <div className={styles.room} />
       <section className={styles.bar} aria-label="So far" data-totals data-typing={typing || undefined}>
-        <div role="alert">{message && <p className={styles.message}>{message}</p>}</div>
+        {/* Always there, so that screen readers notice what appears inside. */}
+        <div aria-live="assertive">{message && <p role="alert" className={styles.message}>{message}</p>}</div>
         <dl className={styles.amounts}>
           <div>
             <dt>Ingredients so far</dt>
