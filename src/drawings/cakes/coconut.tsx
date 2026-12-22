@@ -1,5 +1,5 @@
 import { c } from '../palette';
-import { leaf, plate, put, round } from '../parts';
+import { halfCoconut, leaf, plate, round } from '../parts';
 import { drips } from '../shapes';
 
 /** Short curved flakes, scattered over the side by hand. */
@@ -27,16 +27,6 @@ export default () => (
     <ellipse cx={106} cy={66} rx={32} ry={7} fill={c.shadow} opacity={0.1} />
     {leaf(121, 40, 1.2, -14)}
     {leaf(80, 50, 1.05, 196, c.leafLight)}
-    {put(101, 44, 1.2, -12, (
-      <>
-        <path d="M-22-3C-22 12-12 21 0 21S22 12 22-3z" fill={c.husk} />
-        <path d="M22-3C22 12 12 21 0 21-2 21-4 20.8-6 20.2 6 18 14 9 15-3z" fill={c.huskDark} />
-        <path d="M-17 6l3 5M-9 9l2 6M1 11v6M-14 1l1 3M8 8l-1 5" stroke={c.shell} strokeWidth={1.4} strokeLinecap="round" />
-        <ellipse cy={-3} rx={22} ry={11} fill={c.shell} />
-        <ellipse cy={-3} rx={19.5} ry={9} fill={c.white} />
-        <ellipse cx={0.5} cy={-1.5} rx={13.5} ry={5.5} fill={c.coconutShade} />
-        <path d="M-13-1.5C-12-6 10-7 14-1.5 8-4-6-4-13-1.5z" fill={c.coconutDark} />
-      </>
-    ))}
+    {halfCoconut(101, 44, 1.2, -12)}
   </>
 );
