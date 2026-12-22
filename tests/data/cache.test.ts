@@ -10,7 +10,7 @@ const client = (queries: number) => ({
     mutations: [],
     queries: Array.from({ length: queries }, () => ({
       queryHash: 'h', queryKey: ['workspace', 'a'],
-      state: { data: { cakes: [] }, status: 'error', error: {}, fetchStatus: 'fetching' },
+      state: { data: { settings: { hourlyRate: 1, box: 0, energy: 0, delivery: 0, markup: 0, menuTitle: 'Menu' }, ingredients: [], cakes: [] }, status: 'error', error: {}, fetchStatus: 'fetching' },
     })),
   },
 }) as never;
@@ -54,3 +54,22 @@ it('gives up on storage that never answers', async () => {
   await vi.advanceTimersByTimeAsync(3000);
   expect(await answer).toBe('nothing');
 });
+
+const copy = (data: unknown) => JSON.stringify({
+  timestamp: 1, buster: '2',
+  clientState: { mutations: [], queries: [{ queryHash: 'h', queryKey: ['workspace', 'a'], state: { data } }] },
+});
+const settings = { hourlyRate: 1, box: 0, energy: 0, delivery: 0, markup: 0, menuTitle: 'M' };
+for (const [what, stored] of [
+  ['another shape', copy({ cakes: 'none' })],
+  ['a cake without its lines', copy({ settings, ingredients: [], cakes: [{ id: 'c', name: 'C' }] })],
+  ['no state at all', '{"timestamp":1}'],
+  ['something that isn’t JSON', '{oops'],
+] as const) {
+  it(`drops a copy with ${what}`, async () => {
+    const persister = cachePersister('a');
+    await set('fofa-cache/a', stored);
+    expect(await persister.restoreClient()).toBeUndefined();
+    expect(await get('fofa-cache/a')).toBeUndefined();
+  });
+}
