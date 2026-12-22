@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { amountText, inputText, parseNumber, unitPriceText } from '../../src/domain/format';
-import { canAddToPantry, searchByName } from '../../src/domain/search';
+import { canAddToPantry, findIn, searchByName } from '../../src/domain/search';
 import type { Ingredient } from '../../src/domain/types';
 
 const item = (name: string, deletedAt: string | null = null): Ingredient => ({
@@ -13,7 +13,35 @@ describe('searchByName', () => {
     expect(searchByName(pantry, 'flo').map((found) => found.name)).toEqual(['Flour T55', 'Rice flour', 'Cornflour']);
   });
   it('ignores accents and capitals', () => expect(searchByName(pantry, 'ACUC')[0]!.name).toBe('Açúcar'));
+  it('looks for each word on its own, in any order', () => {
+    const cakes = [item('Chocolate and raspberry'), item('Raspberry tart'), item('Dark chocolate')];
+    const names = (query: string) => searchByName(cakes, query).map((found) => found.name);
+    expect(names('raspberry choc')).toEqual(['Chocolate and raspberry']);
+    expect(names('choc  RASP')).toEqual(['Chocolate and raspberry']);
+    expect(names('choc lemon')).toEqual([]);
+    expect(names('chocolate')).toEqual(['Chocolate and raspberry', 'Dark chocolate']);
+  });
   it('finds everything for an empty query', () => expect(searchByName(pantry, ' ')).toHaveLength(5));
+});
+
+describe('findIn', () => {
+  const found = (name: string, query: string) => findIn(name, query).map((at) => name.slice(...at));
+  it('finds the part that matches, accents or not', () => {
+    expect(found('Bolo de limão', 'limao')).toEqual(['limão']);
+    expect(found('Bolo de lima\u0303o', 'limao')).toEqual(['lima\u0303o']);
+    expect(found('Bolo de limão', 'LI')).toEqual(['li']);
+  });
+  it('finds each word on its own, in the order of the name', () => {
+    expect(found('Chocolate and raspberry', 'raspberry choc')).toEqual(['Choc', 'raspberry']);
+  });
+  it('joins parts that touch or overlap', () => {
+    expect(found('Chocolate', 'choc chocol')).toEqual(['Chocol']);
+  });
+  it('prefers the start of a word', () => expect(findIn('Cornflour or flour', 'flo')).toEqual([[13, 16]]));
+  it('is empty without a match or a query', () => {
+    expect(findIn('Tiramisu', 'lemon')).toEqual([]);
+    expect(findIn('Tiramisu', ' ')).toEqual([]);
+  });
 });
 
 describe('canAddToPantry', () => {

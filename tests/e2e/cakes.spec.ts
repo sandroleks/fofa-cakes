@@ -5,7 +5,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { saveCake } from '../../src/data/saveCake';
 import { loadWorkspace } from '../../src/data/workspace';
 import { LEGACY_STORAGE_KEY } from '../../src/import/legacy';
-import { expireSession, kept } from './device';
+import { expireSession, kept, onDevice } from './device';
 import { expect, seed, test } from './session';
 
 const CAKE = 'Basque cheesecake';
@@ -14,6 +14,11 @@ const SAVE = '**/rest/v1/rpc/save_cake';
 const row = (page: Page, name = CAKE) => page.getByRole('main').getByRole('link').filter({ hasText: name });
 const field = (page: Page) => page.getByLabel('What will you charge?');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+/** The suggested prices. The one in use is pressed. */
+const chip = (page: Page, name: string) => page.getByRole('group', { name: 'Suggested' }).getByRole('button', { name, exact: true });
+const inUse = (page: Page) => page.getByRole('group', { name: 'Suggested' }).getByRole('button', { pressed: true });
+const panel = (page: Page) => page.getByRole('region', { name: 'What you keep' });
+const SAVED = 'Price saved';
 const main = (page: Page) => page.getByRole('main');
 const h1 = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });
 const find = (page: Page) => page.getByRole('searchbox', { name: 'Find a cake' });
@@ -32,6 +37,21 @@ async function addCakes(client: SupabaseClient, names: string[]) {
     name, type: 'cake', box: 1.5, energy: 0.8, delivery: 0, labour_hours: 1 + (index % 7) / 2, markup: 60, position: index + 10,
   })));
   if (error) throw error;
+}
+
+/** Counts the prices that are sent. */
+function countSaves(page: Page) {
+  const count = { saves: 0 };
+  page.on('request', (request) => { if (request.url().includes('save_cake') && request.method() === 'POST') count.saves += 1; });
+  return count;
+}
+
+/** Prices are sent, and answered only once the gate opens. */
+async function hold(page: Page) {
+  let open = () => {};
+  const opened = new Promise<void>((done) => { open = done; });
+  await page.route(SAVE, async (route) => { await opened; await route.continue().catch(() => {}); });
+  return { open };
 }
 
 async function open(page: Page, client: SupabaseClient, myPrice: number | null = null) {
@@ -56,31 +76,44 @@ async function checkPage(page: Page) {
 /** Another phone sets the price while this one shows the page. */
 const elsewhere = (client: SupabaseClient, value: number) => setPrice(client, value);
 
+async function deleteElsewhere(client: SupabaseClient) {
+  const { error } = await client.from('cakes').update({ deleted_at: new Date().toISOString() }).eq('name', CAKE);
+  if (error) throw error;
+}
+
+/** She looks at the app again, and it reads everything anew. */
+async function refresh(page: Page) {
+  const read = page.waitForResponse('**/rest/v1/cakes*');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+  await read;
+  await page.waitForTimeout(300);
+}
+
 test.describe('on every size', () => {
-  test('the list shows each price and what she keeps', async ({ her: { page, client } }) => {
+  test('the list shows each cake with its drawing, its price and what she keeps', async ({ her: { page, client } }) => {
     await seed(client, 'sample');
     await page.goto('/');
     await expect(row(page)).toContainText('64,89 €');
-    await expect(row(page)).toContainText('You keep 24,33 €');
+    // The shown price less the shown cost: 64,89 − 40,55.
+    await expect(row(page)).toContainText('You keep 24,34 €');
+    await expect(row(page).locator('svg')).toBeVisible();
     await expect(find(page)).toHaveCount(0);
+    await expect(page.getByRole('group', { name: 'Show' })).toHaveCount(0);
     await checkPage(page);
   });
 
-  test('a cake shows its suggested price and its costs', async ({ her: { page, client } }) => {
+  test('a cake shows its suggested price and its costs, the largest first', async ({ her: { page, client } }) => {
     await open(page, client);
     await expect(field(page)).toHaveValue('64,89');
-    await expect(main(page)).toContainText('This is the suggested price.');
-    await expect(button(page, 'Use this')).toHaveCount(0);
-    await expect(main(page)).toContainText('18 cm tin');
-    await expect(main(page)).toContainText('It costs you 40,55 €');
-    await expect(main(page)).toContainText('You keep 24,33 €');
-    const cost = (name: string) => page.getByRole('term').filter({ hasText: name }).locator('xpath=following-sibling::dd[1]');
-    await expect(cost('Ingredients')).toHaveText('8,25 €');
-    await expect(cost('Box and energy')).toHaveText('2,30 €');
-    await expect(cost('Your time, 2,5 h')).toHaveText('30,00 €');
-    await expect(cost('Total cost')).toHaveText('40,55 €');
-    await expect(cost('Delivery')).toHaveCount(0);
-    await expect(main(page)).toContainText('Your time is already counted in the costs.');
+    await expect(main(page)).toContainText('Cheesecake, 18 cm tin');
+    await expect(inUse(page)).toHaveText(['64,89 €']);
+    await expect(chip(page, '65 €')).toHaveAttribute('aria-pressed', 'false');
+    await expect(panel(page)).toContainText('You keep 24,34 €');
+    await expect(panel(page).getByRole('img', { name: 'You keep 38 percent of the price' })).toBeVisible();
+    const costs = page.getByRole('region', { name: 'What it costs you' });
+    await expect(costs.getByRole('term')).toHaveText(['Your time, 2,5 h', 'Ingredients', 'Box and energy', 'Total cost']);
+    await expect(costs.getByRole('definition')).toHaveText(['30,00 €', '8,25 €', '2,30 €', '40,55 €']);
+    await expect(costs).toContainText('Your time is already counted in the costs.');
     await checkPage(page);
 
     await page.getByRole('link', { name: 'Edit recipe' }).click();
@@ -90,21 +123,25 @@ test.describe('on every size', () => {
     await expect(field(page)).toBeVisible();
   });
 
-  test('forty cakes with long names stay solid', async ({ her: { page, client } }) => {
+  test('forty cakes with long names stay lined up', async ({ her: { page, client } }) => {
     const names = Array.from({ length: 40 }, (_, i) =>
       `${i + 1} ${['Chocolate and raspberry layer cake with pistachio cream', 'Bolo de cenoura com cobertura de chocolate', 'Supercalifragilisticexpialidocious-Geburtstagstorte', 'Tiramisu'][i % 4]}`);
     await addCakes(client, names);
     await page.goto('/');
     const rows = main(page).getByRole('link');
     await expect(rows).toHaveCount(40);
-    const bad = await rows.evaluateAll((links) => links.filter((link) => {
-      const amounts = [...link.querySelectorAll('[data-amount]')].map((amount) => amount.getBoundingClientRect());
-      const price = amounts.at(-1)!;
-      const name = link.querySelector('[data-name]')!.getBoundingClientRect();
-      return link.getBoundingClientRect().height < 76 || price.height > 40 || name.right > price.left
-        || price.right > window.innerWidth - 16 || link.scrollWidth > link.clientWidth;
-    }).map((link) => link.textContent));
-    expect(bad).toEqual([]);
+    const cards = await rows.evaluateAll((links) => links.map((link) => {
+      const card = link.getBoundingClientRect();
+      const box = (what: string) => link.querySelector(what)!.getBoundingClientRect();
+      const [name, price, bar] = [box('[data-name]'), box('[data-price]'), box('[data-share]')];
+      return {
+        name: Math.round(name.left - card.left), price: Math.round(card.right - price.right), bar: Math.round(bar.left - card.left),
+        fits: link.scrollWidth <= link.clientWidth && card.right <= window.innerWidth && price.height < 40 && price.top >= name.bottom,
+      };
+    }));
+    expect(cards.filter((card) => !card.fits)).toEqual([]);
+    // Names, prices and bars line up from card to card.
+    for (const edge of ['name', 'price', 'bar'] as const) expect(new Set(cards.map((card) => card[edge])).size).toBe(1);
     await checkPage(page);
 
     // She comes back to where she was.
@@ -149,23 +186,39 @@ test.describe('on every size', () => {
     await checkPage(page);
   });
 
-  test('a cake changed on another device asks which price to use', async ({ her: { page, client } }) => {
+  test('a price changed on another device too: she chooses between the two prices', async ({ her: { page, client } }) => {
     await open(page, client);
     for (const [choice, mine, theirs, ends] of [
-      ['Keep my version', '65', 70, 65],
-      ['Use the other version', '66', 71, 71],
+      ['Keep 72,00 €', '72', 70, 72],
+      ['Use 71,00 €', '66', 71, 71],
     ] as const) {
       await field(page).fill(mine);
       await elsewhere(client, theirs);
       await field(page).press('Enter');
       const sheet = page.getByRole('dialog', { name: 'This cake was changed on another device' });
-      await expect(sheet).toContainText(`${mine},00 €`);
-      await expect(sheet).toContainText(`${theirs},00 €`);
+      await expect(sheet).toContainText('Other changes on that device stay.');
+      await expect(sheet.getByRole('button', { name: `Keep ${mine},00 €`, exact: true })).toBeVisible();
+      await expect(sheet.getByRole('button', { name: `Use ${theirs},00 €`, exact: true })).toBeVisible();
       await checkPage(page);
-      await sheet.getByRole('button', { name: choice }).click();
+      await sheet.getByRole('button', { name: choice, exact: true }).click();
       await expect(sheet).toHaveCount(0);
       await expect(field(page)).toHaveValue(`${ends},00`);
       await expect.poll(() => price(client)).toBe(ends);
+    }
+  });
+
+  test('the message about a saved price covers no button', async ({ her: { page, client } }) => {
+    await open(page, client);
+    await field(page).fill('72');
+    await field(page).press('Enter');
+    const undo = button(page, 'Undo');
+    await expect(undo).toBeVisible();
+    const toast = (await undo.locator('..').boundingBox())!;
+    for (const control of [page.getByRole('link', { name: 'Edit recipe' }), field(page), chip(page, '64,89 €'), chip(page, '65 €')]) {
+      const box = (await control.boundingBox())!;
+      const apart = box.y + box.height <= toast.y || box.y >= toast.y + toast.height
+        || box.x + box.width <= toast.x || box.x >= toast.x + toast.width;
+      expect(apart).toBe(true);
     }
   });
 });
@@ -181,20 +234,20 @@ test.describe('the price', () => {
     await field(page).tap();
     await page.keyboard.type('65');
     await page.keyboard.press('Enter');
-    await expect(main(page)).toContainText('You keep 24,45 €');
-    await expect(page.getByRole('status')).toContainText('Price saved');
+    await expect(panel(page)).toContainText('You keep 24,45 €');
+    await expect(page.getByRole('status')).toContainText(SAVED);
     await expect(field(page)).toHaveValue('65,00');
     await expect(field(page)).not.toBeFocused();
+    await expect(inUse(page)).toHaveText(['65 €']);
     expect(await price(client)).toBe(65);
     await button(page, 'Undo').click();
     await expect(field(page)).toHaveValue('64,89');
-    await expect(main(page)).toContainText('This is the suggested price.');
+    await expect(inUse(page)).toHaveText(['64,89 €']);
     await expect.poll(() => price(client)).toBeNull();
   });
 
   test('leaving the field saves too, and only a change is saved', async ({ her: { page, client } }) => {
-    let saves = 0;
-    page.on('request', (request) => { if (request.url().includes('save_cake')) saves += 1; });
+    const count = countSaves(page);
     await open(page, client, 65);
     for (const same of ['65', '65,00', '65.0']) {
       await field(page).fill(same);
@@ -203,48 +256,61 @@ test.describe('the price', () => {
     }
     await field(page).focus();
     await field(page).blur();
-    expect(saves).toBe(0);
+    expect(count.saves).toBe(0);
     await field(page).fill('70');
     await field(page).blur();
-    await expect(page.getByText('Price saved')).toBeVisible();
-    expect(saves).toBe(1);
+    await expect(page.getByText(SAVED)).toBeVisible();
+    expect(count.saves).toBe(1);
     expect(await price(client)).toBe(70);
   });
 
-  test('everything follows each digit, and nothing is saved before she is done', async ({ her: { page, client } }) => {
-    let saves = 0;
-    page.on('request', (request) => { if (request.url().includes('save_cake')) saves += 1; });
+  test('a dot before three digits separates thousands', async ({ her: { page, client } }) => {
     await open(page, client);
-    const share = () => page.locator('[data-share]').evaluate((bar) =>
-      Math.round((bar.firstElementChild!.getBoundingClientRect().width / bar.getBoundingClientRect().width) * 100));
+    for (const [text, value, shown] of [['1.200', 1200, '1200,00'], ['1.234,50', 1234.5, '1234,50']] as const) {
+      await field(page).fill(text);
+      await field(page).press('Enter');
+      await expect(field(page)).toHaveValue(shown);
+      await expect.poll(() => price(client)).toBe(value);
+    }
+  });
+
+  test('everything follows each digit, and nothing is saved before she is done', async ({ her: { page, client } }) => {
+    const count = countSaves(page);
+    await open(page, client);
+    const ring = () => page.locator('[data-ring]').evaluate((part) => {
+      const { strokeDasharray, strokeDashoffset } = getComputedStyle(part);
+      return Math.round((1 - parseFloat(strokeDashoffset) / parseFloat(strokeDasharray)) * 100);
+    });
+    await expect.poll(ring).toBe(38);
     await field(page).tap();
     await page.keyboard.type('8');
-    await expect(main(page)).toContainText('You lose 32,55 €');
-    await expect.poll(share).toBe(100);
+    await expect(panel(page)).toContainText('You lose 32,55 €');
+    await expect.poll(ring).toBe(0);
+    await expect(inUse(page)).toHaveCount(0);
     await page.keyboard.type('0');
-    await expect(main(page)).toContainText('You keep 39,45 €');
-    await expect.poll(share).toBe(50);
+    await expect(panel(page)).toContainText('You keep 39,45 €');
+    await expect.poll(ring).toBe(49);
     await page.keyboard.type(',5');
-    await expect(main(page)).toContainText('You keep 39,95 €');
+    await expect(panel(page)).toContainText('You keep 39,95 €');
     await field(page).fill('');
-    await expect(main(page)).toContainText('You keep 24,33 €');
+    await expect(panel(page)).toContainText('You keep 24,34 €');
     await field(page).fill('80');
-    expect(saves).toBe(0);
+    expect(count.saves).toBe(0);
     expect(await price(client)).toBeNull();
     // Back without leaving the field first: what she typed counts.
     await page.goBack();
     await expect(row(page)).toContainText('80,00 €');
     await expect(row(page)).toContainText('You keep 39,45 €');
-    await expect(page.getByText('Price saved')).toBeVisible();
+    await expect(page.getByText(`${CAKE}: price saved`)).toBeVisible();
     expect(await price(client)).toBe(80);
-    expect(saves).toBe(1);
+    expect(count.saves).toBe(1);
   });
 
   test('a price below the costs says what she loses, on both screens', async ({ her: { page, client } }) => {
     await open(page, client);
     await field(page).fill('30');
     await field(page).press('Enter');
-    await expect(main(page)).toContainText('You lose 10,55 €');
+    await expect(panel(page)).toContainText('You lose 10,55 €');
     await expect(main(page)).not.toContainText('You keep');
     await checkPage(page);
     await button(page, 'Back').click();
@@ -253,7 +319,7 @@ test.describe('the price', () => {
     await checkPage(page);
   });
 
-  test('what can’t be a price is explained after she leaves, and not saved', async ({ her: { page, client } }) => {
+  test('what can’t be a price is explained after she leaves, shows no result, and isn’t saved', async ({ her: { page, client } }) => {
     await open(page, client, 65);
     for (const wrong of ['0', 'abc', '-5']) {
       await field(page).fill(wrong);
@@ -262,22 +328,25 @@ test.describe('the price', () => {
       await expect(page.getByText('Enter a price above 0 €.')).toBeVisible();
       await expect(field(page)).toHaveValue(wrong);
       await expect(field(page)).toHaveAttribute('aria-invalid', 'true');
-      await expect(main(page)).toContainText('You keep 24,45 €');
+      await expect(panel(page)).toHaveAttribute('data-keep', 'unknown');
+      await expect(panel(page)).not.toContainText(/\d/);
+      await expect(inUse(page)).toHaveCount(0);
       expect(await price(client)).toBe(65);
     }
     await checkPage(page);
-    await button(page, 'Use this').click();
+    await chip(page, '64,89 €').click();
     await expect(page.getByText('Enter a price above 0 €.')).toHaveCount(0);
     await expect(field(page)).toHaveValue('64,89');
+    await expect(panel(page)).toContainText('You keep 24,34 €');
     await expect.poll(() => price(client)).toBeNull();
   });
 
-  test('“Use this” and an empty field return to the suggested price', async ({ her: { page, client } }) => {
-    await open(page, client, 65);
-    await expect(main(page)).toContainText('Suggested: 64,89 €');
-    await button(page, 'Use this').click();
+  test('the suggested chip and an empty field return to the suggested price', async ({ her: { page, client } }) => {
+    await open(page, client, 72);
+    await expect(inUse(page)).toHaveCount(0);
+    await chip(page, '64,89 €').click();
     await expect(field(page)).toHaveValue('64,89');
-    await expect(main(page)).toContainText('This is the suggested price.');
+    await expect(inUse(page)).toHaveText(['64,89 €']);
     await expect.poll(() => price(client)).toBeNull();
 
     await field(page).fill('70');
@@ -289,98 +358,181 @@ test.describe('the price', () => {
     await expect.poll(() => price(client)).toBeNull();
   });
 
-  test('a round price is one tap away, also while she types', async ({ her: { page, client } }) => {
-    let saves = 0;
-    page.on('request', (request) => { if (request.url().includes('save_cake')) saves += 1; });
+  test('a round price is one tap away, also while she types, and the row keeps its shape', async ({ her: { page, client } }) => {
+    const count = countSaves(page);
     await open(page, client);
-    await button(page, 'Round to 65 €').click();
+    const shape = async () => Promise.all(['64,89 €', '65 €'].map(async (name) => {
+      const { x, width } = (await chip(page, name).boundingBox())!;
+      return [Math.round(x), Math.round(width)];
+    }));
+    const before = await shape();
+    await chip(page, '65 €').click();
     await expect(field(page)).toHaveValue('65,00');
-    await expect(main(page)).toContainText('You keep 24,45 €');
+    await expect(panel(page)).toContainText('You keep 24,45 €');
+    await expect(inUse(page)).toHaveText(['65 €']);
     await expect.poll(() => price(client)).toBe(65);
-    await expect(button(page, 'Round to 65 €')).toHaveCount(0);
-    await expect(button(page, 'Use this')).toBeVisible();
+    expect(await shape()).toEqual(before);
 
     await field(page).fill('70');
+    expect(await shape()).toEqual(before);
     await field(page).press('Enter');
     await expect.poll(() => price(client)).toBe(70);
-    saves = 0;
+    count.saves = 0;
     await field(page).tap();
     await page.keyboard.type('9');
-    await button(page, 'Round to 65 €').tap();
+    await chip(page, '65 €').tap();
     await expect(field(page)).toHaveValue('65,00');
     await expect(field(page)).not.toBeFocused();
     await expect.poll(() => price(client)).toBe(65);
-    expect(saves).toBe(1);
+    expect(count.saves).toBe(1);
+  });
+
+  test('by keyboard, the focus stays on the chip she used', async ({ her: { page, client } }) => {
+    await open(page, client);
+    await chip(page, '65 €').focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => price(client)).toBe(65);
+    await expect(chip(page, '65 €')).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(chip(page, '64,89 €')).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect.poll(() => price(client)).toBeNull();
+    await expect(chip(page, '64,89 €')).toBeFocused();
+  });
+
+  test('Escape brings the old price back', async ({ her: { page, client } }) => {
+    const count = countSaves(page);
+    await open(page, client, 72);
+    for (const text of ['80', 'abc', '']) {
+      await field(page).fill(text);
+      await page.keyboard.press('Escape');
+      await expect(field(page)).toHaveValue('72,00');
+      await expect(panel(page)).toContainText('You keep 31,45 €');
+    }
+    await field(page).blur();
+    await expect(field(page)).toHaveValue('72,00');
+    expect(count.saves).toBe(0);
   });
 
   test('a save without an answer keeps the price on screen and claims nothing', async ({ her: { page, client } }) => {
     await open(page, client);
-    let answer = () => {};
-    const held = new Promise<void>((done) => { answer = done; });
-    await page.route(SAVE, async (route) => { await held; await route.continue(); });
+    const gate = await hold(page);
     await field(page).fill('65');
     await field(page).press('Enter');
-    await expect(main(page)).toContainText('You keep 24,45 €');
+    await expect(panel(page)).toContainText('You keep 24,45 €');
     await page.waitForTimeout(1500);
-    await expect(page.getByText('Price saved')).toHaveCount(0);
+    await expect(page.getByText(SAVED)).toHaveCount(0);
     await expect(field(page)).toHaveValue('65,00');
     await button(page, 'Back').click();
     await expect(row(page)).toContainText('65,00 €');
-    answer();
-    await expect(page.getByText('Price saved')).toBeVisible();
+    gate.open();
+    // She is no longer on the cake, so the message names it.
+    await expect(page.getByText(`${CAKE}: price saved`)).toBeVisible();
     expect(await price(client)).toBe(65);
   });
 
-  test('two quick prices are not a conflict with herself', async ({ her: { page, client } }) => {
+  test('the message names the cake once she has left it', async ({ her: { page, client } }) => {
+    await open(page, client);
+    await field(page).fill('65');
+    await field(page).press('Enter');
+    await expect(page.getByText(SAVED, { exact: true })).toBeVisible();
+    await button(page, 'Back').click();
+    await expect(page.getByText(`${CAKE}: price saved`, { exact: true })).toBeVisible();
+    await button(page, 'Undo').click();
+    await expect(row(page)).toContainText('64,89 €');
+    await expect.poll(() => price(client)).toBeNull();
+  });
+
+  test('two quick prices are not a conflict with herself, and only the last one says it is saved', async ({ her: { page, client } }) => {
     await open(page, client);
     await page.route(SAVE, async (route) => { await new Promise((done) => setTimeout(done, 600)); await route.continue(); });
     await field(page).fill('65');
     await field(page).press('Enter');
-    await field(page).fill('7');
-    await expect(page.getByText('Price saved')).toBeVisible();
     await field(page).fill('70');
     await field(page).press('Enter');
-    await expect.poll(() => price(client)).toBe(70);
+    let early = false;
+    await expect.poll(async () => {
+      early ||= (await price(client)) !== 70 && await page.getByText(SAVED).isVisible();
+      return price(client);
+    }, { intervals: [50] }).toBe(70);
+    expect(early).toBe(false);
+    await expect(page.getByText(SAVED)).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(field(page)).toHaveValue('70,00');
   });
 
-  test('a refused price goes back, with the reason', async ({ her: { page, client } }) => {
+  for (const how of ['taps', 'taps, with the second save on its way']) {
+    test(`Undo drops a half-typed price and never ends in a false conflict: she ${how}`, async ({ her: { page, client } }) => {
+      await open(page, client);
+      await field(page).fill('65');
+      await field(page).press('Enter');
+      await expect(page.getByText(SAVED)).toBeVisible();
+      const gate = how === 'taps' ? null : await hold(page);
+      await field(page).fill('70');
+      // The second save leaves at the last moment before her tap.
+      if (gate) await field(page).press('Enter');
+      await button(page, 'Undo').tap();
+      await expect(field(page)).toHaveValue('64,89');
+      await expect(panel(page)).toContainText('You keep 24,34 €');
+      gate?.open();
+      await expect.poll(async () => (await stored(client)).version).toBeGreaterThanOrEqual(gate ? 4 : 3);
+      await expect.poll(() => price(client)).toBeNull();
+      // Long enough for a late answer to do harm.
+      await page.waitForTimeout(500);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page.getByRole('alert')).toHaveCount(0);
+      await expect(page.getByText(SAVED)).toHaveCount(0);
+      await expect(field(page)).toHaveValue('64,89');
+      expect(await price(client)).toBeNull();
+    });
+  }
+
+  test('a refused price goes back, with the reason, and leaves nothing behind', async ({ her: { page, client, account } }) => {
     await open(page, client);
     await page.route(SAVE, (route) => route.fulfill({
       status: 400, contentType: 'application/json', body: JSON.stringify({ code: '23514', message: 'refused' }),
     }));
     await field(page).fill('65');
     await field(page).press('Enter');
-    await expect(page.getByRole('alert')).toContainText('Couldn’t save. Nothing was changed.');
+    await expect(page.getByRole('alert')).toHaveText(['Couldn’t save. Nothing was changed.']);
     await expect(field(page)).toHaveValue('64,89');
-    await expect(main(page)).toContainText('You keep 24,33 €');
-    await expect(page.getByText('Price saved')).toHaveCount(0);
+    await expect(panel(page)).toContainText('You keep 24,34 €');
+    await expect(page.getByText(SAVED)).toHaveCount(0);
+    await expect.poll(async () => (await onDevice(page)).includes(`${account.id}/${(await stored(client)).id}/`)).toBe(false);
   });
 
-  test('a change on another device that arrives while she types is not overwritten', async ({ her: { page, client } }) => {
+  test('a price changed elsewhere while she types is not overwritten', async ({ her: { page, client } }) => {
     await open(page, client);
     await field(page).fill('65');
     await elsewhere(client, 70);
-    const read = page.waitForResponse('**/rest/v1/cakes*');
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
-    await read;
-    await page.waitForTimeout(300);
+    await refresh(page);
     await expect(field(page)).toHaveValue('65');
     await field(page).press('Enter');
     await expect(page.getByRole('dialog', { name: 'This cake was changed on another device' })).toBeVisible();
     // Closing it without a choice keeps what is stored, and says how to get hers back.
     await page.keyboard.press('Escape');
+    await expect(page.getByText('Kept 70,00 €')).toBeVisible();
     await expect(field(page)).toHaveValue('70,00');
     await button(page, 'Undo').click();
     await expect(field(page)).toHaveValue('65,00');
     await expect.poll(() => price(client)).toBe(65);
   });
 
+  test('when only something else was changed elsewhere, both changes stay and nothing is asked', async ({ her: { page, client } }) => {
+    await open(page, client);
+    await field(page).fill('65');
+    const { error } = await client.from('cakes').update({ labour_hours: 3 }).eq('name', CAKE);
+    expect(error).toBeNull();
+    await field(page).press('Enter');
+    await expect(page.getByText(SAVED)).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(panel(page)).toContainText('You keep 18,45 €');
+    expect(await stored(client)).toMatchObject({ myPrice: 65, labourHours: 3 });
+  });
+
   test('a cake deleted on another device can be brought back with her price', async ({ her: { page, client } }) => {
     await open(page, client);
-    const { error } = await client.from('cakes').update({ deleted_at: new Date().toISOString() }).eq('name', CAKE);
-    expect(error).toBeNull();
+    await deleteElsewhere(client);
     await field(page).fill('65');
     await field(page).press('Enter');
     const sheet = page.getByRole('dialog', { name: 'This cake was deleted on another device' });
@@ -389,27 +541,81 @@ test.describe('the price', () => {
     await expect.poll(async () => (await stored(client))?.myPrice).toBe(65);
   });
 
+  test('bringing a deleted cake back never fails without a word', async ({ her: { page, client } }) => {
+    await open(page, client);
+    await deleteElsewhere(client);
+    await field(page).fill('65');
+    await field(page).press('Enter');
+    await page.route('**/rest/v1/cakes*', (route) => (route.request().method() === 'PATCH'
+      ? route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: '42501', message: 'no' }) })
+      : route.continue()));
+    await page.getByRole('dialog').getByRole('button', { name: 'Bring it back' }).click();
+    await expect(page.getByRole('alert')).toContainText(`Couldn’t bring back ${CAKE}.`);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
   test('offline the price can be read but not changed', async ({ her: { page, client }, context }) => {
     await open(page, client, 65);
     await context.setOffline(true);
     await expect(field(page)).toHaveAttribute('readonly');
-    await expect(button(page, 'Use this')).toBeDisabled();
+    await expect(chip(page, '64,89 €')).toBeDisabled();
     await expect(field(page)).toHaveValue('65,00');
     await context.setOffline(false);
     await expect(field(page)).toBeEditable();
   });
 
-  test('a price typed as the connection drops is kept, and saved when it returns', async ({ her: { page, client }, context }) => {
+  test('a price typed as the connection drops survives going back, and is sent when it returns', async ({ her: { page, client }, context }) => {
     await open(page, client);
     await field(page).fill('65');
     await context.setOffline(true);
     await expect(field(page)).toHaveAttribute('readonly');
     await field(page).blur();
-    await expect(main(page)).toContainText('Not saved yet. Check your connection and try again.');
-    await expect(field(page)).toHaveValue('65');
+    await expect(main(page)).toContainText('Not saved yet. Fofa keeps trying.');
+    await expect(field(page)).toHaveValue('65,00');
+    await button(page, 'Back').click();
+    await expect(row(page)).toContainText('65,00 €');
+    expect(await price(client)).toBeNull();
     await context.setOffline(false);
     await expect.poll(() => price(client)).toBe(65);
-    await expect(main(page)).not.toContainText('Not saved yet.');
+    await expect(page.getByText(`${CAKE}: price saved`)).toBeVisible();
+    await expect(row(page)).toContainText('65,00 €');
+  });
+
+  test('it also survives closing the app', async ({ her: { page, client }, context }) => {
+    await open(page, client);
+    await field(page).fill('65');
+    await context.setOffline(true);
+    await page.goBack();
+    await expect(row(page)).toContainText('65,00 €');
+    await expect.poll(async () => (await onDevice(page)).includes('"myPrice":65')).toBe(true);
+    await page.close();
+    await context.setOffline(false);
+    const next = await context.newPage();
+    await next.goto('/');
+    await expect.poll(() => price(client)).toBe(65);
+    await expect(row(next)).toContainText('65,00 €');
+  });
+
+  test('hiding the app saves the price she typed, but nothing that can’t be one', async ({ her: { page, client } }) => {
+    await open(page, client);
+    const hide = (state: string) => page.evaluate((visibility) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: visibility });
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+    }, state);
+    await field(page).fill('abc');
+    await hide('hidden');
+    await hide('visible');
+    await expect(page.getByText('Enter a price above 0 €.')).toHaveCount(0);
+    await field(page).fill('65');
+    await hide('hidden');
+    await expect.poll(() => price(client)).toBe(65);
+    await hide('visible');
+    // She can go on typing where she was.
+    await expect(field(page)).toBeFocused();
+    await expect(field(page)).toHaveValue('65');
+    await page.keyboard.type(',5');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => price(client)).toBe(65.5);
   });
 
   test('right after a start she can type before her session is confirmed', async ({ her: { page, client } }) => {
@@ -422,29 +628,109 @@ test.describe('the price', () => {
     await page.reload();
     await field(page).fill('65');
     await field(page).press('Enter');
-    await expect(main(page)).toContainText('You keep 24,45 €');
+    await expect(panel(page)).toContainText('You keep 24,45 €');
     await expect(main(page)).not.toContainText('Not saved yet.');
     expect(await price(client)).toBeNull();
     confirm();
-    await expect(page.getByText('Price saved')).toBeVisible();
+    await expect(page.getByText(SAVED)).toBeVisible();
     expect(await price(client)).toBe(65);
   });
 
-  test('with the keyboard open she sees the field and what she keeps', async ({ her: { page, client } }) => {
-    await open(page, client);
+  test('with the keyboard open on a small phone she sees the field and what she keeps', async ({ her: { page, client } }) => {
     await page.setViewportSize({ width: 360, height: 640 });
+    await open(page, client);
+    // Even before she types, the whole amount is above the buttons.
+    const amount = (await panel(page).locator('[data-amount]').boundingBox())!;
+    expect(amount.y + amount.height).toBeLessThanOrEqual((await page.locator('[data-actions]').boundingBox())!.y);
     await field(page).tap();
     // The keyboard takes its room from the page (interactive-widget=resizes-content).
-    await page.setViewportSize({ width: 360, height: 360 });
+    await page.setViewportSize({ width: 360, height: 340 });
     await page.keyboard.type('65');
-    const keep = main(page).getByText('You keep');
-    await expect.poll(async () => {
-      const box = (await keep.boundingBox())!;
-      return box.y + box.height <= 360;
-    }).toBe(true);
-    expect((await field(page).boundingBox())!.y).toBeGreaterThanOrEqual(54);
-    await expect(page.getByRole('link', { name: 'Edit recipe' })).toBeHidden();
+    const sees = async () => {
+      const bar = (await page.locator('[data-bar]').boundingBox())!;
+      const input = (await field(page).boundingBox())!;
+      const keep = (await panel(page).boundingBox())!;
+      return { field: input.y >= bar.y + bar.height, keep: keep.y + keep.height <= 340 };
+    };
+    await expect.poll(sees).toEqual({ field: true, keep: true });
+    await expect(page.locator('[data-actions]')).toBeHidden();
+    await checkPage(page);
+
+    // Also under a name that pushes both far down.
+    await page.setViewportSize({ width: 360, height: 640 });
+    await field(page).press('Enter');
+    const { error } = await client.from('cakes').update({ name: 'Three layer wedding cake with white chocolate, raspberries and pistachio cream' }).eq('name', CAKE);
+    expect(error).toBeNull();
+    await page.reload();
+    await field(page).tap();
+    await page.setViewportSize({ width: 360, height: 340 });
+    await expect.poll(sees).toEqual({ field: true, keep: true });
   });
+});
+
+test.describe('at twice the text size', () => {
+  test.beforeEach(({}, info) => {
+    test.skip(info.project.name !== 'phone', 'sets its own sizes');
+  });
+
+  /** Every text is inside the screen and inside its box, and the page doesn't scroll sideways. */
+  async function nothingCut(page: Page) {
+    // The page's own idea of its width grows with what sticks out.
+    const cut = await page.evaluate((screen) => {
+      const found: string[] = [];
+      if (document.documentElement.scrollWidth > screen) found.push('the page scrolls sideways');
+      for (const element of document.querySelectorAll<HTMLElement>('main *, [data-actions] *, header *')) {
+        // The filters scroll on their own, and the spoken amount is not drawn.
+        if (element.closest('[role=group][aria-label=Show], svg') || getComputedStyle(element).clipPath !== 'none') continue;
+        const own = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent!.trim() !== '');
+        const drawn = own || element.hasAttribute('data-text') || element instanceof HTMLInputElement;
+        if (!drawn) continue;
+        const { left, right, width } = element.getBoundingClientRect();
+        if (width === 0) continue;
+        const what = element.textContent || (element as HTMLInputElement).value || element.dataset.text;
+        const card = element.closest('section, main a')?.getBoundingClientRect();
+        if (left < 0 || right > (card?.right ?? screen) + 0.5) found.push(`outside: ${what}`);
+        if (element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).display !== 'inline') found.push(`too narrow: ${what}`);
+      }
+      return found;
+    }, page.viewportSize()!.width);
+    expect(cut).toEqual([]);
+  }
+
+  /** As Android's text size setting does: every text twice as large, nothing else. */
+  const enlarge = (page: Page) => page.evaluate(() => {
+    const sizes = [...document.querySelectorAll<HTMLElement>('body, body *')].map((element) =>
+      [element, parseFloat(getComputedStyle(element).fontSize)] as const);
+    for (const [element, size] of sizes) {
+      // The largest amounts and the name fit their letters to their room, which a fixed size would switch off.
+      const fitted = element.closest('[style*="--letters"]');
+      if (!fitted || (fitted.tagName === 'SECTION' && !element.closest('[data-amount]'))) element.style.fontSize = `${size * 2}px`;
+    }
+  });
+
+  for (const how of ['zoomed to 200 %, 195 px wide', 'with letters twice as large, 390 px wide']) {
+    test(`nothing is cut ${how}`, async ({ her: { page, client } }) => {
+      const zoomed = how.startsWith('zoomed');
+      if (zoomed) await page.setViewportSize({ width: 195, height: 422 });
+      const check = async () => {
+        if (!zoomed) await enlarge(page);
+        await nothingCut(page);
+      };
+      await seed(client, 'sample');
+      await addCakes(client, ['Chocolate and raspberry layer cake', 'Pavlova']);
+      await client.from('cakes').update({ my_price: 1234.5 }).eq('name', 'Pavlova');
+      await page.goto('/');
+      await expect(row(page, 'Pavlova')).toBeVisible();
+      await check();
+      for (const name of [CAKE, 'Pavlova']) {
+        await page.goto('/');
+        await row(page, name).click();
+        await expect(h1(page, name)).toBeVisible();
+        await page.waitForTimeout(400);
+        await check();
+      }
+    });
+  }
 });
 
 test.describe('the list', () => {
@@ -471,12 +757,92 @@ test.describe('the list', () => {
     await expect(find(page)).toHaveValue('limao');
     await expect(main(page).getByRole('link')).toHaveCount(1);
 
+    // Each word counts on its own.
+    await find(page).fill('limao bol');
+    await expect(row(page, 'Bolo de limão').locator('mark')).toHaveText(['Bol', 'limão']);
+
     await find(page).fill('xyz');
     await expect(page.getByText('No cake matches “xyz”.')).toBeVisible();
     await checkPage(page);
+    await button(page, 'Show all').click();
+    await expect(main(page).getByRole('link')).toHaveCount(9);
+    await expect(find(page)).toHaveValue('');
+    await find(page).fill('xyz');
     await button(page, 'Clear search').click();
     await expect(find(page)).toBeFocused();
     await expect(main(page).getByRole('link')).toHaveCount(9);
+  });
+
+  test('the filters show one type, stay while the app is open, and work together with the search', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await addCakes(client, ['Bolo de limão', 'Plum cake', 'Apple cake', 'Carrot cake', 'Opera', 'Lemon cake', 'Honey cake', 'Lemon mousse']);
+    await client.from('cakes').update({ type: 'dessert' }).eq('name', 'Lemon mousse');
+    await page.goto('/');
+    const filter = (name: string) => page.getByRole('group', { name: 'Show' }).getByRole('button', { name, exact: true });
+    const cards = main(page).getByRole('link');
+    await expect(filter('All')).toHaveAttribute('aria-pressed', 'true');
+    await expect(cards).toHaveCount(9);
+    await filter('Desserts').tap();
+    await expect(filter('Desserts')).toHaveAttribute('aria-pressed', 'true');
+    await expect(cards).toHaveCount(1);
+    await checkPage(page);
+
+    // Still there after a cake, and after another page.
+    await row(page, 'Lemon mousse').tap();
+    await expect(h1(page, 'Lemon mousse')).toBeVisible();
+    await page.goBack();
+    await expect(cards).toHaveCount(1);
+    await page.getByRole('link', { name: 'Pantry' }).tap();
+    await expect(h1(page, 'Pantry')).toBeVisible();
+    await page.getByRole('link', { name: 'Cakes', exact: true }).tap();
+    await expect(filter('Desserts')).toHaveAttribute('aria-pressed', 'true');
+
+    await find(page).fill('lemon');
+    await expect(cards).toHaveCount(1);
+    await filter('Cakes').tap();
+    await expect(cards).toHaveText([/^Lemon cake/]);
+    await filter('Cheesecakes').tap();
+    await expect(page.getByText('No cheesecake matches “lemon”.')).toBeVisible();
+    await button(page, 'Show all').tap();
+    await expect(cards).toHaveCount(9);
+    await expect(filter('All')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('the drawing and the name move to the cake and back, and nothing moves with less motion', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await page.addInitScript(() => {
+      const started: string[][] = [];
+      Object.assign(window, { started });
+      const original = document.startViewTransition?.bind(document);
+      if (!original) return;
+      const names = () => [...document.querySelectorAll('*')].map((element) => getComputedStyle(element).viewTransitionName);
+      document.startViewTransition = ((update: () => void) => {
+        const found: string[] = [];
+        started.push(found);
+        return original(() => {
+          const before = names();
+          update();
+          const after = names();
+          found.push(...['cover-picture', 'cover-title', 'cover-tint'].filter((name) =>
+            before.filter((other) => other === name).length === 1 && after.filter((other) => other === name).length === 1));
+        });
+      }) as typeof document.startViewTransition;
+    });
+    const started = () => page.evaluate(() => (window as unknown as { started: string[][] }).started);
+    await page.goto('/');
+    await row(page).tap();
+    await expect(field(page)).toBeVisible();
+    await button(page, 'Back').tap();
+    await expect(row(page)).toBeVisible();
+    const both = ['cover-picture', 'cover-title', 'cover-tint'];
+    await expect.poll(started).toEqual([both, both]);
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await row(page).tap();
+    await expect(field(page)).toBeVisible();
+    await field(page).fill('80');
+    await expect(panel(page).locator('[data-text]')).toHaveAttribute('data-text', /^39,45/);
+    expect(await started()).toHaveLength(2);
   });
 
   test('a row answers a press', async ({ her: { page, client } }) => {

@@ -1,63 +1,56 @@
 import { useWorkspace } from '../../data/store';
 import { eur } from '../../domain/format';
-import type { Cake } from '../../domain/types';
+import type { Cake, ShownCake } from '../../domain/types';
 import { Button } from '../../ui/Button';
+import { CakeTile } from '../../ui/CakePicture';
 import { Sheet } from '../../ui/Sheet';
 import styles from './ChangedElsewhere.module.css';
-import { Keep } from './Keep';
 
 export interface Conflict {
-  mine: Cake;
+  name: string;
+  /** The other device's cake, with her price. */
+  mine: ShownCake;
   /** Null when the cake was deleted on the other device. */
   theirs: Cake | null;
+  keepMine(mine: ShownCake): void;
 }
 
+/** Which price counts, when two devices changed it? */
 export function ChangedElsewhere({ conflict, onMine, onTheirs }: {
   conflict: Conflict | null;
   onMine: (conflict: Conflict) => void;
-  onTheirs: (conflict: Conflict) => void;
+  /** `result` says what counts now. Also called when she closes the panel. */
+  onTheirs: (conflict: Conflict, result: string) => void;
 }) {
-  const deleted = conflict !== null && conflict.theirs === null;
+  const { costOf } = useWorkspace();
+  if (!conflict) return null;
+  const { name, mine, theirs } = conflict;
+  const shown = (cake: Cake): string | null => {
+    const cost = costOf(cake);
+    return cake.myPrice !== null || cost.problems.length === 0 ? eur(cost.price) : null;
+  };
+  const other = theirs && shown(theirs);
+  const leave = () => onTheirs(conflict, other ? `Kept ${other}` : 'Kept the other version');
   return (
     <Sheet
-      title={deleted ? 'This cake was deleted on another device' : 'This cake was changed on another device'}
-      open={conflict !== null}
-      onClose={() => { if (conflict) onTheirs(conflict); }}
+      title={theirs ? 'This cake was changed on another device' : 'This cake was deleted on another device'}
+      open
+      onClose={leave}
     >
-      {conflict && (
-        <>
-          {/* Takes the focus, so the question is read first and a second Enter chooses nothing. */}
-          <p tabIndex={-1} data-autofocus className={styles.question}>
-            {deleted
-              ? <>Your new price for {conflict.mine.name} isn’t saved. You can bring the cake back with it.</>
-              : <>Which price should {conflict.mine.name} have?</>}
-          </p>
-          {conflict.theirs && (
-            <dl className={styles.prices}>
-              <Price label="Your price" cake={{ ...conflict.theirs, myPrice: conflict.mine.myPrice }} />
-              <Price label="On the other device" cake={conflict.theirs} />
-            </dl>
-          )}
-          <div className={styles.buttons}>
-            <Button full onClick={() => onMine(conflict)}>{deleted ? 'Bring it back' : 'Keep my version'}</Button>
-            <Button full kind="outline" onClick={() => onTheirs(conflict)}>
-              {deleted ? 'Leave it deleted' : 'Use the other version'}
-            </Button>
-          </div>
-        </>
-      )}
+      {/* Takes the focus, so the question is read first and a second Enter chooses nothing. */}
+      <div tabIndex={-1} data-autofocus className={styles.cake}>
+        <CakeTile cake={theirs ?? mine} size={64} />
+        <div>
+          <p className={styles.name}>{name}</p>
+          <p>{theirs ? 'Other changes on that device stay.' : `You can bring it back with your price, ${shown(mine) ?? 'the suggested one'}.`}</p>
+        </div>
+      </div>
+      <Button full onClick={() => onMine(conflict)}>
+        {theirs ? `Keep ${shown(mine) ?? 'my version'}` : 'Bring it back'}
+      </Button>
+      <Button full kind="outline" onClick={leave}>
+        {theirs ? `Use ${other ?? 'the other version'}` : 'Leave it deleted'}
+      </Button>
     </Sheet>
-  );
-}
-
-function Price({ label, cake }: { label: string; cake: Cake }) {
-  const cost = useWorkspace().costOf(cake);
-  const complete = cost.problems.length === 0;
-  return (
-    <div className={styles.price}>
-      <dt>{label}{cake.myPrice === null && <span className={styles.note}>, suggested</span>}</dt>
-      <dd className={styles.amount}>{complete || cake.myPrice !== null ? eur(cost.price) : 'No price'}</dd>
-      {complete && <dd className={styles.keep}><Keep amount={cost.keep} /></dd>}
-    </div>
   );
 }

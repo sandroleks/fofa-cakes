@@ -1,15 +1,16 @@
+import { eur } from '../../domain/format';
 import { isLoss } from '../../domain/price';
-import { Amount } from '../../ui/Amount';
 import styles from './Keep.module.css';
 
-/** "You keep 24,45 €" or "You lose 1,20 €": always in words, never by colour alone. */
-export function Keep({ amount, stacked }: { amount: number; stacked?: boolean }) {
+/**
+ * "You keep 24,45 €" or "You lose 1,20 €": always in words, never by colour alone.
+ * `amount` comes from `shownKeep`.
+ */
+export function Keep({ amount }: { amount: number }) {
   const loss = isLoss(amount);
   return (
-    <span className={[styles.keep, loss && styles.loss, stacked && styles.stacked].filter(Boolean).join(' ')}>
-      {loss ? 'You lose' : 'You keep'}{' '}
-      {/* A new one when it turns into a loss: counting down to it would show amounts that were never true. */}
-      <Amount key={String(loss)} value={Math.abs(amount)} />
+    <span className={loss ? `${styles.keep} ${styles.loss}` : styles.keep}>
+      {loss ? 'You lose' : 'You keep'} {eur(Math.abs(amount))}
     </span>
   );
 }

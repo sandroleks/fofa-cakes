@@ -1,25 +1,37 @@
-// Changing a cake's price, from the first digit to the answer of the database.
-// It lives above the screens, so that the list follows what she types, and an
-// answer still finds her after she has gone back to it.
+// Changing a cake's price, from the moment she is done typing to the answer of the
+// database. Showing, keeping and sending the change is the store's work. This adds
+// what is particular to a price: the message with Undo, the question when another
+// device changed it too, and a price from a moment without a connection, which the
+// store doesn't take.
+//
+// It lives above the screens, because all of that can come after she has left the cake.
 import {
-  createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode,
+  createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode,
 } from 'react';
-import { explain, useSave, useWorkspace } from '../../data/store';
+import { useLocation } from 'wouter';
+import { allDrafts, dropDraft, keepDraft } from '../../data/drafts';
+import { useAccount, useSave, useWorkspace, type SaveOutcome, type SaveProblem } from '../../data/store';
+import { samePrice } from '../../domain/price';
 import { sameCake } from '../../domain/recipe';
-import type { Cake } from '../../domain/types';
+import type { Cake, ShownCake } from '../../domain/types';
 import { useToast } from '../../ui/Toast';
 import { ChangedElsewhere, type Conflict } from './ChangedElsewhere';
 
+/** Null means the suggested price. */
+type Price = number | null;
+
 interface Prices {
-  /** The cake with the price she is typing, or that is on its way. */
-  withPrice(cake: Cake): Cake;
-  /** Shows a price everywhere without saving it. `undefined` shows the stored one again. */
-  type(cake: Cake, price: number | null | undefined): void;
+  /** The cake with her price, also while that can't be saved yet. */
+  withPrice(cake: ShownCake): ShownCake;
+  /** Her price waits on this phone for the connection. */
+  isKept(cake: Cake): boolean;
+  /** Goes up when a half-typed price no longer counts, as after Undo. */
+  turn(cake: Cake): number;
   /**
-   * Saves her price; null means the suggested one. `from` is the cake as she saw
-   * it when she began, so that a change made elsewhere since then is noticed.
+   * Saves her price. `from` is the cake as she saw it when she began, so that a
+   * change made elsewhere since then is noticed.
    */
-  change(from: Cake, price: number | null): void;
+  change(from: ShownCake, price: Price): void;
 }
 
 const PricesContext = createContext<Prices | null>(null);
@@ -30,93 +42,177 @@ export function usePrices(): Prices {
   return prices;
 }
 
-interface Shown {
-  id: string;
-  price: number | null;
+/** The changes to one cake's price during this visit. */
+interface Changes {
+  /** Counts them, so that only the newest one speaks. */
+  number: number;
+  /** The price before the first one that isn't saved yet. */
+  start: Price;
+}
+
+interface Waiting {
+  from: ShownCake;
+  price: Price;
+}
+
+/** What drafts of prices that wait for the connection are called. */
+const KEPT = 'price';
+
+/** She may be on another screen by the time it is saved, or go there while she reads it. */
+function Saved({ cake }: { cake: Cake }) {
+  const [location] = useLocation();
+  return location === `/cakes/${cake.id}` ? 'Price saved' : `${cake.name}: price saved`;
 }
 
 export function PricesProvider({ children }: { children: ReactNode }) {
-  const { cakes } = useWorkspace();
+  const { cakes, costOf } = useWorkspace();
+  const { account, canSave } = useAccount();
   const save = useSave();
   const toast = useToast();
-  const [shown, setShown] = useState<Shown | null>(null);
   const [conflict, setConflict] = useState<Conflict | null>(null);
-  const latest = useRef(cakes);
-  useLayoutEffect(() => { latest.current = cakes; }, [cakes]);
+  const [waiting, setWaiting] = useState<Record<string, Waiting>>({});
+  const [turns, setTurns] = useState<Record<string, number>>({});
+  const changes = useRef(new Map<string, Changes>());
+  const now = useRef({ cakes, canSave, costOf });
+  useLayoutEffect(() => { now.current = { cakes, canSave, costOf }; });
+  const latest = useCallback((id: string) => now.current.cakes.find((cake) => cake.id === id), []);
 
-  const send = useCallback(async (from: Cake, price: number | null, quiet = false) => {
+  const dropTyped = useCallback((id: string) => setTurns((all) => ({ ...all, [id]: (all[id] ?? 0) + 1 })), []);
+  const forget = useCallback((cake: ShownCake) => void dropDraft(account.id, cake.id, cake.after), [account.id]);
+
+  /** The store takes no changes without a connection, so the price waits here, and on the phone. */
+  const keep = useCallback((from: ShownCake, price: Price) => {
+    setWaiting((all) => ({ ...all, [from.id]: { from: all[from.id]?.from ?? from, price } }));
+    void keepDraft(account.id, { ...from, myPrice: price }, KEPT);
+  }, [account.id]);
+
+  /** `quiet`: she took something back, so there is nothing to undo. */
+  const change = useCallback((from: ShownCake, price: Price, quiet = false): void => {
+    if (!now.current.canSave) {
+      keep(from, price);
+      return;
+    }
+    const { id } = from;
+    const shown = latest(id);
     // The same content with a newer version is her own earlier save, not someone else's change.
-    const now = latest.current.find((cake) => cake.id === from.id);
-    const base = now && sameCake(now, from) ? now : from;
-    const mine = { ...base, myPrice: price };
-    const mark = { id: from.id, price };
-    setShown(mark);
-    const undo = (cake: Cake) => () => send(cake, base.myPrice, true);
-    try {
-      const result = await save.cake(mine);
-      if (result.kind === 'saved') {
-        if (!quiet) toast({ text: 'Price saved', undo: undo({ ...mine, version: result.version }) });
-      } else if (result.kind === 'changed-elsewhere') {
-        const { theirs } = result;
-        if (theirs?.myPrice === price) {
-          // The other device chose the same price, so there is nothing to ask.
-          if (!quiet) toast({ text: 'Price saved', undo: undo(theirs) });
-        } else {
-          setConflict({ mine, theirs });
-        }
-      }
-      // Anything else is still on its way: the price stays, and the shell says so.
-    } catch (problem) {
-      toast({ text: explain(problem), tone: 'problem' });
-    } finally {
-      // Unless she has typed something newer meanwhile.
-      setShown((other) => (other === mark ? null : other));
-    }
-  }, [save, toast]);
+    const base = shown && sameCake(shown, from) ? shown : from;
+    const before = changes.current.get(id);
+    const number = (before?.number ?? 0) + 1;
+    const start = shown?.after && before ? before.start : from.myPrice;
+    changes.current.set(id, { number, start });
+    const isNewest = () => changes.current.get(id)!.number === number;
 
-  const bringBack = useCallback(async ({ id, myPrice }: Cake) => {
-    try {
-      await save.restore('cakes', id);
-      // Let the restored cake arrive on screen, with the version it has now.
-      await new Promise((done) => setTimeout(done));
-      const back = latest.current.find((cake) => cake.id === id);
-      if (back) await send(back, myPrice);
-    } catch (problem) {
-      toast({ text: explain(problem), tone: 'problem' });
+    const saved = (cake: ShownCake) => {
+      if (quiet || !isNewest()) return;
+      toast({
+        text: <Saved cake={cake} />,
+        undo: () => {
+          dropTyped(id);
+          // From the newest version, whatever happened to the cake since.
+          change(latest(id) ?? cake, from.myPrice, true);
+        },
+      });
+    };
+    const heard = (result: SaveOutcome) => {
+      // When it waits, or failed, the store or `onProblem` has said so.
+      if (result.kind === 'saved') saved(result.cake!);
+    };
+
+    const onProblem = (problem: SaveProblem) => {
+      const { mine } = problem;
+      // A newer price contains this one, and speaks for both.
+      if (!isNewest() || !mine) return;
+      if (problem.kind === 'refused') {
+        forget(mine);
+        if (now.current.canSave) toast({ text: problem.message, tone: 'problem' });
+        else keep(from, price);
+        return;
+      }
+      const { theirs } = problem;
+      const shows = (value: Price) => now.current.costOf({ ...theirs!, myPrice: value }).price;
+      if (theirs && (theirs.myPrice === price || samePrice(shows(theirs.myPrice), shows(price)))) {
+        // The other device chose the same price.
+        forget(mine);
+        saved(theirs);
+      } else if (theirs && theirs.myPrice === start) {
+        // It changed something else, and that stays.
+        void save.keepMine({ ...theirs, myPrice: price, after: mine.after }, theirs, { onProblem }).then(heard);
+      } else {
+        setConflict({
+          name: mine.name,
+          theirs,
+          mine: { ...(theirs ?? mine), myPrice: price, after: mine.after },
+          keepMine: (chosen) => {
+            dropTyped(id);
+            void save.keepMine(chosen, theirs, {
+              // Asking about a deleted cake once is enough: if it can't come back, the shell says so.
+              onProblem: (next) => {
+                if (next.kind === 'changed-elsewhere' && !next.theirs && !theirs) return;
+                onProblem(next);
+              },
+            }).then(heard);
+          },
+        });
+      }
+    };
+
+    void save.cake({ ...base, myPrice: price }, { onProblem }).then(heard);
+  }, [dropTyped, forget, keep, latest, save, toast]);
+
+  // Prices that waited when Fofa was closed.
+  useEffect(() => {
+    let left = false;
+    void allDrafts(account.id).then((drafts) => {
+      if (left) return;
+      for (const { cake } of drafts.filter((draft) => draft.source === KEPT)) {
+        const stored = latest(cake.id);
+        const from = stored && stored.version === cake.version ? stored : cake;
+        setWaiting((all) => ({ [cake.id]: { from, price: cake.myPrice }, ...all }));
+      }
+    });
+    return () => { left = true; };
+  }, [account.id, latest]);
+
+  useEffect(() => {
+    if (!canSave) return;
+    for (const { from, price } of Object.values(waiting)) {
+      change(from, price);
+      void dropDraft(account.id, from.id, KEPT);
+      setWaiting(({ [from.id]: _sent, ...rest }) => rest);
     }
-  }, [save, send, toast]);
+  }, [canSave, waiting, change, account.id]);
 
   const prices = useMemo<Prices>(() => {
-    const changed = new WeakMap<Cake, Cake>();
+    const known = new WeakMap<Cake, ShownCake>();
     return {
       withPrice(cake) {
-        if (shown?.id !== cake.id) return cake;
+        const kept = waiting[cake.id];
+        if (!kept) return cake;
         // One object per cake, so that its cost is worked out once.
-        if (!changed.has(cake)) changed.set(cake, { ...cake, myPrice: shown.price });
-        return changed.get(cake)!;
+        if (!known.has(cake)) known.set(cake, { ...cake, myPrice: kept.price });
+        return known.get(cake)!;
       },
-      type(cake, price) {
-        if (price !== undefined) setShown({ id: cake.id, price });
-        else setShown((other) => (other?.id === cake.id ? null : other));
-      },
-      change: (from, price) => void send(from, price),
+      isKept: (cake) => cake.id in waiting,
+      turn: (cake) => turns[cake.id] ?? 0,
+      change: (from, price) => change(from, price),
     };
-  }, [shown, send]);
+  }, [waiting, turns, change]);
 
   return (
     <PricesContext value={prices}>
       {children}
       <ChangedElsewhere
         conflict={conflict}
-        onMine={({ mine, theirs }) => {
+        onMine={({ mine, keepMine }) => {
           setConflict(null);
-          if (theirs) void send(theirs, mine.myPrice);
-          else void bringBack(mine);
+          keepMine(mine);
         }}
-        onTheirs={({ mine, theirs }) => {
+        onTheirs={({ mine, theirs }, shown) => {
           setConflict(null);
+          dropTyped(mine.id);
+          forget(mine);
           // Also when she only closed the panel: her price isn't lost without a word.
-          if (theirs) toast({ text: 'Kept the other version', undo: () => send(theirs, mine.myPrice, true) });
+          if (theirs) toast({ text: shown, undo: () => change(latest(mine.id) ?? theirs, mine.myPrice, true) });
         }}
       />
     </PricesContext>

@@ -5,28 +5,31 @@ export function plain(text: string): string {
   return text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
 }
 
+const wordsOf = (query: string) => plain(query).split(/\s+/).filter(Boolean);
+
 /** 0 = name starts with it, 1 = a word starts with it, 2 = found inside, null = no match. */
-function rank(name: string, query: string): number | null {
+function rank(name: string, word: string): number | null {
   const text = plain(name);
-  if (text.startsWith(query)) return 0;
-  if (text.split(/[^\p{L}\p{N}]+/u).some((word) => word.startsWith(query))) return 1;
-  return text.includes(query) ? 2 : null;
+  if (text.startsWith(word)) return 0;
+  if (text.split(/[^\p{L}\p{N}]+/u).some((part) => part.startsWith(word))) return 1;
+  return text.includes(word) ? 2 : null;
 }
 
-/** Best matches first. An empty query finds everything. */
+/** Each word she types is looked for on its own. Best matches first. An empty query finds everything. */
 export function searchByName<T extends { name: string }>(items: readonly T[], query: string): T[] {
-  const wanted = plain(query);
+  const words = wordsOf(query);
   return items
-    .map((item) => ({ item, rank: rank(item.name, wanted) }))
+    .map((item) => {
+      const ranks = words.map((word) => rank(item.name, word));
+      return { item, rank: ranks.includes(null) ? null : ranks.reduce<number>((sum, next) => sum + next!, 0) };
+    })
     .filter((entry): entry is { item: T; rank: number } => entry.rank !== null)
     .sort((a, b) => a.rank - b.rank || a.item.name.localeCompare(b.item.name, 'pt'))
     .map((entry) => entry.item);
 }
 
-/** Where `query` is in `name`, as [start, end], to show that part in bold. Null when it isn't. */
-export function findIn(name: string, query: string): [number, number] | null {
-  const wanted = plain(query);
-  if (wanted === '') return null;
+/** The parts of `name` that match, as [start, end] in order, to show them in bold. */
+export function findIn(name: string, query: string): [number, number][] {
   // `plain` can change the length of a name, so each of its letters remembers where it came from.
   let text = '';
   const from: number[] = [];
@@ -37,10 +40,20 @@ export function findIn(name: string, query: string): [number, number] | null {
     text += simple;
     at += letter.length;
   }
-  const words = [...text.matchAll(/[\p{L}\p{N}]+/gu)].map((word) => word.index);
-  const start = words.find((word) => text.startsWith(wanted, word)) ?? text.indexOf(wanted);
-  if (start === -1) return null;
-  return [from[start]!, from[start + wanted.length] ?? name.length];
+  const starts = [...text.matchAll(/[\p{L}\p{N}]+/gu)].map((word) => word.index);
+  return wordsOf(query)
+    .map((word): [number, number] | null => {
+      const start = starts.find((index) => text.startsWith(word, index)) ?? text.indexOf(word);
+      return start === -1 ? null : [from[start]!, from[start + word.length] ?? name.length];
+    })
+    .filter((part) => part !== null)
+    .sort((a, b) => a[0] - b[0])
+    .reduce<[number, number][]>((parts, [start, end]) => {
+      const last = parts.at(-1);
+      if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+      else parts.push([start, end]);
+      return parts;
+    }, []);
 }
 
 export function inPantry(items: readonly Ingredient[]): Ingredient[] {

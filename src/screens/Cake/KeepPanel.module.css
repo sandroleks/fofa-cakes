@@ -1,0 +1,30 @@
+.panel {
+  container-type: inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 16px 20px;
+  border-radius: var(--radius-large);
+  background: var(--keep);
+  color: var(--page);
+  transition: background-color 200ms ease-out, color 200ms ease-out;
+}
+/* While the keyboard is open, it and the price share what is left of the screen. */
+.low { padding-block: 10px; }
+.loss { background: var(--lose); }
+/* No answer: still there, so that nothing moves, but its light is out. */
+.unknown { background: var(--line); color: var(--muted); }
+
+.panel p { display: flex; flex-direction: column; }
+.words { font-size: 17px; font-weight: 500; }
+.amount { align-self: flex-start; font-size: clamp(20px, 100cqi / var(--letters) * 1.7, 38px); font-weight: 800; line-height: 1.05; }
+
+/* 76 px, and larger with larger text, which stands in its middle. */
+.ring { position: relative; flex: none; width: 4.47em; height: 4.47em; margin-left: auto; font-size: 17px; }
+.ring > svg { display: block; width: 100%; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke: currentColor; stroke-width: 10; }
+.ring .track { stroke-opacity: 0.25; }
+.ring .part { stroke-linecap: round; transition: stroke-dashoffset 200ms ease-out, opacity 100ms; }
+.middle { position: absolute; inset: 0; display: grid; place-items: center; font-size: 18px; font-weight: 700; }

@@ -1,6 +1,2 @@
-.keep { color: var(--keep); font-weight: 600; white-space: nowrap; }
+.keep { color: var(--keep); font-weight: 600; }
 .loss { color: var(--lose); }
-
-/* The words above, the amount large under them. */
-.stacked { display: flex; flex-direction: column; font-weight: 500; }
-.stacked > :last-child { align-self: flex-start; font-size: 28px; font-weight: 700; line-height: 1.2; }
