@@ -203,7 +203,7 @@ export const cakeDrawing = once(({ name, type }: { name: string; type: CakeType 
   return flavour ?? (has(MERINGUE) ? 'pavlova' : has(BERRIES) ? 'strawberry' : type);
 }, ({ name, type }) => `${type} ${name}`);
 
-const BLACK_FOREST = find('black forest, floresta negra, чорн* ліс, черн* лес, пян* вишн*');
+const BLACK_FOREST = find('black forest, floresta negra, чорн* ліс, черн* лес, пян* & вишн*');
 const FRUIT = find('fruit*, fruta*, фрукт*, kiwi*, ківі, киви');
 const MERINGUE = find('meringue*, merengue*, suspiro*, меренг*, безе');
 
@@ -217,7 +217,7 @@ const INGREDIENTS: Rules<IngredientDrawingName> = ([
   ['box', 'manga pasteleir*, mangas pasteleir*, saco manga'],
   ['pastry', 'massa & folhada*, massa quebrada*, massa areada*, massa filo, pastry, shortcrust, filo, phyllo, тісто, тесто'],
   ['bakingPaper', 'baking paper, parchment, greaseproof, papel vegetal, papel manteiga, papel forno, papel aluminio, folha aluminio, pelicula*, cling film, foil, пергамент*, плівк*, пленк*, фольг*'],
-  ['sprinkles', 'sprinkle*, granulado colorido, granulado chocolate, perolas acucar, sugar pearl*, confeti*, confetti*, decoracao, decoracoes, vela, velas, candle*, topper*, topo, topos, посипк*, посыпк*, свічк*, свечк*, свечи, топер*, топпер*'],
+  ['sprinkles', 'sprinkle*, granulado colorido, granulado chocolate, perolas & acucar, sugar pearl*, confeti*, confetti*, decoracao, decoracoes, vela, velas, candle*, topper*, topo, topos, посипк*, посыпк*, свічк*, свечк*, свечи, топер*, топпер*'],
   ['yoghurt', 'yogurt*, yoghurt*, iogurte*, iorgurte*, йогурт*, skyr'],
   ['jam', 'jam, jams, compota*, geleia*, marmelada*, marmalade*, джем*, варення, варенье, варенья, повидл*, конфітюр*, конфитюр*'],
   ['biscuits', 'biscuit*, bolacha*, biscoito*, cookie*, oreo*, digestive*, graham*, ladyfinger*, lady finger*, savoiardi, palito*, lotus, biscoff, speculoos, печив*, печень*, савоярд*, крекер*, cracker*'],
@@ -226,7 +226,7 @@ const INGREDIENTS: Rules<IngredientDrawingName> = ([
   ['creamCheese', 'cheese*, queijo*, philadelphia, ricotta*, ricota*, quark, requeijao, сир, сиру, сыр, сыра, крем чиз, кремчиз, творог*, творож*, рікот*, рикот*, філадельф*, филадельф*'],
   ['chocolate', 'choc*, шоколад*, nutella, нутелла'],
   ['cocoa', 'cocoa, cacau, cacao, какао'],
-  ['caramel', 'caramel, caramels, caramelo*, toffee*, butterscotch, leite condensado cozido, doce leite, dulce leche, карамель, карамелі, карамели, карамельн*, згущ* & варен*, сгущ* & варен*'],
+  ['caramel', 'caramel, caramels, caramelo*, toffee*, butterscotch, condensad* & cozid*, doce leite, dulce leche, карамель, карамелі, карамели, карамельн*, згущ* & варен*, сгущ* & варен*'],
   ['condensedMilk', 'condensado, condensed, evaporated milk, leite evaporado, згущ*, сгущ*'],
   ['sugar', 'acucar coco, coconut sugar, кокос* & цукор, кокос* & сахар'],
   ['coconut', 'coconut*, coco, кокос*'],

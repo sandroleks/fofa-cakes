@@ -188,6 +188,9 @@ Chocolate and blueberry cake|chocolate
 Chocolate and raspberry layer cake with pistachio cream|chocolateRaspberry
 Bolo de framboesa e chocolate negro|chocolateRaspberry
 П’яна вишня|chocolateRaspberry
+П'яна вишня|chocolateRaspberry
+Вишня п’яна|chocolateRaspberry
+Вишня п'яна|chocolateRaspberry
 Шоколадно-вишневий|chocolateRaspberry
 Strawberry and cream|strawberry
 Клубника со сливками|strawberry
@@ -660,6 +663,7 @@ Farinha T55 1 kg|flour
 Борошно пшеничне в/ґ|flour
 Açúcar granulado|sugar
 Granulado colorido|sprinkles
+Pérolas prateadas de açúcar|sprinkles
 Посипка кольорова|sprinkles
 Becel Gourmet|butter
 Limas|lemon
@@ -672,6 +676,7 @@ Eggnog|jar
 Chá de lemongrass|jar
 Gelado de baunilha|jar
 Leite condensado cozido Nestlé|caramel
+Leite condensado magro cozido|caramel
 Сгущёнка варёная|caramel
 Leite condensado Nestlé|condensedMilk
 Згущівка|condensedMilk
