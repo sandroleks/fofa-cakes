@@ -11,6 +11,11 @@ export interface ToastOptions {
   undo?: () => void | Promise<void>;
   /** The id of what Undo changes. A field can tell from it whether its own text is about to go. */
   about?: string;
+  /**
+   * For a plain message: it takes the place of one with Undo at once instead of waiting for it, as
+   * "Lemon cake saved" after "Flour removed". That one comes back with the time it had left.
+   */
+  ahead?: boolean;
   tone?: 'plain' | 'problem';
 }
 
@@ -53,8 +58,9 @@ function change(queue: Queue, action: Change): Queue {
       return shown && kind(shown) === 'problem'
         ? { ...queue, undo: item }
         : { ...queue, shown: item, undo: null };
-    // Waits rather than take the place of an Undo or a problem.
+    // Waits rather than take the place of an Undo or a problem, unless it may go first.
     case 'plain':
+      if (item.ahead && shown && kind(shown) === 'undo') return { ...queue, shown: item, undo: shown };
       return shown && kind(shown) !== 'plain' ? { ...queue, plain: item } : { ...queue, shown: item };
   }
 }
@@ -171,4 +177,9 @@ function Regions({ here, inSheet }: { here: boolean; inSheet?: boolean }) {
       <div aria-live="assertive">{here && problem && <div role="alert">{view}</div>}</div>
     </div>
   );
+}
+
+/** A message about a thing by its name: a long name is cut with "…", so that the message stays one line. */
+export function About({ name, children }: { name: string; children: ReactNode }) {
+  return <span className={styles.about}><span className={styles.name}>{name}</span><span>{children}</span></span>;
 }

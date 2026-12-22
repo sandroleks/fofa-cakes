@@ -648,8 +648,18 @@ test.describe('the price', () => {
       ? route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: '42501', message: 'no' }) })
       : route.continue()));
     await page.getByRole('dialog').getByRole('button', { name: 'Bring it back' }).click();
-    await expect(page.getByRole('alert')).toContainText(`Couldn’t bring back ${CAKE}.`);
+    // The question itself says so, and nothing else speaks behind it.
+    const sheet = page.getByRole('dialog', { name: 'This cake was deleted on another device' });
+    await expect(sheet).toContainText('Couldn’t bring it back. Try again, or leave it deleted.');
+    await page.waitForTimeout(500);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await checkPage(page);
+    await page.unroute('**/rest/v1/cakes*');
+    await sheet.getByRole('button', { name: 'Try again' }).click();
+    await expect(field(page)).toHaveValue('65,00');
+    await expect.poll(async () => (await stored(client))?.myPrice).toBe(65);
     await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
   });
 
   test('offline the price can be read but not changed', async ({ her: { page, client }, context }) => {
@@ -961,6 +971,63 @@ test.describe('a price is never lost, and never sent half typed', () => {
     expect(sent).toEqual([]);
   });
 
+  for (const newer of ['is in question', 'was refused']) {
+    test(`Undo of an older price never overwrites another device’s, while her newer one ${newer}`, async ({ her: { page, client } }) => {
+      await open(page, client, 60);
+      await field(page).fill('65');
+      await field(page).press('Enter');
+      await expect(page.getByText(SAVED)).toBeVisible();
+      if (newer === 'was refused') {
+        await page.route(SAVE, (route) => route.fulfill({ status: 400, json: { code: '23514', message: 'refused' } }), { times: 1 });
+      }
+      await field(page).fill('70');
+      await elsewhere(client, 80);
+      await field(page).press('Enter');
+      if (newer === 'is in question') await expect(asks(page)).toBeVisible();
+      else {
+        await expect(field(page)).not.toHaveValue('70,00');
+        await refresh(page);
+        await expect(field(page)).toHaveValue('80,00');
+      }
+      // The message about 65 is still there, also over the question.
+      await button(page, 'Undo').tap();
+      await expect(asks(page)).toContainText(CAKE);
+      await expect(button(page, 'My price: 60,00 €')).toBeVisible();
+      await page.waitForTimeout(500);
+      expect(await price(client)).toBe(80);
+      await button(page, 'Other device: 80,00 €').tap();
+      await expect(field(page)).toHaveValue('80,00');
+      expect(await price(client)).toBe(80);
+    });
+  }
+
+  for (const [what, tap, arrives] of [
+    ['Back', (page: Page) => button(page, 'Back').tap(), (page: Page) => expect(page).toHaveURL('/')],
+    ['Edit recipe', (page: Page) => page.getByRole('link', { name: 'Edit recipe' }).tap(), (page: Page) => expect(page).toHaveURL(/\/edit$/)],
+  ] as const) {
+    test(`a waiting question doesn’t swallow a tap on ${what}`, async ({ her: { page, client } }) => {
+      await seed(client, 'sample');
+      await addCakes(client, ['Lemon cake']);
+      await page.goto('/');
+      const gate = await hold(page);
+      await row(page).tap();
+      await field(page).fill('65');
+      await button(page, 'Back').tap();
+      await elsewhere(client, 70);
+      await row(page, 'Lemon cake').tap();
+      await expect(h1(page, 'Lemon cake')).toBeVisible();
+      await field(page).fill('50');
+      gate.open();
+      // The answer has come, and the question waits for her.
+      await expect.poll(() => price(client)).toBe(70);
+      await page.waitForTimeout(800);
+      await tap(page);
+      await arrives(page);
+      await expect(asks(page)).toContainText(CAKE);
+      await expect.poll(async () => (await stored(client, 'Lemon cake')).myPrice).toBe(50);
+    });
+  }
+
   test('a question waits until she has finished what she is typing', async ({ her: { page, client } }) => {
     const sent = sentPrices(page);
     await seed(client, 'sample');
@@ -1085,10 +1152,46 @@ test.describe('the app’s notices on a cake’s page', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(field(page)).toHaveValue('65,00');
     await line(page).click();
-    await expect(page.getByRole('dialog')).toContainText(`Couldn’t save your change to ${CAKE}.`);
+    const sheet = page.getByRole('dialog', { name: 'Not saved' });
+    await expect(sheet).toContainText('Your price of 75,00 € wasn’t saved. It’s still 65,00 €.');
     await checkPage(page);
-    await button(page, 'Got it').click();
+    await sheet.getByRole('button', { name: 'Leave it' }).click();
     await expect(line(page)).toHaveCount(0);
+    await expect(field(page)).toHaveValue('65,00');
+
+    await field(page).fill('76');
+    await field(page).press('Enter');
+    await expect(line(page)).toHaveText('Not saved. See why');
+    await page.unroute(SAVE);
+    await line(page).click();
+    await sheet.getByRole('button', { name: 'Try again' }).click();
+    await expect(field(page)).toHaveValue('76,00');
+    await expect.poll(() => price(client)).toBe(76);
+    await expect(line(page)).toHaveCount(0);
+    // Settled for good.
+    await page.reload();
+    await expect(field(page)).toHaveValue('76,00');
+    await page.waitForTimeout(500);
+    await expect(line(page)).toHaveCount(0);
+  });
+
+  test('a message with a very long name stays one line, and off the price', async ({ her: { page, client } }, info) => {
+    const long = 'Three layer wedding cake with white chocolate, raspberries and pistachio cream';
+    if (info.project.name === 'small') await page.setViewportSize({ width: 360, height: 640 });
+    await seed(client, 'sample');
+    await addCakes(client, [long]);
+    await page.goto('/');
+    await row(page, long).click();
+    await field(page).fill('65');
+    await field(page).press('Enter');
+    await button(page, 'Back').click();
+    await row(page).click();
+    await expect(h1(page, CAKE)).toBeVisible();
+    const toast = button(page, 'Undo').locator('..');
+    await expect(toast).toContainText('price saved');
+    const box = (await toast.boundingBox())!;
+    expect(box.height).toBeLessThanOrEqual(56);
+    expect(box.y + box.height).toBeLessThanOrEqual(64);
   });
 
   test('on the list they stay above the navigation', async ({ her: { page, client }, context }, info) => {

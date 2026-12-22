@@ -4,7 +4,7 @@ import { hasSomethingToMove, MoveData, type Moving } from '../../app/MoveData';
 import { useAccount, useWorkspace } from '../../data/store';
 import { eur } from '../../domain/format';
 import { isLoss, keptShare, shownKeep } from '../../domain/price';
-import { findIn, searchByName } from '../../domain/search';
+import { searchByName } from '../../domain/search';
 import type { CakeType, ShownCake } from '../../domain/types';
 import { cakeTint } from '../../drawings/choose';
 import { Button, ButtonLink } from '../../ui/Button';
@@ -13,8 +13,10 @@ import { Card } from '../../ui/Card';
 import { CardList, CardRow } from '../../ui/CardRow';
 import { FilterRow } from '../../ui/Chip';
 import { useOpened, type Moves } from '../../ui/opened';
+import { Name } from '../../ui/Name';
 import { Page } from '../../ui/Page';
 import { SearchField } from '../../ui/SearchField';
+import { useKeptText } from '../../ui/useKeptText';
 import { Keep } from '../Cake/Keep';
 import { useUnfinished } from '../EditCake/useDraft';
 import { MISSING } from '../missing';
@@ -157,27 +159,4 @@ function Bar({ share, loss }: { share: number | null; loss: boolean }) {
       <span className={styles.kept} style={{ flexGrow: loss ? 0 : share, marginLeft: loss || share === 0 ? 0 : 3 }} />
     </span>
   );
-}
-
-/** While she searches, the parts that match stand out. */
-function Name({ name, query }: { name: string; query: string }) {
-  const parts = findIn(name, query);
-  if (parts.length === 0) return name;
-  return (
-    <span className={styles.matched}>
-      {parts.map(([start, end], index) => (
-        <span key={start}>{name.slice(parts[index - 1]?.[1] ?? 0, start)}<mark>{name.slice(start, end)}</mark></span>
-      ))}
-      {name.slice(parts.at(-1)![1])}
-    </span>
-  );
-}
-
-/** Text that is still there when she comes back to this screen, and gone when she opens it anew. */
-function useKeptText(name: string): [string, (text: string) => void] {
-  const [text, setText] = useState(() => String((history.state as Record<string, unknown> | null)?.[name] ?? ''));
-  return [text, (next) => {
-    setText(next);
-    history.replaceState({ ...(history.state as object | null), [name]: next }, '');
-  }];
 }

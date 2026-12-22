@@ -2,19 +2,22 @@ import { X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Link, Route, Switch, useLocation } from 'wouter';
 import { supabase } from '../data/client';
+import { draftsFor } from '../data/drafts';
 import {
-  StoreProvider, useAccount, useConnection, useProblems, useSaveState, useSignOut, useWho, useWorkspace,
+  StoreProvider, useAccount, useConnection, useProblems, useSave, useSaveState, useSignOut, useWho, useWorkspace,
   type Fallback, type Report, type Timing,
 } from '../data/store';
 import { Cake } from '../screens/Cake/Cake';
 import { PriceQuestions } from '../screens/Cake/PriceQuestions';
-import { PricesProvider } from '../screens/Cake/prices';
+import { PricesProvider, usePrices } from '../screens/Cake/prices';
 import { Cakes } from '../screens/Cakes/Cakes';
 import { Pantry } from '../screens/Pantry/Pantry';
 import { EditCake } from '../screens/EditCake/EditCake';
 import { showDraft } from '../screens/EditCake/opening';
 import { dropLastLetters } from '../screens/EditCake/useDraft';
 import { eur } from '../domain/format';
+import { sameCake } from '../domain/recipe';
+import type { ShownCake } from '../domain/types';
 import { Button, IconButton } from '../ui/Button';
 import { Nav } from '../ui/Nav';
 import { Page } from '../ui/Page';
@@ -194,6 +197,55 @@ interface Notice {
   text: ReactNode;
   /** In a panel, `done` closes it. At the bottom of a list there is none. */
   buttons?: (done?: () => void) => ReactNode;
+  /** Where the panel says more, it can also offer more. */
+  panelButtons?: ((done: () => void) => ReactNode) | null;
+}
+
+/**
+ * What exactly wasn't saved, from her version as it is kept on this phone. Null while that is
+ * looked up, and for everything but a cake.
+ */
+function useFailure(report: Report | undefined): {
+  text: string;
+  price?: { again(): void; leave(): void };
+} | null {
+  const { account } = useAccount();
+  const { cakes, costOf } = useWorkspace();
+  const { change } = usePrices();
+  const save = useSave();
+  const [found, setFound] = useState<{ id: string; mine: ShownCake } | null>(null);
+  const id = report?.id;
+  const cakeId = report?.draftOf;
+  useEffect(() => {
+    if (!id || !cakeId) return;
+    let left = false;
+    void draftsFor(account.id, cakeId).then((drafts) => {
+      const draft = drafts.find(({ source }) => source === id);
+      if (draft && !left) setFound({ id, mine: draft.cake });
+    });
+    return () => { left = true; };
+  }, [account.id, id, cakeId]);
+
+  if (!found || found.id !== id) return null;
+  const { mine } = found;
+  const stored = cakes.find((cake) => cake.id === mine.id);
+  // Only the price is hers: then that is all there is to say, and to try again.
+  if (stored && stored.myPrice !== mine.myPrice && sameCake({ ...mine, myPrice: stored.myPrice }, stored)
+    && costOf(stored).problems.length === 0) {
+    const hers = costOf({ ...stored, myPrice: mine.myPrice }).price;
+    return {
+      text: `Your price of ${eur(hers)} wasn’t saved. It’s still ${eur(costOf(stored).price)}.`,
+      price: {
+        again: () => {
+          change(stored, mine.myPrice);
+          void save.giveUp(mine);
+        },
+        leave: () => void save.giveUp(mine),
+      },
+    };
+  }
+  const name = (stored?.name ?? mine.name).trim() || 'a new cake';
+  return { text: `Your changes to ${name} weren’t saved. They’re kept on this phone.` };
 }
 
 /**
@@ -203,11 +255,13 @@ interface Notice {
 function useNotice(connection: 'offline' | 'unreachable' | null): Notice | null {
   const { reports, dismiss, insist } = useProblems();
   const { kind, names, kept, unreadable, tryNow } = useSaveState();
-  const [, navigate] = useLocation();
+  const [location, navigate] = useLocation();
   const saving = useAfter(kind === 'saving', 400);
   const waiting = kind === 'waiting';
   const [unread, closeUnread] = useOnce(unreadable);
   const [report] = reports;
+  const failure = useFailure(report);
+  const inEditor = /^\/cakes\/(new|[^/]+\/edit)$/.test(location);
 
   const tryButton = (done?: () => void) => <Button kind="outline" onClick={() => { tryNow(); done?.(); }}>Try now</Button>;
   /** The panel has a Close of its own, which only closes the panel. */
@@ -228,11 +282,27 @@ function useNotice(connection: 'offline' | 'unreachable' | null): Notice | null 
     const { id, draftOf, keepOpen, choice } = report;
     const others = reports.length - 1;
     const close = () => void dismiss(id);
+    const andMore = others > 0 && <span className={status.more}> And {others} more after this.</span>;
+    const lookAt = (done?: () => void) => {
+      close();
+      done?.();
+      showDraft(draftOf!);
+      navigate(`/cakes/${draftOf}/edit`);
+    };
     return {
       line: 'Not saved. See why', title: 'Not saved', urgent: true,
+      more: failure && <p>{failure.text}{andMore}</p>,
+      panelButtons: failure && ((done) => failure.price
+        ? (
+          <>
+            <Button onClick={() => { done(); failure.price!.again(); }}>Try again</Button>
+            <Button kind="outline" onClick={() => { done(); failure.price!.leave(); }}>Leave it</Button>
+          </>
+        )
+        : <Button onClick={() => lookAt(done)}>Look at it</Button>),
       text: (
         <>
-          <p>{report.text}{others > 0 && <span className={status.more}> And {others} more after this.</span>}</p>
+          <p>{report.text}{andMore}</p>
           {keepOpen && <p>Keep Fofa open: this phone couldn’t keep your version.</p>}
         </>
       ),
@@ -245,7 +315,7 @@ function useNotice(connection: 'offline' | 'unreachable' | null): Notice | null 
             </div>
           )}
           {draftOf && (
-            <Button kind="outline" onClick={() => { close(); done?.(); showDraft(draftOf); navigate(`/cakes/${draftOf}/edit`); }}>Look at it</Button>
+            <Button kind="outline" onClick={() => lookAt(done)}>Look at it</Button>
           )}
           {!choice && closeButton(close, done)}
         </>
@@ -264,7 +334,13 @@ function useNotice(connection: 'offline' | 'unreachable' | null): Notice | null 
     return {
       line: 'You’re offline', title: 'You’re offline',
       text: <p>You’re offline. You can look things up.</p>,
-      more: <p>You can look things up. What you have begun is saved when you’re back online.</p>,
+      more: (
+        <p>
+          {inEditor
+            ? 'Keep typing. It’s kept on this phone. Save when you’re back online.'
+            : 'You can look things up. What you have begun is saved when you’re back online.'}
+        </p>
+      ),
     };
   }
   if (connection === 'unreachable') {
@@ -302,7 +378,7 @@ function Notices({ connection }: { connection: 'offline' | 'unreachable' | null 
         <Sheet title={notice.title} open={open} onClose={close}>
           <div className={status.panel}>
             {notice.more ?? notice.text}
-            {notice.buttons?.(close)}
+            {notice.panelButtons ? notice.panelButtons(close) : notice.buttons?.(close)}
           </div>
         </Sheet>
       </>

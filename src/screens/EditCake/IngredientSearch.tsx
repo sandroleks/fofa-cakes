@@ -5,10 +5,11 @@ import {
   useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject, type SyntheticEvent,
 } from 'react';
 import { amountText, unitPriceText } from '../../domain/format';
-import { canAddToPantry, findIn, inPantry, searchByName } from '../../domain/search';
+import { canAddToPantry, inPantry, searchByName } from '../../domain/search';
 import type { Cake, CakeLine, Ingredient } from '../../domain/types';
 import { IconButton } from '../../ui/Button';
 import { IngredientTile } from '../../ui/IngredientTile';
+import { Name } from '../../ui/Name';
 import { useTyping } from '../../ui/typing';
 import { mostUsed, nameToShow } from './editing';
 import styles from './IngredientSearch.module.css';
@@ -162,20 +163,6 @@ export function IngredientSearch({ ingredients, cakes, lines, field, error, hint
       {error && <p id={`${id}-error`} className={styles.error}>{error}</p>}
       {hint && !error && <p className={styles.hint}>{hint}</p>}
     </div>
-  );
-}
-
-/** The parts that match stand out. */
-function Name({ name, query }: { name: string; query: string }) {
-  const parts = findIn(name, query);
-  if (query === '' || parts.length === 0) return name;
-  return (
-    <span className={styles.matched}>
-      {parts.map(([start, end], index) => (
-        <span key={start}>{name.slice(parts[index - 1]?.[1] ?? 0, start)}<mark>{name.slice(start, end)}</mark></span>
-      ))}
-      {name.slice(parts.at(-1)![1])}
-    </span>
   );
 }
 

@@ -21,6 +21,8 @@ export interface PageProps {
    * Messages and the app's notices then show in the bar, never over what she fills in.
    */
   cancel?: string;
+  /** She pressed Cancel. It runs first, and then she goes back. Not for the phone's own back. */
+  onCancel?: () => void;
   /** Beside the title, or at the top right when there is a back button. */
   actions?: ReactNode;
   /** A pink header. Without it the header is white. */
@@ -39,7 +41,7 @@ export interface PageProps {
   children?: ReactNode;
 }
 
-export function Page({ title, back: arrow, cancel, actions, pink, main, tools, edge, wide, children }: PageProps) {
+export function Page({ title, back: arrow, cancel, onCancel, actions, pink, main, tools, edge, wide, children }: PageProps) {
   const back = arrow ?? cancel;
   const heading = useRef<HTMLHeadingElement>(null);
   const hasBar = Boolean(back || main);
@@ -72,7 +74,7 @@ export function Page({ title, back: arrow, cancel, actions, pink, main, tools, e
         <div className={`${styles.bar} ${tone}`} data-bar data-collapsed={collapsed || undefined}
           data-cover={cancel === undefined ? undefined : actions ? 'beside' : ''} data-width={wide ? 'wide' : 'column'}>
           <div className={`${styles.column} ${styles.row}`}>
-            {back && <Back href={back} cancel={cancel !== undefined} />}
+            {back && <Back href={back} cancel={cancel !== undefined} onPress={onCancel} />}
             {cancel !== undefined && <TopLinePlace />}
             {collapsed
               ? <span className={styles.small} aria-hidden="true">{title}</span>
@@ -141,7 +143,7 @@ function Settings() {
   return <IconButton label="Settings" icon={SlidersHorizontal} onClick={() => navigate('/settings')} />;
 }
 
-export function Back({ href, cancel }: { href: string; cancel?: boolean }) {
+export function Back({ href, cancel, onPress }: { href: string; cancel?: boolean; onPress?: () => void }) {
   const back = useBack(href);
-  return <IconButton label={cancel ? 'Cancel' : 'Back'} icon={cancel ? X : ChevronLeft} onClick={back} />;
+  return <IconButton label={cancel ? 'Cancel' : 'Back'} icon={cancel ? X : ChevronLeft} onClick={() => { onPress?.(); back(); }} />;
 }

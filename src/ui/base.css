@@ -55,8 +55,12 @@ html[data-direction='back']::view-transition-new(root) { animation-name: enter-l
 }
 /* The same on both screens: the picture and its colour are there all the time, and only change their size. */
 ::view-transition-old(.cover-tint), ::view-transition-old(.cover-picture) { animation-duration: 160ms; animation-delay: 40ms; }
-/* The same white bar with other buttons: nothing behind it shines through. */
-::view-transition-old(nav), ::view-transition-new(nav) { animation-duration: 160ms; animation-delay: 40ms; }
+/*
+ * The same white bar with other buttons. The old ones are gone before the new ones can be read, and
+ * the new ones begin at once, so that nothing behind the bar shines through.
+ */
+::view-transition-old(nav) { animation-duration: 60ms; }
+::view-transition-new(nav) { animation-duration: 140ms; animation-delay: 0ms; }
 /* A plain colour, so it may stretch to any shape. */
 ::view-transition-old(.cover-tint), ::view-transition-new(.cover-tint) { height: 100%; object-fit: fill; }
 /* The name keeps its letters' shape while it grows. */

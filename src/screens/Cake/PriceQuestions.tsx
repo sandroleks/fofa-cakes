@@ -1,8 +1,8 @@
 // What only she can answer about a price: which one counts when two devices changed it,
 // and whether a price she was typing when Fofa was closed is finished. Both come back at
 // the next start until they are answered. This lives above the screens.
-import { useEffect, useState, type ReactNode } from 'react';
-import { usePriceQuestions, useSave, useTyping, useWorkspace } from '../../data/store';
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
+import { usePriceQuestions, useProblems, useSave, useTyping, useWorkspace } from '../../data/store';
 import { eur } from '../../domain/format';
 import { samePrice } from '../../domain/price';
 import type { Cake } from '../../domain/types';
@@ -21,6 +21,9 @@ export function PriceQuestions() {
   const toast = useToast();
   const { change, tell } = usePrices();
   const [question] = usePriceQuestions();
+  const { reports, dismiss } = useProblems();
+  /** Deleted cakes she has tried to bring back, by id, with their names. */
+  const [tried, setTried] = useState<Readonly<Record<string, string>>>({});
   /** Closed without an answer: asked again at the next start. */
   const [later, setLater] = useState<readonly string[]>([]);
   const left = typing.left.find(({ cake }) => !later.includes(cake.id));
@@ -35,14 +38,28 @@ export function PriceQuestions() {
   const same = question?.theirs && samePrice(costOf(question.mine).price, costOf(question.theirs).price) ? question : null;
   useEffect(() => { if (same) void save.giveUp(same.mine); }, [same, save]);
 
+  // That it couldn't be brought back is said by the question, which comes again: not twice.
+  // (A report doesn't say which cake it is about. A long name is cut in it.)
+  useLayoutEffect(() => {
+    for (const name of Object.values(tried)) {
+      const text = `Couldn’t bring back ${name.slice(0, 39)}`;
+      reports.filter((report) => report.text.startsWith(text)).forEach(({ id }) => void dismiss(id));
+    }
+  }, [reports, tried, dismiss]);
+
   // A panel takes the focus, and leaving a field saves what is in it: never while she types.
-  const busy = useInField();
-  if (busy || same) return null;
+  // And never in the middle of a tap, which would then miss what she tapped.
+  const calm = useCalm();
+  const key = same ? null : question?.id ?? left?.cake.id ?? null;
+  const [asking, setAsking] = useState<string | null>(null);
+  if (asking !== key && (key === null || calm)) setAsking(key);
+  if (key === null || asking !== key) return null;
 
   if (question) {
     const { id, mine, theirs } = question;
     const hers = shown(mine);
     const other = theirs && shown(theirs);
+    const again = !theirs && mine.id in tried;
     const giveUp = () => {
       const { myPrice } = mine;
       void save.giveUp(mine);
@@ -56,9 +73,13 @@ export function PriceQuestions() {
         cake={theirs ?? mine}
         text={theirs
           ? <>The price of <b>{mine.name}</b> was also changed on another device.</>
+          : again ? 'Couldn’t bring it back. Try again, or leave it deleted.'
           : <>You can bring <b>{mine.name}</b> back with your price, {hers ?? 'the suggested one'}.</>}
-        yes={theirs ? `My price${hers ? `: ${hers}` : ''}` : 'Bring it back'}
-        onYes={() => tell(mine.id, theirs ? theirs.myPrice : mine.myPrice, save.keepMine(mine, theirs))}
+        yes={theirs ? `My price${hers ? `: ${hers}` : ''}` : again ? 'Try again' : 'Bring it back'}
+        onYes={() => {
+          if (!theirs) setTried({ ...tried, [mine.id]: mine.name });
+          tell(mine.id, mine.myPrice, theirs ? theirs.myPrice : mine.myPrice, save.keepMine(mine, theirs));
+        }}
         no={theirs ? `Other device${other ? `: ${other}` : ''}` : 'Leave it deleted'}
         onNo={giveUp}
         onClose={giveUp}
@@ -84,6 +105,36 @@ export function PriceQuestions() {
     );
   }
   return null;
+}
+
+/** How long after she has left a field, or lifted her finger, a tap can still be on its way, in ms. */
+const TAP = 300;
+
+/** False while she is in a text field or taps, and until that tap has done what it does. */
+function useCalm(): boolean {
+  const inField = useInField();
+  const [pressed, setPressed] = useState(false);
+  const busy = inField || pressed;
+  const [calm, setCalm] = useState(!busy);
+  // At once when she begins, and only a moment after she ends.
+  if (busy && calm) setCalm(false);
+  useEffect(() => {
+    if (busy) return;
+    const timer = window.setTimeout(() => setCalm(true), TAP);
+    return () => window.clearTimeout(timer);
+  }, [busy]);
+  useEffect(() => {
+    const down = () => setPressed(true);
+    const up = () => setPressed(false);
+    const ends = ['pointerup', 'pointercancel', 'contextmenu'];
+    window.addEventListener('pointerdown', down, true);
+    ends.forEach((name) => window.addEventListener(name, up, true));
+    return () => {
+      window.removeEventListener('pointerdown', down, true);
+      ends.forEach((name) => window.removeEventListener(name, up, true));
+    };
+  }, []);
+  return calm;
 }
 
 function Question({ title, cake, text, yes, onYes, no, onNo, onClose }: {

@@ -65,8 +65,6 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-.matched { font-weight: 500; }
-.matched mark { background: none; color: inherit; font-weight: 800; }
 .shop { display: block; color: var(--muted); font-size: 15px; font-weight: 500; }
 .price { flex: none; color: var(--muted); font-size: 15px; white-space: nowrap; }
 .add { color: var(--accent); }

@@ -8,7 +8,7 @@ import {
 import { useLocation } from 'wouter';
 import { useSave, useSaveState, useWorkspace, type SaveOutcome } from '../../data/store';
 import type { Cake, ShownCake } from '../../domain/types';
-import { useToast } from '../../ui/Toast';
+import { About, useToast } from '../../ui/Toast';
 
 /** Null means the suggested price. */
 export type Price = number | null;
@@ -16,8 +16,8 @@ export type Price = number | null;
 interface Prices {
   /** Saves the price she is done choosing. `from` is the cake as it was when she began. */
   change(from: ShownCake, price: Price): void;
-  /** Says what became of a price, with an Undo that brings `before` back. */
-  tell(id: string, before: Price, outcome: Promise<SaveOutcome>): void;
+  /** Says what became of `price`, which she has just saved, with an Undo that brings `before` back. */
+  tell(id: string, price: Price, before: Price, outcome: Promise<SaveOutcome>): void;
 }
 
 const PricesContext = createContext<Prices | null>(null);
@@ -29,9 +29,10 @@ export function usePrices(): Prices {
 }
 
 /** She may be on another screen by the time it is saved, or go there while she reads it. */
-function About({ cake, text }: { cake: Cake; text: string }) {
+function Message({ cake, text }: { cake: Cake; text: string }) {
   const [location] = useLocation();
-  return location === `/cakes/${cake.id}` ? text : `${cake.name}: ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+  if (location === `/cakes/${cake.id}`) return text;
+  return <About name={cake.name}>: {text.charAt(0).toLowerCase()}{text.slice(1)}</About>;
 }
 
 export function PricesProvider({ children }: { children: ReactNode }) {
@@ -41,13 +42,17 @@ export function PricesProvider({ children }: { children: ReactNode }) {
   const toast = useToast();
   const now = useRef({ cakes, kept });
   useLayoutEffect(() => { now.current = { cakes, kept }; });
-  /** Counts the changes to each cake's price, so that only the newest one speaks. */
-  const newest = useRef(new Map<string, number>());
+  /** The last price she chose for each cake, and which of her changes that was: only the newest one speaks. */
+  const chosen = useRef(new Map<string, { number: number; price: Price }>());
 
-  const tell = useCallback((id: string, before: Price, outcome: Promise<SaveOutcome>) => {
-    const next = () => newest.current.set(id, (newest.current.get(id) ?? 0) + 1).get(id);
-    const number = next();
-    const isNewest = () => newest.current.get(id) === number;
+  const tell = useCallback((id: string, price: Price, before: Price, outcome: Promise<SaveOutcome>) => {
+    const next = (to: Price) => {
+      const number = (chosen.current.get(id)?.number ?? 0) + 1;
+      chosen.current.set(id, { number, price: to });
+      return number;
+    };
+    const number = next(price);
+    const isNewest = () => chosen.current.get(id)!.number === number;
     void outcome.then((result) => {
       // About a problem the app's own notice speaks, or a question.
       if ((result.kind !== 'saved' && result.kind !== 'waiting') || !result.cake || !isNewest()) return;
@@ -55,13 +60,15 @@ export function PricesProvider({ children }: { children: ReactNode }) {
       // The notice says that this phone couldn't keep it.
       if (result.kind === 'waiting' && !now.current.kept) return;
       toast({
-        text: <About cake={cake} text={result.kind === 'saved' ? 'Price saved' : 'Kept on this phone'} />,
+        text: <Message cake={cake} text={result.kind === 'saved' ? 'Price saved' : 'Kept on this phone'} />,
         about: id,
         undo: () => {
-          // From the cake as it was saved, so that a newer price from another device is noticed.
-          // A newer one of her own is on screen already, and is what she takes back too.
-          const from = isNewest() ? cake : now.current.cakes.find((item) => item.id === id) ?? cake;
-          next();
+          // From the cake as this price was saved, so that a newer one from another device is noticed.
+          // Only a newer price of her own is taken back along with it: when it is the one on screen.
+          // While it is in question, or was refused, the screen shows a price that isn't hers.
+          const shown = now.current.cakes.find((item) => item.id === id);
+          const from = !isNewest() && shown?.myPrice === chosen.current.get(id)!.price ? shown : cake;
+          next(before);
           void save.price(from, before);
         },
       });
@@ -69,7 +76,7 @@ export function PricesProvider({ children }: { children: ReactNode }) {
   }, [save, toast]);
 
   const prices = useMemo<Prices>(() => ({
-    change: (from, price) => tell(from.id, from.myPrice, save.price(from, price)), tell,
+    change: (from, price) => tell(from.id, price, from.myPrice, save.price(from, price)), tell,
   }), [save, tell]);
   return <PricesContext value={prices}>{children}</PricesContext>;
 }

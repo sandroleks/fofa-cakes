@@ -222,6 +222,23 @@ test.describe('toasts', () => {
     await expect(undo(page)).toHaveCount(0);
   });
 
+  test('one that may go first shows at once, and the Undo returns with the time it had left', async ({ page }) => {
+    await button(page, 'Page undo').click();
+    await page.clock.fastForward(4000);
+    await button(page, 'Page ahead').click();
+    await expect(shown(page, 'Cake saved')).toBeVisible();
+    await expect(undo(page)).toHaveCount(0);
+    await page.clock.fastForward(6100);
+    await expect(shown(page, 'Deleted')).toBeVisible();
+    await page.clock.fastForward(4000);
+    await expect(undo(page)).toBeVisible();
+    await page.clock.fastForward(2500);
+    await expect(undo(page)).toHaveCount(0);
+    // Without one it is a plain message like any other.
+    await button(page, 'Page ahead').click();
+    await expect(shown(page, 'Cake saved')).toBeVisible();
+  });
+
   test('a waiting plain one shows once Undo is used', async ({ page }) => {
     await button(page, 'Page undo').click();
     await button(page, 'Page plain').click();
@@ -406,6 +423,8 @@ test.describe('the price format', () => {
   test('a long price gets smaller letters, and is never cut', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto(`${PARTS}/cover/Lemon cake`);
+    // Another font has other widths.
+    await page.evaluate(() => document.fonts.ready);
     const size = () => price(page).evaluate((input) => parseFloat(getComputedStyle(input).fontSize));
     expect(await size()).toBe(40);
     await price(page).fill('1234567,89');

@@ -52,6 +52,7 @@ function ToastButtons({ where }: { where: string }) {
   return (
     <>
       <Button kind="outline" onClick={() => toast({ text: 'Saved' })}>{where} plain</Button>
+      <Button kind="outline" onClick={() => toast({ text: 'Cake saved', ahead: true })}>{where} ahead</Button>
       <Button kind="outline" onClick={() => toast({ text: 'Deleted', undo: () => { log.push('undo'); } })}>
         {where} undo
       </Button>

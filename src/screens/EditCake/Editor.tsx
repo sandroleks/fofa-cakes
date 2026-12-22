@@ -1,6 +1,6 @@
 // The form for a cake and its recipe. Everything she types is in `edited`, a draft is kept with
 // every change, and nothing is sent before she presses Save.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 import {
   useAccount, useSave, useSaveState, useWorkspace, type SaveOutcome, type SaveProblem,
@@ -210,7 +210,7 @@ export function Editor({ start }: { start: Start }) {
   };
 
   const arrived = (sent: Cake, now: ShownCake) => {
-    toast({ text: `${sent.name} saved` });
+    toast({ text: `${sent.name} saved`, ahead: true });
     // Also when she leaves now: Undo in a message may bring her recipe back.
     goOnFrom(now);
     if (!here.current) return;
@@ -325,9 +325,7 @@ export function Editor({ start }: { start: Start }) {
     else navigate('/', { replace: true });
   };
 
-  // Page calls it Cancel, and goes back by itself. This runs first.
-  const onClickCapture = (event: MouseEvent) => {
-    if (!(event.target as Element).closest('[data-bar] [aria-label="Cancel"]')) return;
+  const onCancel = () => {
     if (!dirty) return;
     const given = latest.current.cake;
     // A version that failed is also in a message of its own.
@@ -343,10 +341,11 @@ export function Editor({ start }: { start: Start }) {
 
   const again = refused !== '' || waiting !== null;
   return (
-    <div onClickCapture={onClickCapture} onKeyDownCapture={onKeyDown}>
+    <div onKeyDownCapture={onKeyDown}>
       <Page
         title={isNew ? 'New cake' : 'Edit recipe'}
         cancel={isNew ? '/' : `/cakes/${id}`}
+        onCancel={onCancel}
         pink
         edge
         actions={(

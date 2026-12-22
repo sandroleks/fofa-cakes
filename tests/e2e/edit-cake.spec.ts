@@ -11,7 +11,6 @@ import { expect, seed, test } from './session';
 
 const CAKE = 'Basque cheesecake';
 const SAVE = '**/rest/v1/rpc/save_cake';
-const OFFLINE = 'You’re offline. You can look things up.';
 
 const h1 = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -27,6 +26,8 @@ const unit = (page: Page, name: string) => page.getByRole('group', { name: 'Unit
 const totals = (page: Page) => page.getByRole('region', { name: 'So far' });
 const save = (page: Page) => button(page, 'Save');
 const cancel = (page: Page) => button(page, 'Cancel');
+/** The app's own notice, in the top bar. */
+const line = (page: Page) => page.locator('[data-bar] [data-line]');
 const undo = (page: Page) => button(page, 'Undo');
 const offer = (page: Page, name: string) => page.getByRole('heading', { name: `You have unsaved changes to ${name}` });
 
@@ -447,8 +448,13 @@ test.describe('on a phone', () => {
   test('offline she types on, and online again it saves', async ({ her: { page, client }, context }) => {
     await openEdit(page, client);
     await context.setOffline(true);
-    await expect(page.getByText(OFFLINE)).toBeVisible();
+    await expect(line(page)).toHaveText('You’re offline');
     await expect(save(page)).toBeDisabled();
+    // The line says what that means here.
+    await line(page).tap();
+    const sheet = page.getByRole('dialog', { name: 'You’re offline' });
+    await expect(sheet).toContainText('Keep typing. It’s kept on this phone. Save when you’re back online.');
+    await sheet.getByRole('button', { name: 'Close' }).tap();
     await nameField(page).fill('Typed offline');
     await search(page).fill('pist');
     await page.keyboard.press('Enter');
@@ -467,7 +473,7 @@ test.describe('on a phone', () => {
     await page.goto('/');
     await page.getByRole('main').getByRole('link').filter({ hasText: CAKE }).tap();
     await context.setOffline(true);
-    await expect(page.getByText(OFFLINE)).toBeVisible();
+    await expect(line(page)).toHaveText('You’re offline');
     await page.getByRole('link', { name: 'Edit recipe' }).tap();
     await expect(page.getByText('You can edit this recipe as soon as you’re online again.')).toBeVisible();
     await expect(nameField(page)).toHaveCount(0);
@@ -562,6 +568,8 @@ test.describe('on a phone', () => {
     await button(page, `Remove ${SUGAR}`).tap();
     await save(page).tap();
     await expect(h1(page, CAKE)).toBeVisible();
+    // That it is saved is said first, and then the row can still be brought back.
+    await expect(page.getByText(`${CAKE} saved`)).toBeVisible({ timeout: 3000 });
     await undo(page).tap();
     await expect(rows(page)).toHaveCount(5);
     await expect(rows(page).nth(1)).toContainText(SUGAR);
@@ -738,7 +746,10 @@ test.describe('on a phone', () => {
     await page.goBack();
     await expect(h1(page, 'Hers')).toBeVisible();
     open();
-    await page.getByRole('button', { name: 'Look at it' }).tap();
+    await line(page).tap();
+    const sheet = page.getByRole('dialog', { name: 'Not saved' });
+    await expect(sheet).toContainText(`Your changes to ${CAKE} weren’t saved. They’re kept on this phone.`);
+    await sheet.getByRole('button', { name: 'Look at it' }).tap();
     await expect(nameField(page)).toHaveValue('Hers');
     await page.unroute(SAVE);
     await save(page).tap();

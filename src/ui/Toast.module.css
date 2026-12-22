@@ -29,10 +29,20 @@ body:has(.place:not(.inSheet) .toast) [data-line] { visibility: hidden; }
 body:has([data-cover='beside']) .place:not(.inSheet) { right: 64px; }
 body:has([data-cover]) .place:not(.inSheet) .toast { padding: 3px 2px 3px 16px; border-radius: 26px; }
 body:has([data-cover]) .place:not(.inSheet) .text { padding: 0; font-size: 16px; line-height: 1.2; text-wrap: balance; }
+/* Any other long message: two lines are what the bar has room for. */
+body:has([data-cover]) .place:not(.inSheet) .text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 /* Zoomed to twice the size: the words and Undo share what is left of the bar. */
 @media (max-width: 260px) {
   body:has([data-cover]) .place:not(.inSheet) .toast { gap: 2px; padding-left: 12px; }
   body:has([data-cover]) .place:not(.inSheet) .undo { padding: 0 8px; }
+  .about { flex-wrap: wrap; }
+  .about > * { max-width: 100%; white-space: normal; }
+  .about > .name { white-space: nowrap; }
 }
 .place > * { width: 100%; max-width: 480px; }
 .toast {
@@ -48,7 +58,10 @@ body:has([data-cover]) .place:not(.inSheet) .text { padding: 0; font-size: 16px;
   pointer-events: auto;
 }
 .problem { background: var(--lose); }
-.text { flex: 1; padding: 8px 0; }
+.text { flex: 1; min-width: 0; padding: 8px 0; }
+.about { display: flex; }
+.about > * { flex: none; white-space: pre; }
+.about > .name { flex: 0 1 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; }
 .undo {
   flex: none;
   min-width: var(--tap);

@@ -4,15 +4,17 @@ import { useConnection, useAccount, useSave, useWorkspace } from '../../data/sto
 import { cakesUsing, effectsOf, type Effects } from '../../domain/effects';
 import { amountText, eur, unitPriceText } from '../../domain/format';
 import { together } from '../../domain/package';
-import { findIn, inPantry, searchByName } from '../../domain/search';
+import { inPantry, searchByName } from '../../domain/search';
 import type { Ingredient, ShownCake } from '../../domain/types';
 import { ingredientTint } from '../../drawings/choose';
 import { Button } from '../../ui/Button';
 import { Card, CardButton } from '../../ui/Card';
+import { Name } from '../../ui/Name';
 import { Page } from '../../ui/Page';
 import { SearchField } from '../../ui/SearchField';
 import { Sheet } from '../../ui/Sheet';
 import { useToast } from '../../ui/Toast';
+import { useKeptText } from '../../ui/useKeptText';
 import { IngredientForm } from './IngredientForm';
 import { IngredientPicture } from './IngredientPicture';
 import styles from './Pantry.module.css';
@@ -190,20 +192,6 @@ function Row({ item, query, onOpen }: { item: Ingredient; query: string; onOpen:
   );
 }
 
-/** While she searches, the parts that match stand out. */
-function Name({ name, query }: { name: string; query: string }) {
-  const parts = findIn(name, query);
-  if (parts.length === 0) return name;
-  return (
-    <span className={styles.matched}>
-      {parts.map(([start, end], index) => (
-        <span key={start}>{name.slice(parts[index - 1]?.[1] ?? 0, start)}<mark>{name.slice(start, end)}</mark></span>
-      ))}
-      {name.slice(parts.at(-1)![1])}
-    </span>
-  );
-}
-
 /** By name. Those that hold up a cake's price come first. */
 function inOrder(items: readonly Ingredient[]): Ingredient[] {
   const missing = (item: Ingredient) => Number(unitPriceText(item) === null);
@@ -223,13 +211,4 @@ function usedIn(names: string[]): string {
   const some = rest > 0 ? [...names.slice(0, 3), `${rest} more`] : names;
   // "It" is the ingredient.
   return `Used in ${listed.format(some)}. It keeps its last price there.`;
-}
-
-/** Text that is still there when she comes back to this screen, and gone when she opens it anew. */
-function useKeptText(name: string): [string, (text: string) => void] {
-  const [text, setText] = useState(() => String((history.state as Record<string, unknown> | null)?.[name] ?? ''));
-  return [text, (next) => {
-    setText(next);
-    history.replaceState({ ...(history.state as object | null), [name]: next }, '');
-  }];
 }
