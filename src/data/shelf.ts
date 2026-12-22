@@ -7,6 +7,7 @@ export interface Shelf {
   put(id: string, value: unknown): boolean;
   /** `value` is undefined when it is damaged. Whoever reads it checks its shape. */
   all(): { id: string; value: unknown }[];
+  get(id: string): unknown;
   drop(id: string): void;
   clear(): void;
 }
@@ -21,6 +22,7 @@ export function shelf(prefix: string): Shelf {
   };
   const ids = () => attempt(() => Object.keys(localStorage)
     .filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length)), []);
+  const get = (id: string) => attempt<unknown>(() => JSON.parse(localStorage.getItem(prefix + id)!) ?? undefined, undefined);
   const drop = (id: string) => attempt(() => localStorage.removeItem(prefix + id), undefined);
 
   return {
@@ -28,9 +30,8 @@ export function shelf(prefix: string): Shelf {
       localStorage.setItem(prefix + id, JSON.stringify(value));
       return true;
     }, false),
-    all: () => ids().map((id) => ({
-      id, value: attempt<unknown>(() => JSON.parse(localStorage.getItem(prefix + id)!), undefined),
-    })),
+    all: () => ids().map((id) => ({ id, value: get(id) })),
+    get,
     drop,
     clear: () => ids().forEach(drop),
   };

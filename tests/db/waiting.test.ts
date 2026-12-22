@@ -246,6 +246,16 @@ describe('a price', () => {
     expect(saver.questions()).toEqual([]);
   });
 
+  it('brings back their cake, not this phone’s, when it was changed and then deleted there', async () => {
+    const { client, saver, cake, now } = await twoDevices();
+    saver.askPrices();
+    await trySave(client, { ...cake, ...other });
+    await remove(client, 'cakes', cake.id);
+    expect(await saver.price(cake, 48)).toMatchObject({ kind: 'changed-elsewhere', theirs: null });
+    expect(await saver.keepMine(saver.questions()[0]!.mine, null)).toMatchObject({ kind: 'saved', cake: { ...other, myPrice: 48 } });
+    expect((await now()).cakes).toMatchObject([{ ...other, myPrice: 48 }]);
+  });
+
   it('leaves a later switch, made on the old cake, to a question instead of overwriting', async () => {
     const { client, saver, cake, waits, again, now, texts } = await twoDevices();
     await waits('is not sent', () => saver.price(cake, 48));

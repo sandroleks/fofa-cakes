@@ -13,7 +13,7 @@ import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { sameCake } from '../domain/recipe';
 import { bareCake, type Cake, type Ingredient, type Settings, type ShownCake } from '../domain/types';
 import type { Result } from './changes';
-import { madeFrom, questionOf, rebased, supersedes, type CakeChange, type PriceQuestion } from './conflicts';
+import { contained, isPrice, putOn, questionOf, rebased, supersedes, type CakeChange, type PriceQuestion } from './conflicts';
 import { confirm, lay, rowOf, type Change, type Kind } from './layers';
 import type { Entry, Failure, Finished, Outbox } from './outbox';
 import {
@@ -140,7 +140,7 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     reports = [...broken, ...failed.filter(({ taken, taker, question }) =>
       !(taken && screens.has(taker!.screen)) && !(question && askers > 0)).map(reportOf)];
     // A newer price that is still on its way contains an older one, and speaks for both.
-    const open = failed.filter(({ id }) => !queue.some(({ told, change }) => !told && madeFrom(change).includes(id)))
+    const open = failed.filter(({ id }) => !queue.some(({ told, change }) => !told && contained(change).includes(id)))
       .flatMap(({ question }) => question ?? []);
     if (open.length !== questions.length || open.some((one, index) => one !== questions[index])) questions = open;
     listeners.forEach((listener) => listener());
@@ -195,7 +195,7 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
       const mayAdd = allowed && !stopped;
       const older = mayAdd ? replaceable(change) : undefined;
       // Made from a failed change: that one is answered now, also if this one has to wait.
-      const answered = mayAdd ? queue.find((other) => other.failed && madeFrom(change).includes(other.id)) : undefined;
+      const answered = mayAdd ? queue.find((other) => other.failed && contained(change).includes(other.id)) : undefined;
       const item: Item = {
         id, name, taker, at: new Date().toISOString(),
         order: older?.order ?? Math.max(Date.now(), (queue.at(-1)?.order ?? 0) + 1),
@@ -341,6 +341,14 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
   }
 
   async function finish(item: Item, result: Extract<Result, { kind: 'saved' }>): Promise<void> {
+    if (item.change.type === 'restore' && result.cake && result.version !== undefined) {
+      // On the phone before this is done: made from an old copy, it must not go out as it is.
+      const next = queue.find(({ change }) => isPrice(change) && change.cake.after === item.id);
+      if (next) {
+        next.change = putOn(result.cake, next.change as CakeChange);
+        await write(next);
+      }
+    }
     // Copies made from a merged change don't hold what the other device changed, so
     // they must not get its version: the database then refuses them.
     const merged = item.change.type === 'cake' && item.change.merged;
@@ -404,7 +412,7 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     let dropped: string[] = [];
     if (change.type === 'cake') {
       const { cake } = change;
-      madeFrom(change).forEach((id) => older.add(id));
+      contained(change).forEach((id) => older.add(id));
       // Neither does the same thing, typed again: it is stored now. Not while a later
       // change waits: that one will be saved over it, and she may have gone back to this.
       if (saved && !pending().some((other) => rowOf(other.change) === rowOf(change))) {
@@ -490,22 +498,26 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     price(from: ShownCake, price: number | null): Promise<SaveOutcome> {
       const now = shown('cakes', from.id) as ShownCake | undefined;
       const base = now?.myPrice === from.myPrice ? now : from;
-      return add({ type: 'cake', cake: { ...base, myPrice: price }, wasPrice: from.myPrice }, nameOrNew(from));
+      // Whatever she wanted the price to be before, this is what she wants now.
+      const replaces = queue.findLast(({ change }) => isPrice(change) && change.cake.id === from.id)?.id;
+      return add({ type: 'cake', cake: { ...base, myPrice: price }, wasPrice: from.myPrice, replaces }, nameOrNew(from));
     },
 
     /** Her version after all, over the one `changed-elsewhere` returned. */
     keepMine(mine: ShownCake, theirs: Cake | null, taker?: Taker): Promise<SaveOutcome> {
       const cake = bareCake(mine);
       const replaces = mine.after;
+      // The answer to a question about a price is again only about the price.
+      const asked = queue.find(({ id, change }) => id === replaces && isPrice(change))?.change as CakeChange | undefined;
       if (theirs) {
-        // The answer to a question about a price is again only about the price.
-        const wasPrice = questions.some(({ id }) => id === replaces) ? theirs.myPrice : undefined;
+        const wasPrice = asked && theirs.myPrice;
         return add({ type: 'cake', cake: { ...cake, version: theirs.version }, replaces, wasPrice }, nameOrNew(mine), taker);
       }
-      // Deleted elsewhere: brought back first, and then hers over whatever that was.
+      // Deleted elsewhere: brought back first, and then hers over whatever that was. A
+      // price goes on the cake that comes back (`finish`).
       const back = crypto.randomUUID();
       void add({ type: 'restore', kind: 'cakes', id: mine.id, over: true }, nameOrNew(mine), undefined, back);
-      return add({ type: 'cake', cake: { ...cake, after: back }, replaces }, nameOrNew(mine), taker);
+      return add({ type: 'cake', cake: { ...cake, after: back }, replaces, wasPrice: asked?.wasPrice }, nameOrNew(mine), taker);
     },
 
     ingredient: (item: Ingredient) => add(
