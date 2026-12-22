@@ -630,7 +630,7 @@ test.describe('a price', () => {
     }
     const second = await start();
     try {
-      await expect(unfinished(second.page)).toContainText(`Use 75 for ${CAKE}`);
+      await expect(unfinished(second.page)).toContainText(`You were typing 75,00 € for ${CAKE}.`);
       expect((await stored(client)).myPrice).toBe(65);
     } finally {
       await second.kill();

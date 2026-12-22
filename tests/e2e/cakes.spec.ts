@@ -647,7 +647,7 @@ test.describe('the price', () => {
       ? route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: '42501', message: 'no' }) })
       : route.continue()));
     await page.getByRole('dialog').getByRole('button', { name: 'Bring it back' }).click();
-    await expect(page.getByRole('alert')).toContainText(`Couldn’t save your change to ${CAKE}.`);
+    await expect(page.getByRole('alert')).toContainText(`Couldn’t bring back ${CAKE}.`);
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
