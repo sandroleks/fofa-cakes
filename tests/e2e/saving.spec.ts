@@ -3,6 +3,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { BrowserContext, Page, Route } from '@playwright/test';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { saveCake } from '../../src/data/saveCake';
 import { loadWorkspace } from '../../src/data/workspace';
 import { newCake } from '../../src/domain/recipe';
 import { DEFAULT_SETTINGS, type Ingredient, type ShownCake } from '../../src/domain/types';
@@ -141,6 +142,60 @@ test('a failure stays on screen until she closes it, and leads to her version', 
   await expect(page).toHaveURL(new RegExp(`/cakes/${id}/edit$`));
   await expect(page.getByRole('alert')).toHaveCount(0);
   expect(await onDevice(page)).toContain(`${account.id}/${id}/`);
+});
+
+test('a price on its way, and switches tapped on top: she is asked about the price, and the switch is saved', async ({ her: { page, client } }) => {
+  await open(page, client);
+  await otherPhoneSets(client, { on_menu: false });
+  await page.reload();
+  await expect(row(page)).toBeVisible();
+  await expect.poll(async () => (await copyOfCake(page)).onMenu).toBe(false);
+  const gate = await hold(page, SAVE);
+  const now = await stored(client);
+  await saveCake(client, { ...now, myPrice: 80 });
+  await page.evaluate(async (name) => {
+    const cake = () => window.fofa.workspace.cakes.find((item) => item.name === name)!;
+    const drawn = () => new Promise((resolve) => { requestAnimationFrame(() => setTimeout(resolve)); });
+    void window.fofa.save.price(cake(), 70);
+    await drawn();
+    for (let tap = 0; tap < 3; tap += 1) {
+      void window.fofa.save.menu(cake(), { onMenu: !cake().onMenu });
+      await drawn();
+    }
+  }, CAKE);
+  gate.open();
+  await expect(page.getByRole('dialog', { name: 'Which price is right?' })).toBeVisible();
+  await expect.poll(async () => stored(client)).toMatchObject({ myPrice: 80, onMenu: true });
+  await page.getByRole('button', { name: /My price: 70/ }).tap();
+  await expect.poll(async () => stored(client)).toMatchObject({ myPrice: 70, onMenu: true });
+});
+
+test('a price that wasn’t saved is no longer reported once it is stored after all', async ({ her: { page, client } }) => {
+  await open(page, client);
+  await page.route(SAVE, (route) => route.fulfill({
+    status: 400, contentType: 'application/json', body: JSON.stringify({ code: '23514', message: 'check' }),
+  }), { times: 1 });
+  expect(await page.evaluate((name) => {
+    const { workspace, save } = window.fofa;
+    return save.price(workspace.cakes.find((cake) => cake.name === name)!, 66).then((result) => result.kind);
+  }, CAKE)).toBe('refused');
+  const alert = page.getByRole('alert');
+  await expect(alert).toBeVisible();
+  const come = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+  // Another price: it still tells her something.
+  await otherPhoneSets(client, { my_price: 70 });
+  await come();
+  await expect(row(page)).toContainText('70');
+  await expect(alert).toBeVisible();
+  await otherPhoneSets(client, { my_price: 66 });
+  await come();
+  await expect(row(page)).toContainText('66');
+  await expect(alert).toHaveCount(0);
+  await page.reload();
+  await expect(row(page)).toContainText('66');
+  await expect(alert).toHaveCount(0);
+  // And its draft is gone too: only the mark of it is left.
+  expect(await inDatabase(page, 'fofa-drafts', 'drafts')).not.toContain('"cake"');
 });
 
 test('a screen that takes its problems is told, and once she has left it the shell says it', async ({ her: { page, client } }) => {

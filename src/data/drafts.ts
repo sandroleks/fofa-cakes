@@ -46,6 +46,11 @@ export async function dropIfSame(accountId: string, cakeId: string, saved: Shown
   return dropped.map((id) => id.slice(start.length));
 }
 
+/** What she changed of a cake on another screen goes into its drafts, from the moment of the call. */
+export function changeDrafts(accountId: string, cakeId: string, change: (draft: Draft) => Draft): Promise<void> {
+  return place.changeWhere(accountId, idOf(cakeId, ''), change);
+}
+
 /** Newest first. Damaged ones are skipped, never deleted. */
 export async function allDrafts(accountId: string): Promise<Draft[]> {
   return (await readDrafts(accountId)).drafts;

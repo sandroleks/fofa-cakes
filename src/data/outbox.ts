@@ -81,7 +81,8 @@ function isChange(value: unknown): value is Change {
   if (!isObject(value)) return false;
   switch (value.type) {
     case 'cake':
-      return isCake(value.cake) && (value.wasPrice === undefined || value.wasPrice === null || typeof value.wasPrice === 'number');
+      // `was` holds a few fields of a cake.
+      return isCake(value.cake) && (value.was === undefined || (isObject(value.was) && isCake({ ...value.cake, ...value.was })));
     case 'ingredient': return isIngredient(value.item) && (value.from === null || isIngredient(value.from));
     case 'settings': return isSettings(value.settings) && isSettings(value.from);
     case 'remove':

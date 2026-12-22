@@ -7,13 +7,19 @@
 //
 //   saved                       it leaves the queue, and the confirmed copy takes it
 //   refused, changed elsewhere  it leaves the screen; her cake is kept as a draft, and
-//                               the caller or the shell tells her
+//                               the caller or the shell tells her. What she changed on
+//                               top of it in a few fields goes on the stored cake (`follow`)
 //   unknown (no clear answer)   it stays, and is sent again later
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { sameCake } from '../domain/recipe';
 import { bareCake, type Cake, type Ingredient, type Settings, type ShownCake } from '../domain/types';
 import type { Result } from './changes';
-import { contained, isPrice, putOn, rebased, supersedes, type CakeChange } from './conflicts';
+import { contained, questionOf, rebased, speaksFor, supersedes } from './conflicts';
+import type { Draft } from './drafts';
+import {
+  clashing, createSteps, goOnFrom, hersOf, isFields, isMenu, keysOf, narrowed, only, putOn, sameField, splitFields,
+  type FieldChange, type Fields, type MenuFields,
+} from './fields';
 import { confirm, lay, rowOf, type Change, type Kind } from './layers';
 import type { Entry, Failure, Finished, Outbox } from './outbox';
 import { createProblems, type Taker } from './problems';
@@ -42,6 +48,8 @@ export interface SaverOptions {
     drop(cakeId: string, source: string): Promise<void>;
     /** Drops the drafts of a cake that hold just what was saved, and returns their sources. */
     dropIfSame(cakeId: string, saved: ShownCake): Promise<string[]>;
+    /** Changes the drafts of a cake where they are, from the moment of the call. */
+    change(cakeId: string, change: (draft: Draft) => Draft): Promise<void>;
   };
   /** Whether the signed-in user is still the one these changes belong to. */
   owner(): Promise<boolean>;
@@ -90,6 +98,10 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
   let broken: Report[] = [];
   /** What she has saved during this visit, by row and part. Seeing it again is no change made elsewhere. */
   const own = new Map<string, unknown>();
+  /** Rows that she has deleted herself during this visit. */
+  const ownDeletes = new Set<string>();
+  /** For copies of a cake that are older than what she has changed of it on another screen. */
+  const steps = createSteps(finished);
   /** Cakes deleted during this visit, so that Undo can show them at once. */
   const removed = new Map<string, { cake: ShownCake; index: number }>();
 
@@ -117,6 +129,9 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
   let seen: { base: Workspace; revision: number; view: Workspace } | undefined;
 
   const pending = () => queue.filter((item) => !item.failed);
+  const mayAdd = () => allowed && !stopped;
+  /** The stored cake, as far as this phone knows. */
+  const confirmed = (id: string) => queryClient.getQueryData<Workspace>(key)?.cakes.find((cake) => cake.id === id);
 
   function emit() {
     revision += 1;
@@ -175,28 +190,32 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
   }
 
   /** Shows a change at once, writes it to the phone, and sends it when its turn comes. */
-  function add(change: Change, name: string, taker?: Taker, id: string = crypto.randomUUID()): Promise<SaveOutcome> {
+  function add(change: Change, name: string, taker?: Taker, id: string = crypto.randomUUID(), order?: number): Promise<SaveOutcome> {
+    if (change.type === 'remove') ownDeletes.add(rowOf(change));
+    else ownDeletes.delete(rowOf(change));
     return new Promise((resolve) => {
-      const mayAdd = allowed && !stopped;
-      const older = mayAdd ? replaceable(change) : undefined;
+      const older = mayAdd() ? replaceable(change) : undefined;
       // Made from a failed change: that one is answered now, also if this one has to wait.
-      const answered = mayAdd ? queue.find((other) => other.failed && contained(change).includes(other.id)) : undefined;
+      const answered = mayAdd() ? queue.find((other) => other.failed && speaksFor(change, other)) : undefined;
       const item: Item = {
         id, name, taker, at: new Date().toISOString(),
-        order: older?.order ?? Math.max(Date.now(), (queue.at(-1)?.order ?? 0) + 1),
+        order: older?.order ?? order ?? Math.max(Date.now(), (queue.at(-1)?.order ?? 0) + 1),
         change: older ? inPlaceOf(older.change as RowChange, change as RowChange) : change,
         callers: [...(older?.callers ?? []), resolve],
         fresh: sending && !stuck && pending().every((other) => other.fresh),
         sent: false, kept: true, written: Promise.resolve(),
       };
-      queue = older ? queue.map((other) => (other === older ? item : other)) : [...queue.filter((other) => other !== answered), item];
-      if (!mayAdd) {
+      queue = older ? queue.map((other) => (other === older ? item : other))
+        : [...queue.filter((other) => other !== answered), item].sort((a, b) => a.order - b.order);
+      if (!mayAdd()) {
         void fail(item, { kind: 'refused', message: explain({ code: 'not_allowed' }) });
         return;
       }
       const instead = older?.id ?? answered?.id;
       outbox.hold(entryOf(item), instead);
       item.written = write(item, instead).then(() => { if (!sending) tellWaiting(); });
+      // What she has changed on top of the one it takes the place of comes after it.
+      if (order !== undefined) void follow(rowOf(change), item);
       emit();
       void drain();
     });
@@ -268,7 +287,13 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
         signal.throwIfAborted();
       }
       const late = !item.fresh || (isRow(item.change) && item.change.compares === true);
-      const outcome = await send(withVersion(item.change), late, signal).catch((problem: unknown): Outcome =>
+      const change = withVersion(item.change);
+      if (isFields(change)) {
+        // The version would let it over what is known to be there, and she hasn't seen that.
+        const theirs = confirmed(change.cake.id);
+        if (theirs?.version === change.cake.version && clashing(onHers(change, theirs), theirs).length > 0) return { kind: 'changed-elsewhere', theirs };
+      }
+      const outcome = await send(change, late, signal).catch((problem: unknown): Outcome =>
         (refusedByServer(problem) ? { kind: 'refused', message: explain(problem) } : UNKNOWN));
       // The account may have changed while the request was out.
       return (await owner()) ? outcome : UNKNOWN;
@@ -303,6 +328,7 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     }
     if (outcome.kind === 'saved') await finish(item, outcome);
     else {
+      if (outcome.kind === 'changed-elsewhere' && isFields(item.change) && outcome.theirs) item.change = onHers(item.change, outcome.theirs as Cake);
       const merged = outcome.kind === 'changed-elsewhere' ? rebased(item.change, outcome.theirs) : undefined;
       if (merged) await rebase(item, merged, (outcome as { theirs: Cake | Ingredient | Settings }).theirs);
       else {
@@ -313,6 +339,11 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
           if (rest) goAhead(rest, item);
           item.change = asked;
         }
+        if (outcome.kind === 'changed-elsewhere' && isFields(change) && outcome.theirs) {
+          const { asked, rest } = splitFields(change, outcome.theirs as Cake);
+          if (rest) goAhead(rest, item);
+          item.change = asked;
+        }
         await fail(item, outcome);
       }
     }
@@ -320,11 +351,16 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     return true;
   }
 
+  /** Where to put a change that belongs before everything made since `item`. */
+  function straightAfter({ order }: Item): number {
+    const next = queue.find((other) => other.order > order);
+    return (order + (next?.order ?? order + 1)) / 2;
+  }
+
   /** What needs no answer goes out by itself, straight after `item` and before what was made on top of it. */
-  function goAhead(change: RowChange, item: Item) {
-    const next = queue.find((other) => other.order > item.order);
+  function goAhead(change: Change, item: Item) {
     const rest: Item = {
-      ...item, id: crypto.randomUUID(), order: (item.order + (next?.order ?? item.order + 1)) / 2, change,
+      ...item, id: crypto.randomUUID(), order: straightAfter(item), change,
       restOf: item, callers: [], fresh: false, sent: false, kept: true,
     };
     queue = [...queue, rest].sort((a, b) => a.order - b.order);
@@ -337,10 +373,13 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
   async function rebase(item: Item, change: Change, theirs: Cake | Ingredient | Settings): Promise<void> {
     await accept(item, { kind: 'changed-elsewhere', theirs });
     item.change = change;
-    const isThere = change.type === 'cake' ? (theirs as Cake).myPrice === change.cake.myPrice
+    const isThere = isFields(change) ? keysOf(change.was).every((field) => sameField(theirs as Cake, change.cake, field))
       : isRow(change) && isStored(change, theirs as Ingredient | Settings);
     if (isThere) await finish(item, { kind: 'saved', version: (theirs as Cake).version });
-    else await write(item);
+    else {
+      await write(item);
+      await follow(rowOf(change), item);
+    }
     emit();
   }
 
@@ -353,9 +392,13 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
   async function finish(item: Item, result: Extract<Result, { kind: 'saved' }>): Promise<void> {
     if (item.change.type === 'restore' && result.cake && result.version !== undefined) {
       // On the phone before this is done: made from an old copy, it must not go out as it is.
-      const next = queue.find(({ change }) => isPrice(change) && change.cake.after === item.id);
+      const next = queue.find(({ change }) => isFields(change) && change.cake.after === item.id);
       if (next) {
-        next.change = putOn(result.cake, next.change as CakeChange);
+        const made = next.change as FieldChange;
+        // Hers goes over what it was when it was deleted. If someone else has brought it back,
+        // she is asked about what they changed.
+        const was = result.version === undefined ? made.was : only(result.cake, keysOf(made.was));
+        next.change = putOn(result.cake, { ...made, was });
         await write(next);
       }
     }
@@ -366,10 +409,16 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     finished.set(item.id, done);
     const { change: made } = item;
     if (isRow(made)) Object.entries(hersIn(made)).forEach(([part, value]) => own.set(`${rowOf(made)}/${part}`, value));
+    if (isFields(made)) keysOf(made.was).forEach((field) => own.set(`${rowOf(made)}/${field}`, made.cake[field]));
     await outbox.finish(item.id, done);
     await accept(item, result);
     queue = queue.filter((other) => other !== item);
+    await follow(rowOf(made));
     emit();
+    if (isMenu(made) && done.version !== undefined) {
+      const { version } = done;
+      await changeDrafts(made.cake.id, (cake) => (cake.after === item.id ? { ...bareCake(cake), version } : cake));
+    }
     await clearOlder(item, true);
     const { change } = item;
     tell(item, {
@@ -381,29 +430,42 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
 
   /** Off the screen, onto the phone, and then told: nothing is lost if the app closes in between. */
   async function fail(item: Item, failure: Failure): Promise<void> {
-    const mine = cakeOf(item);
     if (failure.kind === 'changed-elsewhere') await accept(item, failure);
     item.failed = { ...failure, draft: false };
-    const left = takeOver(item);
+    const left = isFields(item.change) ? handOver(item, item.change) : takeOver(item);
+    await follow(rowOf(item.change));
+    // First of all on the phone, or a restart would send them as they were.
+    await Promise.all(pending().map((next) => next.written));
     if (!left) {
-      // She has taken all of it back already, and with it what it had answered.
+      // She has taken all of it back already, or changed it again, and with it what it had answered.
       await clearOlder(item);
       await close(item.id);
       tell(item, { kind: 'refused', message: explain({ code: 'closed' }) });
       return;
     }
     item.change = left;
+    if (isFields(left)) {
+      const now = confirmed(left.cake.id);
+      if (now) item.change = { ...left, cake: { ...now, ...hersOf(left) } };
+    } else if (left.type === 'cake') {
+      // Her recipe, with what she has changed on the menu since.
+      const later = pending().filter((other) => other.order > item.order && isMenu(other.change) && rowOf(other.change) === rowOf(left));
+      item.change = later.reduce((change, other) => ({ ...change, cake: { ...change.cake, ...hersOf(other.change as FieldChange) } }), left);
+    }
     emit();
+    const mine = cakeOf(item);
+    // What the menu shows is no recipe that she could open again: the change itself keeps it.
+    const hasDraft = mine !== undefined && !isMenu(item.change);
     if (!discarded) {
       await keep(item);
-      if (!mine || item.failed.draft) await clearOlder(item);
+      if (!hasDraft || item.failed.draft) await clearOlder(item);
     }
     const problem: SaveProblem = failure.kind === 'changed-elsewhere' && mine
       ? { kind: failure.kind, mine, theirs: failure.theirs as Cake | null }
       : { kind: 'refused', message: failure.kind === 'refused' ? failure.message : reportOf(item).text, mine };
     // The shell also tells her when the phone couldn't keep her cake. It stays in the
     // outbox either way, until she has answered: she may close the app first.
-    problems.tell(item, item.taker, problem, !mine || item.failed.draft);
+    problems.tell(item, item.taker, problem, !hasDraft || item.failed.draft);
     emit();
     tell(item, problem);
   }
@@ -423,10 +485,83 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     return left;
   }
 
+  /**
+   * The same for a few fields of a cake. Her later changes to them start where this one did.
+   * Returns what of it is still open: null when they speak for all of it.
+   */
+  function handOver(item: Item, change: FieldChange): FieldChange | null {
+    steps.failed(item.id, change);
+    let left: FieldChange | null = change;
+    for (const next of pending().filter((other) => other.order > item.order && other.restOf !== item && rowOf(other.change) === rowOf(change))) {
+      if (left && isFields(next.change)) {
+        const later: FieldChange = next.change;
+        const on = goOnFrom(later, left);
+        left = narrowed(left, (field) => !(field in later.was));
+        if (on) {
+          next.change = on;
+          next.written = write(next);
+        }
+        // She went back to what was there before: nothing is left to do.
+        else void close(next.id).then(() => tell(next, { kind: 'refused', message: explain({ code: 'closed' }) }));
+      } else if (next.change.type === 'cake' && !isFields(next.change)) {
+        next.change = { ...next.change, cake: withoutHers(next.change.cake) };
+        next.written = write(next);
+      }
+    }
+    // A recipe that took it over would never be saved with a value that the database refuses.
+    if (isMenu(change)) void changeDrafts(change.cake.id, withoutHers);
+    return left;
+
+    function withoutHers(cake: ShownCake): ShownCake {
+      const now = confirmed(cake.id) ?? change.was;
+      return { ...cake, ...only({ ...change.was, ...now }, keysOf(change.was).filter((field) => sameField(cake, change.cake, field))) };
+    }
+  }
+
+  /**
+   * What she changes in a few fields goes on the cake as it is by now: the one below it may have
+   * failed, or have gone on another device's cake. `on`: the one that has just done that.
+   */
+  async function follow(row: string, on?: Item): Promise<void> {
+    if (!row.startsWith('cakes/')) return;
+    let below: ShownCake | undefined = on?.change.type === 'cake' ? on.change.cake : confirmed(row.slice('cakes/'.length));
+    let before = on;
+    const moved: Item[] = [];
+    for (const next of pending().filter((other) => rowOf(other.change) === row && (!on || other.order > on.order))) {
+      if (next.change.type === 'cake' && !isFields(next.change)) {
+        [below, before] = [next.change.cake, next];
+        continue;
+      }
+      const change = below && isFields(next.change) ? onHers(next.change, below) : next.change;
+      // What clashes stays as it is, and becomes a question when its turn comes.
+      if (!below || !isFields(change) || clashing(change, below).length > 0) break;
+      const cake: ShownCake = { ...bareCake(below), ...hersOf(change), ...(before && { after: before.id }) };
+      const isSame = sameCake(cake, change.cake);
+      const isOn = before ? change.cake.after === before.id : versionOf(change.cake) === below.version;
+      if (!isSame || !isOn) {
+        next.change = { ...change, cake, merged: change.merged || !isSame };
+        moved.push(next);
+      }
+      [below, before] = [cake, next];
+    }
+    if (moved.length > 0) emit();
+    for (const next of moved) next.written = write(next);
+    await Promise.all(moved.map((next) => next.written));
+  }
+
+  /** A value there that she has saved herself is none of the other device's. */
+  function onHers(change: FieldChange, there: Cake): FieldChange {
+    const mine = keysOf(change.was).filter((field) => own.get(`${rowOf(change)}/${field}`) === there[field]);
+    return mine.every((field) => sameField(change.was, there, field)) ? change : { ...change, was: { ...change.was, ...only(there, mine) } };
+  }
+
+  const changeDrafts = (cakeId: string, change: (cake: ShownCake) => ShownCake) =>
+    drafts.change(cakeId, (draft) => ({ ...draft, cake: change(draft.cake) }));
+
   /** Her cake as a draft, and only then the change marked as failed. */
   async function keep(item: Item): Promise<void> {
     const mine = cakeOf(item);
-    if (mine) item.failed!.draft = await drafts.keep(mine, item.id, item.at);
+    if (mine && !isMenu(item.change)) item.failed!.draft = await drafts.keep(mine, item.id, item.at);
     await write(item);
   }
 
@@ -449,7 +584,19 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     }
     if (change.type === 'cake') {
       const { cake } = change;
-      contained(change).forEach((id) => older.add(id));
+      contained(change).filter((id) => {
+        const other = itemOf(id);
+        return !other || speaksFor(change, other);
+      }).forEach((id) => older.add(id));
+      for (const other of queue) {
+        const { change: open } = other;
+        if (!other.failed || other === item || !isFields(open) || rowOf(open) !== rowOf(change)) continue;
+        // Changed again since, or stored with the recipe: there is nothing to ask any more.
+        const left = narrowed(open, (field) => (isFields(change)
+          ? other.order > item.order || !(field in change.was) : !(saved && sameField(open.cake, cake, field))));
+        if (!left) older.add(other.id);
+        else if (left !== open) await narrow(other, left);
+      }
       // Neither does the same thing, typed again: it is stored now. Not while a later
       // change waits: that one will be saved over it, and she may have gone back to this.
       if (saved && !pending().some((other) => rowOf(other.change) === rowOf(change))) {
@@ -462,6 +609,14 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     }
     const told = [...older, ...dropped].filter((id) => itemOf(id)?.failed || broken.some((report) => report.id === id));
     await Promise.all(told.map(close));
+  }
+
+  /** The question is only about the rest. */
+  async function narrow(item: Item, change: Change): Promise<void> {
+    item.change = change;
+    if (problems.isTold(item)) problems.remember(item);
+    emit();
+    await write(item);
   }
 
   /** A change that won't be sent any more, and that she needn't hear about again. */
@@ -532,41 +687,107 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     const older = replaceable(change);
     return onView(change, now,
       (part, value) => own.get(`${row}/${part}`) === value || waiting(part, value),
-      (part, value) => known[part] !== value && !waiting(part, value, older));
+      (part, value) => known[part] !== value && !waiting(part, value, older), ownDeletes.has(row));
+  }
+
+  /** Only these fields, on the cake as it is shown now. `from`: the one she saw. */
+  function addFields(from: ShownCake, was: Fields, fields: Fields, replaces?: string, taker?: Taker): Promise<SaveOutcome> {
+    const id = crypto.randomUUID();
+    const now = shown('cakes', from.id) as ShownCake | undefined;
+    const isOnNow = now !== undefined && keysOf(was).every((field) => sameField(now, was, field));
+    // When she hasn't seen what is there now, it goes with the old version: the database refuses
+    // that, and she is asked. After a restart a question may know more than this phone does.
+    const { after: _after, ...bare } = now && now.version >= from.version ? now : from;
+    const before: ShownCake = isOnNow ? now : { ...bare, version: from.version, ...(from.after !== undefined && { after: from.after }) };
+    const cake: ShownCake = { ...before, ...fields };
+    const change: FieldChange = { type: 'cake', cake, was, replaces, ...(!isOnNow && { merged: true }) };
+    if (mayAdd()) {
+      if (isOnNow) steps.add({ id, before, change });
+      if (isMenu(change)) {
+        // An unfinished recipe holds the whole cake: saving it later must not bring the old text back.
+        void drafts.change(cake.id, (draft) => ({
+          ...draft,
+          cake: { ...draft.cake, ...hersOf(change), ...(draft.source === 'edit' && steps.isAt(draft.cake, before) && { after: id }) },
+          ...(draft.base && { base: { ...draft.base, ...hersOf(change) } }),
+        }));
+      }
+    }
+    return add(change, nameOrNew(cake), taker, id);
+  }
+
+  /** `from` is the cake as it was when she began, or, for Undo, as the save returned it. */
+  function changeFields(from: ShownCake, fields: Fields, taker?: Taker): Promise<SaveOutcome> {
+    const now = (shown('cakes', from.id) as ShownCake | undefined);
+    const nothing = (outcome: SaveOutcome) => Promise.resolve(outcome);
+    // Whatever she wanted before, this is what she wants now.
+    const answered = queue.filter((item) => item.failed && isFields(item.change) && rowOf(item.change) === `cakes/${from.id}`
+      && keysOf(item.change.was).some((field) => field in fields));
+    const whole = answered.filter(({ change }) => !narrowed(change as FieldChange, (field) => !(field in fields)));
+
+    const was: Fields = {};
+    for (const field of keysOf(fields)) {
+      const isHers = now && (own.get(`cakes/${from.id}/${field}`) === now[field]
+        || pending().some(({ change }) => isFields(change) && change.cake.id === from.id && field in change.was && sameField(change.cake, now, field)));
+      const start = !now || sameField(now, from, field) ? from : isHers ? now : steps.startOf(from, field);
+      Object.assign(was, only(start, [field]));
+    }
+    const keys = keysOf(fields).filter((field) => !sameField(fields, now ?? was, field));
+    const wanted = keys.filter((field) => !sameField(fields, was, field));
+    if (mayAdd()) {
+      answered.filter((item) => !whole.includes(item)).forEach((item) => {
+        void narrow(item, narrowed(item.change as FieldChange, (field) => !(field in fields))!);
+      });
+    }
+    const drop = (items: Item[]) => Promise.all(items.map(async ({ id }) => {
+      await close(id);
+      await drafts.drop(from.id, id);
+    }));
+    if (wanted.length === 0) {
+      if (mayAdd()) void drop(whole);
+      // It is what she sees already. Or she took back what never arrived.
+      if (now && keys.length === 0) return nothing({ kind: now.after !== undefined && (held || stuck) ? 'waiting' : 'saved', cake: now });
+      return nothing({ kind: 'refused', message: explain({ code: 'closed' }) });
+    }
+    const [first, ...others] = whole;
+    const outcome = addFields(from, only(was, wanted), only(fields, wanted), first?.id, taker);
+    if (mayAdd()) void drop(others);
+    return outcome;
   }
 
   /** Each promise settles after the first try, and never rejects. */
   const changes = {
-    cake: (cake: ShownCake, taker?: Taker) => add({ type: 'cake', cake }, nameOrNew(cake), taker),
+    cake: (cake: ShownCake, taker?: Taker) => add({ type: 'cake', cake: steps.onNewest(cake) }, nameOrNew(cake), taker),
 
     /**
      * Only her price; the rest stays as it is stored. `from` is the cake as it was when
      * she began, or, for Undo, as the save returned it. When the price has changed since
      * then, the database refuses the old version, and she is asked.
      */
-    price(from: ShownCake, price: number | null): Promise<SaveOutcome> {
-      const now = shown('cakes', from.id) as ShownCake | undefined;
-      const base = now?.myPrice === from.myPrice ? now : from;
-      // Whatever she wanted the price to be before, this is what she wants now.
-      const replaces = queue.findLast(({ change }) => isPrice(change) && change.cake.id === from.id)?.id;
-      return add({ type: 'cake', cake: { ...base, myPrice: price }, wasPrice: from.myPrice, replaces }, nameOrNew(from));
-    },
+    price: (from: ShownCake, price: number | null): Promise<SaveOutcome> => changeFields(from, { myPrice: price }),
+
+    /** The same for the switch, the weight and the description. An unfinished recipe gets them too. */
+    menu: (from: ShownCake, fields: MenuFields, taker?: Taker): Promise<SaveOutcome> => changeFields(from, trimmed(fields), taker),
 
     /** Her version after all, over the one `changed-elsewhere` returned. */
     keepMine(mine: ShownCake, theirs: Cake | null, taker?: Taker): Promise<SaveOutcome> {
       const cake = bareCake(mine);
       const replaces = mine.after;
-      // The answer to a question about a price is again only about the price.
-      const asked = queue.find(({ id, change }) => id === replaces && isPrice(change))?.change as CakeChange | undefined;
+      // The answer to a question about a few fields is again only about those.
+      const asked = queue.map(({ id, change }) => (id === replaces && isFields(change) ? change : undefined)).find(Boolean);
+      const keys = keysOf(asked?.was ?? {});
+      if (theirs && asked) return addFields(theirs, only(theirs, keys), only(mine, keys), replaces, taker);
       if (theirs) {
-        const wasPrice = asked && theirs.myPrice;
-        return add({ type: 'cake', cake: { ...cake, version: theirs.version }, replaces, wasPrice }, nameOrNew(mine), taker);
+        const failed = replaces === undefined ? undefined : itemOf(replaces);
+        return add(
+          { type: 'cake', cake: { ...cake, version: theirs.version }, replaces }, nameOrNew(mine), taker,
+          crypto.randomUUID(), failed && straightAfter(failed),
+        );
       }
       // Deleted elsewhere: brought back first, and then hers over whatever that was. A
-      // price goes on the cake that comes back (`finish`).
+      // few fields go on the cake that comes back (`finish`).
       const back = crypto.randomUUID();
       void add({ type: 'restore', kind: 'cakes', id: mine.id, over: true }, nameOrNew(mine), undefined, back);
-      return add({ type: 'cake', cake: { ...cake, after: back }, replaces, wasPrice: asked?.wasPrice }, nameOrNew(mine), taker);
+      return add({ type: 'cake', cake: { ...cake, after: back }, replaces, ...(asked && { was: asked.was }) }, nameOrNew(mine), taker);
     },
 
     /**
@@ -608,8 +829,10 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     view,
     state: () => state,
     reports: problems.reports,
-    questions: problems.questions,
-    askPrices: problems.askPrices,
+    questions: () => problems.questions('price'),
+    menuQuestions: () => problems.questions('menu'),
+    askPrices: () => problems.ask('price'),
+    askMenu: () => problems.ask('menu'),
     enter: problems.enter,
     leave: problems.leave,
     subscribe(listener: () => void) {
@@ -644,6 +867,11 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
       if (change.type === 'ingredient') void changes.ingredient(change.item, over as Ingredient | undefined);
       else if (change.type === 'settings') void changes.settings(change.settings, over as Settings | undefined);
       else if (change.type === 'remove') void changes.remove(change.kind, change.id);
+      else if (isFields(change)) {
+        const question = questionOf(item);
+        if (question) void changes.keepMine(question.mine, question.theirs);
+        else void changeFields({ ...change.cake, ...change.was }, hersOf(change));
+      }
       // The new one is on the phone before the old one goes.
       await Promise.all(queue.map((other) => other.written));
       await close(id);
@@ -689,7 +917,7 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
       if (unreadable) await read();
       void drain();
       for (const item of queue) {
-        if (problems.isTold(item) && item.change.type === 'cake' && !item.failed!.draft) await keep(item);
+        if (problems.isTold(item) && item.change.type === 'cake' && !isMenu(item.change) && !item.failed!.draft) await keep(item);
       }
       emit();
     },
@@ -708,5 +936,8 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     },
   };
 }
+
+const trimmed = (fields: MenuFields): MenuFields => Object.fromEntries(
+  Object.entries(fields).map(([field, value]) => [field, typeof value === 'string' ? value.trim() : value]));
 
 const nameOrNew = (cake: Cake) => cake.name.trim() || 'a new cake';

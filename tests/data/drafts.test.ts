@@ -47,6 +47,20 @@ describe('drafts', () => {
     expect(await drafts.allDrafts('h')).toHaveLength(1);
   });
 
+  it('takes changes from another screen in the moment of the call, and what she types later stays', async () => {
+    const lemon = cake('c1', 'Lemon');
+    await drafts.keepDraft('m', lemon);
+    await drafts.keepDraft('m', cake('c2', 'Carrot'));
+    const done = drafts.changeDrafts('m', 'c1', (draft) => ({ ...draft, cake: { ...draft.cake, weightLabel: '1 kg' } }));
+    expect(localStorage.getItem('fofa-drafts/m/c1/edit')).toContain('1 kg');
+    const typed = drafts.keepDraft('m', { ...lemon, name: 'Lime', weightLabel: '1 kg' });
+    await Promise.all([done, typed]);
+    // As after the browser was killed: only IndexedDB is left.
+    vi.stubGlobal('localStorage', new FakeStorage());
+    expect((await drafts.allDrafts('m')).map(({ cake: { name, weightLabel } }) => [name, weightLabel]).sort())
+      .toEqual([['Carrot', ''], ['Lime', '1 kg']]);
+  });
+
   it('never drops what she typed while it was looking', async () => {
     const lemon = cake('c1', 'Lemon');
     await drafts.keepDraft('i', lemon);

@@ -1,7 +1,7 @@
 // What a screen hears about a change it made, and what the shell tells her about one that failed.
 import { amountText, eur, numberText } from '../domain/format';
 import type { Cake, Ingredient, Settings, ShownCake } from '../domain/types';
-import { isPrice } from './conflicts';
+import { hersOf, isMenu, isPrice, type FieldChange } from './fields';
 import { rowOf } from './layers';
 import type { Entry } from './outbox';
 
@@ -32,10 +32,15 @@ export const refusedByServer = (problem: unknown) =>
 export interface Report {
   /** The change it tells of. For `dismiss` and `insist`. */
   id: string;
-  /** What she did. Go by this and `about`, never by the text. `price`: only the price of a cake. */
-  what: 'cake' | 'price' | 'ingredient' | 'settings' | 'remove' | 'restore' | 'unreadable';
+  /**
+   * What she did. Go by this and `about`, never by the text. `price`: only the price of a cake. `menu`: only
+   * the switch, the weight or the description.
+   */
+  what: 'cake' | 'price' | 'menu' | 'ingredient' | 'settings' | 'remove' | 'restore' | 'unreadable';
   /** The id of the cake or ingredient. Not there for the settings, or when it can't be read. */
   about?: string;
+  /** With `price`: the one that wasn't saved. Null is the suggested one. */
+  price?: number | null;
   text: string;
   /** The cake whose unsaved version is kept as a draft. */
   draftOf?: string;
@@ -70,6 +75,11 @@ const SETTINGS: Field<Settings>[] = [
   ['menu title', (costs) => quoted(costs.menuTitle)],
 ];
 
+const MENU: Field<Cake>[] = [
+  ['weight', (cake) => quoted(cake.weightLabel)],
+  ['description', (cake) => quoted(cake.description)],
+];
+
 const differing = <T>(fields: Field<T>[], a: T, b: T) => fields.filter(([, text]) => text(a) !== text(b));
 
 function ingredientDiff(a: Ingredient, b: Ingredient): Field<Ingredient>[] {
@@ -99,12 +109,37 @@ function bothSides<T>(all: string, of: string, fields: Field<T>[], mine: T, thei
   return `${all} changed on another device.${now}`;
 }
 
+/** The switch, the weight and the description. */
+function menuWording(name: string, change: FieldChange, failed: Entry['failed']): Pick<Report, 'text' | 'choice'> {
+  const { cake, was } = change;
+  const start: Cake = { ...cake, ...was };
+  const texts = differing(MENU, cake, start);
+  if (failed?.kind !== 'changed-elsewhere') {
+    const [only] = texts;
+    const text = !only ? `Couldn’t ${cake.onMenu ? `put ${name} on` : `take ${name} off`} the menu.`
+      : `Couldn’t save the ${texts.length === 1 ? only[0] : 'text'} of ${name}.${yours(texts, cake)}`;
+    return { text, choice: { mine: 'Try again', theirs: 'Leave it' } };
+  }
+  const theirs = failed.theirs as Cake | null;
+  if (!theirs) {
+    return {
+      text: `${name} was deleted on another device.${yours(texts, cake)}`,
+      choice: { mine: 'Bring it back', theirs: 'Leave it deleted' },
+    };
+  }
+  const mine: Cake = { ...theirs, ...hersOf(change) };
+  return {
+    text: bothSides(`${name} was`, ` of ${name}`, differing(MENU, mine, theirs), mine, theirs, start),
+    choice: { mine: 'Use mine', theirs: 'Keep theirs' },
+  };
+}
+
 /** What to say about a change that failed, and what she can choose. */
 function wording({ name, change, failed }: Entry): Pick<Report, 'text' | 'choice'> {
   const choice = { mine: 'Use mine', theirs: 'Keep theirs' };
   const elsewhere = failed?.kind === 'changed-elsewhere';
   switch (change.type) {
-    case 'cake': return { text: `Couldn’t save your change to ${short(name)}.` };
+    case 'cake': return isMenu(change) ? menuWording(short(name), change, failed) : { text: `Couldn’t save your change to ${short(name)}.` };
     case 'ingredient': {
       const { item, from } = change;
       const known = short((from ?? item).name.trim());
@@ -148,8 +183,8 @@ function wording({ name, change, failed }: Entry): Pick<Report, 'text' | 'choice
 export function reportOf(entry: Entry): Report {
   const { id, change, failed } = entry;
   const about = change.type === 'settings' ? undefined : rowOf(change).split('/')[1];
-  const what: Report['what'] = isPrice(change) ? 'price' : change.type;
-  const report = { id, what, ...(about && { about }), ...wording(entry), keepOpen: change.type === 'cake' && !failed?.draft };
+  const what: Report['what'] = isPrice(change) ? 'price' : isMenu(change) ? 'menu' : change.type;
+  const report = { id, what, ...(about && { about }), ...(isPrice(change) && { price: change.cake.myPrice }), ...wording(entry), keepOpen: change.type === 'cake' && !isMenu(change) && !failed?.draft };
   return change.type === 'cake' && failed?.draft ? { ...report, draftOf: change.cake.id } : report;
 }
 

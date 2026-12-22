@@ -303,6 +303,19 @@ describe('a price', () => {
     expect((await now()).cakes).toMatchObject([{ ...other, myPrice: 48 }]);
   });
 
+  it('is asked about, and the switches tapped after it are saved', async () => {
+    const { client, saver, cake, waits, again, now, texts } = await twoDevices();
+    saver.askPrices();
+    await waits('is not sent', () => saver.price(cake, 70));
+    await trySave(client, { ...cake, ...other, myPrice: 80 });
+    for (const onMenu of [true, false, true]) await waits('is not sent', () => saver.menu(saver.view()!.cakes[0]!, { onMenu }));
+    await waits('is not sent', () => saver.menu(saver.view()!.cakes[0]!, { weightLabel: ' 1,2 kg ' }));
+    await again();
+    expect((await now()).cakes).toMatchObject([{ ...other, myPrice: 80, onMenu: true, weightLabel: '1,2 kg' }]);
+    expect(saver.questions()).toMatchObject([{ mine: { myPrice: 70 }, theirs: { myPrice: 80 } }]);
+    expect(texts()).toEqual([]);
+  });
+
   it('leaves a later switch, made on the old cake, to a question instead of overwriting', async () => {
     const { client, saver, cake, waits, again, now, texts } = await twoDevices();
     await waits('is not sent', () => saver.price(cake, 48));

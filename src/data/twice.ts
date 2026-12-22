@@ -127,6 +127,22 @@ export function keptTwice<T>(name: string, table: string, isSound: (value: unkno
       return [...dropped.keys()];
     },
 
+    /** Changes the ones whose ids begin with `start`, where they are. What she types later counts as newer. */
+    async changeWhere(accountId: string, start: string, change: (value: T) => T): Promise<void> {
+      for (const { id, value } of shelfOf(accountId).all()) {
+        if (id.startsWith(start) && isSound(value)) shelfOf(accountId).put(id, change(value));
+      }
+      const prefix = `${accountId}/${start}`;
+      await write((rows) => {
+        rows.openCursor(IDBKeyRange.bound(prefix, `${prefix}\uffff`)).onsuccess = (event) => {
+          const cursor = (event.target as IDBRequest<IDBCursorWithValue | null>).result;
+          if (!cursor) return;
+          if (isSound(cursor.value)) cursor.update(change(cursor.value));
+          cursor.continue();
+        };
+      });
+    },
+
     /** Newest first. `unreadable`: IndexedDB didn't answer, so there may be more. */
     async read(accountId: string): Promise<{ found: T[]; damaged: Damaged[]; unreadable: boolean }> {
       const prefix = `${accountId}/`;
