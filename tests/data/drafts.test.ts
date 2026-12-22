@@ -32,6 +32,24 @@ describe('drafts', () => {
     expect(await names()).toEqual(['Failed first']);
   });
 
+  it('drops only what is the same as the cake, whatever it was made from', async () => {
+    const lemon = cake('c1', 'Lemon');
+    await drafts.keepDraft('g', { ...lemon, version: 3, after: 'x' });
+    await drafts.keepDraft('g', lemon, 'x1');
+    await drafts.keepDraft('g', cake('c1', 'Lime'), 'x2');
+    await drafts.keepDraft('h', lemon);
+    expect((await drafts.dropIfSame('g', 'c1', lemon)).sort()).toEqual(['edit', 'x1']);
+    expect((await drafts.allDrafts('g')).map((draft) => draft.cake.name)).toEqual(['Lime']);
+    expect(await drafts.allDrafts('h')).toHaveLength(1);
+  });
+
+  it('never drops what she typed while it was looking', async () => {
+    const lemon = cake('c1', 'Lemon');
+    await drafts.keepDraft('i', lemon);
+    await Promise.all([drafts.dropIfSame('i', 'c1', lemon), drafts.keepDraft('i', cake('c1', 'Lemon tart'))]);
+    expect((await drafts.allDrafts('i')).map((draft) => draft.cake.name)).toEqual(['Lemon tart']);
+  });
+
   it('skips a damaged draft without deleting it, and signing out removes it too', async () => {
     const store = createStore('fofa-drafts', 'drafts');
     await set('e/c1/edit', { cake: { id: 'c1', name: 'Half a cake' }, changedAt: 'x', source: 'edit' }, store);

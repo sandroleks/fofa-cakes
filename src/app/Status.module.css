@@ -18,20 +18,26 @@
   flex-wrap: wrap;
   gap: 4px 12px;
   min-height: var(--button);
+  /* A quarter of the screen at most. What doesn't fit at a large text size scrolls. */
+  max-height: max(25dvh, 180px);
+  overflow-y: auto;
   padding: 6px 12px 6px 18px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--pale);
   box-shadow: var(--shadow);
   color: var(--text);
+  font-size: 16px;
   font-weight: 600;
+  line-height: 1.35;
 }
 .bar p { margin: 0; }
-.text { flex: 1 1 200px; }
-.more { color: var(--muted); font-size: 15px; font-weight: 500; }
+.bar button { height: var(--tap); }
+.text { flex: 1 1 190px; }
+.more { color: var(--muted); font-weight: 500; }
 .choice { display: flex; flex-wrap: wrap; gap: 8px; }
 /* The end of a long page can still be scrolled into view. */
-.room { height: 150px; }
+.room { height: 200px; }
 
 @media (min-width: 1024px) {
   .notices { bottom: 24px; left: calc(var(--side) + 12px); }

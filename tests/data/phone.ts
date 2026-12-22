@@ -1,6 +1,7 @@
 // A phone for the saver's tests: what stays on it when the app is closed, and
 // what two tabs share. Every step can be watched or made to fail.
 import type { Broken, Entry, Finished, Outbox } from '../../src/data/outbox';
+import { sameCake } from '../../src/domain/recipe';
 import type { ShownCake } from '../../src/domain/types';
 
 export interface KeptDraft { cake: ShownCake; source: string; changedAt: string }
@@ -16,23 +17,29 @@ export function phone() {
   const refuses = { outbox: false, drafts: false, reading: false };
   let turn: Promise<unknown> = Promise.resolve();
 
+  function close(id: string) {
+    entries.delete(id);
+    finished.set(id, { closed: true, at: Date.now() });
+    const at = broken.findIndex((item) => item.id === id);
+    if (at !== -1) broken.splice(at, 1);
+  }
+
   const outbox: Outbox = {
     load: async () => (refuses.reading ? null : {
       entries: structuredClone([...entries.values()]).sort((a, b) => a.order - b.order),
       finished: new Map(finished), broken: [...broken],
     }),
     find: async (id) => (refuses.reading ? null : { entry: structuredClone(entries.get(id)), finished: finished.get(id) }),
-    put: async (entry) => {
+    put: async (entry, instead) => {
       if (refuses.outbox) return false;
       steps.push(entry.failed ? 'failed' : 'put');
       entries.set(entry.id, structuredClone(entry));
+      if (instead) close(instead);
       return true;
     },
-    remove: async (id) => {
-      steps.push('remove');
-      entries.delete(id);
-      const at = broken.findIndex((item) => item.id === id);
-      if (at !== -1) broken.splice(at, 1);
+    close: async (id) => {
+      steps.push('close');
+      close(id);
     },
     finish: async (id, result) => {
       steps.push('finish');
@@ -56,6 +63,11 @@ export function phone() {
         steps.push('draft');
         drafts.set(`${cake.id}/${source}`, structuredClone({ cake, source, changedAt }));
         return true;
+      },
+      dropIfSame: async (cakeId: string, cake: ShownCake) => {
+        const same = [...drafts.values()].filter((draft) => draft.cake.id === cakeId && sameCake(draft.cake, cake));
+        same.forEach((draft) => drafts.delete(`${cakeId}/${draft.source}`));
+        return same.map((draft) => draft.source);
       },
       drop: async (cakeId: string, source: string) => { drafts.delete(`${cakeId}/${source}`); },
     },

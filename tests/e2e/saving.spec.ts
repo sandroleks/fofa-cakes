@@ -171,8 +171,7 @@ test('a waiting price does not overwrite a newer one, and she can still choose h
   await page.unroute(INGREDIENTS);
   await page.getByRole('button', { name: 'Try now' }).tap();
   const alert = page.getByRole('alert');
-  await expect(alert).toContainText(`The price of ${flour.name} was changed on another device.`);
-  await expect(alert).toContainText(/Yours was 0,99\s€\./);
+  await expect(alert).toContainText(/is now 1,29\s€, changed on another device\. Yours was 0,99\s€\./);
   expect(await price()).toBe(1.29);
   await alert.getByRole('button', { name: 'Use mine' }).tap();
   await expect(alert).toHaveCount(0);
@@ -182,9 +181,9 @@ test('a waiting price does not overwrite a newer one, and she can still choose h
 /** A price change that is only on the phone, and all tabs closed. */
 async function leftOnThePhone(page: Page, client: SupabaseClient) {
   await open(page, client);
-  await page.route(SAVE, silence);
+  await page.route(SAVE, abort);
   await change(page, { myPrice: 48 });
-  await expect.poll(async () => (await onDevice(page)).includes('"myPrice":48')).toBe(true);
+  expect(await outcome(page)).toBe('waiting');
   await page.close();
 }
 
@@ -217,16 +216,90 @@ test('changes that can’t be read are said, count when signing out, and are sen
       return name === 'fofa-outbox' && !('fixed' in window) ? ({} as IDBOpenDBRequest) : open.call(this, name, version);
     };
   });
-  await ready(next);
+  await ready(next, '?every=1000');
   const unread = next.getByText('Couldn’t read the changes kept on this phone.');
   await expect(unread).toBeVisible();
+  await next.getByRole('button', { name: 'Close' }).tap();
+  await expect(unread).toHaveCount(0);
   const sheet = await askToSignOut(next);
   await expect(sheet).toContainText('You have unsaved changes to something this phone couldn’t read.');
   await sheet.getByRole('button', { name: 'Stay' }).click();
-  await next.evaluate(() => { Object.assign(window, { fixed: true }); });
-  await next.getByRole('button', { name: 'Try now' }).click();
+  // Said once is enough. It goes on trying by itself.
   await expect(unread).toHaveCount(0);
+  await next.evaluate(() => { Object.assign(window, { fixed: true }); });
+  await expect.poll(async () => (await stored(client)).myPrice, { timeout: 15_000 }).toBe(48);
+});
+
+for (const [how, closes] of [['open', false], ['closed', true]] as const) {
+  test(`signing out asks about a change that waits in another tab, ${how}, and Stay saves it`, async ({ her: { page, client }, context }) => {
+    await open(page, client);
+    const other = await context.newPage();
+    await ready(other);
+    await other.route(SAVE, abort);
+    await change(other, { myPrice: 48 });
+    expect(await outcome(other)).toBe('waiting');
+    if (closes) await other.close();
+    const sheet = await askToSignOut(page);
+    await expect(sheet).toContainText(`You have unsaved changes to ${CAKE}. Sign out and lose them?`);
+    await sheet.getByRole('button', { name: 'Stay' }).click();
+    await expect.poll(async () => (await stored(client)).myPrice).toBe(48);
+  });
+}
+
+test('coming back to the app picks up what a closed tab left behind', async ({ her: { page, client }, context }) => {
+  await open(page, client);
+  const other = await context.newPage();
+  await ready(other);
+  await other.route(SAVE, abort);
+  await change(other, { myPrice: 48 });
+  expect(await outcome(other)).toBe('waiting');
+  await other.close();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+  await expect(row(page)).toContainText('48');
   await expect.poll(async () => (await stored(client)).myPrice).toBe(48);
+});
+
+test('one message at a time: a failure, then what is waiting, then the connection', async ({ her: { page, client }, context }) => {
+  await open(page, client);
+  const bars = page.locator('[class*=notices] > *');
+  await change(page, { myPrice: -1 });
+  await outcome(page);
+  await page.route(INGREDIENTS, abort);
+  const flour = (await loadWorkspace(client)).ingredients[0]!;
+  await page.evaluate((item) => window.fofa.save.ingredient(item), { ...flour, price: 0.99 });
+  await context.setOffline(true);
+  await expect(bars).toHaveCount(1);
+  await expect(bars).toContainText(FAILED);
+  await bars.getByRole('button', { name: 'Close' }).tap();
+  await expect(bars).toHaveCount(1);
+  await expect(bars).toContainText(WAITING);
+  await page.unroute(INGREDIENTS);
+  // It is sent as soon as the connection is back, and nothing is left to say.
+  await context.setOffline(false);
+  await expect(bars).toHaveCount(0);
+});
+
+test('the longest question fits the screen, in a quarter of it at most', async ({ her: { page, client } }) => {
+  await seed(client, 'sample');
+  const item: Ingredient = {
+    id: crypto.randomUUID(), legacyId: null, name: 'Cream cheese Philadelphia Original 300 g', price: 3.49, amount: 300, unit: 'g',
+    note: '', checkedOn: null, deletedAt: null,
+  };
+  const { error } = await client.from('ingredients').insert({ id: item.id, name: item.name, price: 3.49, amount: 300, unit: 'g' });
+  expect(error).toBeNull();
+  await ready(page);
+  await page.route(INGREDIENTS, abort);
+  await page.evaluate((mine) => window.fofa.save.ingredient(mine), { ...item, price: 12.99, amount: 1500, note: 'From the wholesaler' });
+  await client.from('ingredients').update({ price: 11.49, amount: 1200, note: 'From the market' }).eq('id', item.id);
+  await page.unroute(INGREDIENTS);
+  await page.getByRole('button', { name: 'Try now' }).click();
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText(/Now: price 11,49\s€, package 1200 g and 1 more\. Yours: price 12,99\s€, package 1500 g and 1 more\./);
+  const [height, inside, screen] = await alert.evaluate((bar) => [bar.getBoundingClientRect().height, bar.scrollHeight - bar.clientHeight, innerHeight]);
+  expect(height).toBeLessThanOrEqual(screen! / 4);
+  expect(inside).toBeLessThanOrEqual(0);
+  const { violations } = await new AxeBuilder({ page }).include('[role=alert]').withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(violations).toEqual([]);
 });
 
 test('the message about a problem fits the screen and passes the accessibility check', async ({ her: { page, client } }) => {
@@ -486,12 +559,18 @@ test('when the phone refuses storage, it says to keep the app open', async ({ he
   await seed(client, 'sample');
   await page.addInitScript(() => { indexedDB.open = () => { throw new Error('No storage here.'); }; });
   await ready(page);
+  // Nothing is on its way, so there is nothing to keep it open for.
+  const unread = notice(page, 'Couldn’t read the changes kept on this phone.');
+  await expect(unread).toBeVisible();
+  await expect(notice(page, 'Keep Fofa open until it’s saved.')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close' }).tap();
   await page.route(SAVE, later(2000));
   await change(page, { myPrice: 48 });
   await expect(row(page)).toContainText('48');
   await expect(notice(page, 'Keep Fofa open until it’s saved.')).toBeVisible();
   expect(await outcome(page)).toBe('saved');
   await expect(notice(page, 'Keep Fofa open until it’s saved.')).toHaveCount(0);
+  await expect(unread).toHaveCount(0);
 });
 
 test('costs stay the same objects for cakes that did not change', async ({ her: { page, client } }) => {
