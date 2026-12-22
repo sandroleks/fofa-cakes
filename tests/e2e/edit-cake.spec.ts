@@ -184,6 +184,23 @@ test.describe('on every size', () => {
     await checkPage(page);
   });
 
+  test('the search and its whole list fit between the bars', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    if (page.viewportSize()!.width < 1000) await page.setViewportSize({ width: 195, height: 422 });
+    await search(page).click();
+    await page.keyboard.type('a');
+    await expect(options(page)).toHaveCount(7);
+    await page.waitForTimeout(100);
+    const top = (await page.locator('[data-bar]').boundingBox())!;
+    const field = (await search(page).boundingBox())!;
+    expect(field.y).toBeGreaterThanOrEqual(top.y + top.height);
+    if (page.viewportSize()!.width > 1000) {
+      const last = (await options(page).last().boundingBox())!;
+      expect(last.y + last.height).toBeLessThanOrEqual((await totals(page).boundingBox())!.y);
+    }
+    await checkPage(page);
+  });
+
   test('a cake changed on another device: both choices, and closing the question', async ({ her: { page, client } }) => {
     await openEdit(page, client);
     const question = page.getByRole('dialog', { name: 'Which version is right?' });
@@ -492,6 +509,94 @@ test.describe('on a phone', () => {
     await button(page, 'Try again').tap();
     await expect(h1(page, 'Accepted')).toBeVisible();
     await expect.poll(async () => (await stored(client, 'Accepted'))?.version).toBe(2);
+  });
+
+  const refuse = (route: Route) => route.fulfill({ status: 400, json: { code: '22023', message: 'invalid_cake' } });
+
+  test('a refused version is offered once, and gone when a later one is saved', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    await nameField(page).fill('Refused');
+    await page.route(SAVE, refuse);
+    await save(page).tap();
+    await expect(page.getByText('Couldn’t save. Nothing was changed.')).toBeVisible();
+    await page.reload();
+    await expect(offer(page, 'Refused')).toBeVisible();
+    await button(page, 'Continue').tap();
+    await nameField(page).fill('Better');
+    await page.unroute(SAVE);
+    await save(page).tap();
+    await expect(h1(page, 'Better')).toBeVisible();
+    await expect.poll(() => draftsOnPhone(page)).toEqual([]);
+    await page.getByRole('link', { name: 'Edit recipe' }).tap();
+    await expect(nameField(page)).toHaveValue('Better');
+
+    // Discarding it is also said once.
+    await nameField(page).fill('Refused again');
+    await page.route(SAVE, refuse);
+    await save(page).tap();
+    await expect(page.getByText('Couldn’t save. Nothing was changed.')).toBeVisible();
+    await page.reload();
+    await button(page, 'Discard').tap();
+    await expect(nameField(page)).toHaveValue('Better');
+    await expect.poll(() => draftsOnPhone(page)).toEqual([]);
+    await expect(page.getByText(/Couldn’t save your change/)).toHaveCount(0);
+  });
+
+  test('Cancel after the question about another device leaves nothing behind', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    await nameField(page).fill('Mine');
+    await elsewhere(client, { tinCm: 24 });
+    await save(page).tap();
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).tap();
+    await cancel(page).tap();
+    await expect(page.getByText('Changes discarded')).toBeVisible();
+    await expect.poll(() => draftsOnPhone(page)).toEqual([]);
+    await page.waitForTimeout(300);
+    await expect(page.getByText(/Couldn’t save your change/)).toHaveCount(0);
+    await expect(page.getByRole('main')).toContainText('24 cm');
+  });
+
+  test('a row she removed comes back with Undo also after saving', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    await amountButton(page, SUGAR).tap();
+    await button(page, `Remove ${SUGAR}`).tap();
+    await save(page).tap();
+    await expect(h1(page, CAKE)).toBeVisible();
+    await undo(page).tap();
+    await expect(rows(page)).toHaveCount(5);
+    await expect(rows(page).nth(1)).toContainText(SUGAR);
+    await save(page).tap();
+    await expect(h1(page, CAKE)).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect.poll(async () => (await stored(client)).lines.length).toBe(5);
+  });
+
+  test('the phone’s keyboard never closes from one ingredient to the next', async ({ her: { page, client } }) => {
+    await openNew(page, client);
+    await search(page).tap();
+    // Whatever has the focus at each drawing. Without a text field the keyboard would go.
+    await page.evaluate(() => {
+      const seen = new Set<string>();
+      Object.assign(window, { seen });
+      const look = () => { seen.add(document.activeElement!.tagName); requestAnimationFrame(look); };
+      look();
+    });
+    await page.keyboard.type('flour');
+    await options(page).first().tap();
+    await expect(amountOf(page, FLOUR)).toBeFocused();
+    await page.keyboard.type('0,5');
+    await unit(page, 'kg').tap();
+    await expect(amountOf(page, FLOUR)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(search(page)).toBeFocused();
+    await page.keyboard.type('Lemons 1 kg');
+    await page.getByRole('option', { name: /^Add/ }).tap();
+    const form = page.getByRole('dialog');
+    await expect(form.getByLabel('What did you pay?')).toBeFocused();
+    await page.keyboard.type('1,99');
+    await form.getByRole('button', { name: 'Save', exact: true }).tap();
+    await expect(amountOf(page, 'Lemons 1 kg')).toBeFocused();
+    expect(await page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen])).toEqual(['INPUT']);
   });
 
   test('what she types while it saves is not lost', async ({ her: { page, client } }) => {

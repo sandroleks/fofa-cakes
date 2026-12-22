@@ -37,7 +37,8 @@
 
 .room { display: none; }
 @media (min-width: 1024px) {
-  .bar { left: var(--side); }
+  /* There the navigation stays, and a name may be on the screen only once. */
+  .bar { left: var(--side); view-transition-name: actions; }
   .room { display: block; height: calc(var(--nav-height) + 24px); }
 }
 

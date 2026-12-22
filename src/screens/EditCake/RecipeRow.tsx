@@ -98,13 +98,15 @@ export function RecipeRow({ line, item, cost, open, picked, error, amount, onOpe
               ref={amount}
               label={`Amount of ${name}`}
               hideLabel
+              placeholder="Amount"
               unit={units.length < 2 ? unitText(line.unit) : undefined}
               value={line.amount}
               enterKeyHint={picked ? 'next' : 'done'}
               onChange={(value) => onChange({ amount: value })}
               onKeyDown={onlyHere}
               onEnter={onEnter}
-              onBlur={onLeave}
+              // Going to another app blurs too, but then the field is still the active one: not left.
+              onBlur={(event) => { if (document.activeElement !== event.target) onLeave(); }}
             />
           </div>
           {units.length > 1 && (

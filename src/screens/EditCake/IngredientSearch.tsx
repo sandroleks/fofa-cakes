@@ -35,7 +35,7 @@ export function IngredientSearch({ ingredients, cakes, lines, field, error, hint
 }) {
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
-  const panel = useRef<HTMLUListElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(false);
   const [closed, setClosed] = useState(false);
@@ -131,30 +131,32 @@ export function IngredientSearch({ ingredients, cakes, lines, field, error, hint
           )}
         </form>
         {open && (
-          <ul ref={panel} id={`${id}-list`} role="listbox" aria-label="Ingredients" className={styles.panel} onMouseDown={keepFocus}>
-            {found.map((item, index) => {
-              const used = lines.find(({ ingredientId }) => ingredientId === item.id);
-              const twin = found.some((other) => other !== item && other.name === item.name);
-              return (
-                <li key={item.id} {...option(index)} className={styles.option}>
-                  <IngredientTile ingredient={item} size={36} />
-                  <span className={styles.name}>
-                    <Name name={nameToShow(item.name)} query={text} />
-                    {twin && item.note && <span className={styles.shop}>{item.note}</span>}
-                  </span>
-                  <span className={styles.price}>
-                    {used ? `Added${used.amount === null ? '' : `, ${amountText(used.amount, used.unit)}`}` : unitPriceText(item)}
-                  </span>
+          <div ref={panel} className={styles.drop}>
+            <ul id={`${id}-list`} role="listbox" aria-label="Ingredients" className={styles.panel} onMouseDown={keepFocus}>
+              {found.map((item, index) => {
+                const used = lines.find(({ ingredientId }) => ingredientId === item.id);
+                const twin = found.some((other) => other !== item && other.name === item.name);
+                return (
+                  <li key={item.id} {...option(index)} className={styles.option}>
+                    <IngredientTile ingredient={item} size={36} />
+                    <span className={styles.name}>
+                      <Name name={nameToShow(item.name)} query={text} />
+                      {twin && item.note && <span className={styles.shop}>{item.note}</span>}
+                    </span>
+                    <span className={styles.price}>
+                      {used ? `Added${used.amount === null ? '' : `, ${amountText(used.amount, used.unit)}`}` : unitPriceText(item)}
+                    </span>
+                  </li>
+                );
+              })}
+              {isNew && (
+                <li {...option(found.length)} className={`${styles.option} ${styles.add}`}>
+                  <span className={styles.plus} aria-hidden="true"><Plus size={22} strokeWidth={2.2} /></span>
+                  <span className={styles.name}>Add “{text}” to the pantry</span>
                 </li>
-              );
-            })}
-            {isNew && (
-              <li {...option(found.length)} className={`${styles.option} ${styles.add}`}>
-                <span className={styles.plus} aria-hidden="true"><Plus size={22} strokeWidth={2.2} /></span>
-                <span className={styles.name}>Add “{text}” to the pantry</span>
-              </li>
-            )}
-          </ul>
+              )}
+            </ul>
+          </div>
         )}
       </div>
       {error && <p id={`${id}-error`} className={styles.error}>{error}</p>}
@@ -205,6 +207,11 @@ function useStayInSight({ box, panel, active, open, count }: {
 
   useEffect(() => {
     if (!open || typing) return;
-    panel.current?.scrollIntoView({ block: 'nearest' });
-  }, [open, typing, count, panel]);
+    const place = panel.current!.getBoundingClientRect();
+    const top = (document.querySelector('[data-bar]')?.getBoundingClientRect().bottom ?? 0) + 8;
+    const field = box.current!.getBoundingClientRect().top;
+    // Down until the list fits, but never so far that the field itself goes; or up to the field.
+    const below = place.bottom - window.innerHeight;
+    if (field < top || below > 0) window.scrollBy(0, Math.min(Math.max(below, 0), field - top));
+  }, [open, typing, count, box, panel]);
 }

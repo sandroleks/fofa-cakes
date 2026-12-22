@@ -29,12 +29,9 @@
 .field input::placeholder { color: var(--accent); font-weight: 600; opacity: 1; }
 .invalid .field { border-color: var(--lose); }
 
+/* With the room of the bar at the bottom of the screen below it, so that all of it can be scrolled into sight. */
+.drop { position: absolute; z-index: 1; top: 100%; right: 0; left: 0; padding-bottom: calc(var(--nav-height) + 16px); pointer-events: none; }
 .panel {
-  position: absolute;
-  z-index: 1;
-  top: 100%;
-  right: 0;
-  left: 0;
   margin: 0;
   padding: 0;
   overflow: hidden;
@@ -44,8 +41,7 @@
   background: var(--page);
   box-shadow: 0 16px 32px -12px rgb(58 15 34 / 0.32);
   list-style: none;
-  /* Clear of the bar at the bottom. */
-  scroll-margin-bottom: 100px;
+  pointer-events: auto;
 }
 .option {
   display: flex;

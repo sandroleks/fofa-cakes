@@ -45,6 +45,8 @@ export interface Start {
   source: string;
   /** It holds changes of hers that aren't saved. */
   unsaved: boolean;
+  /** The change of hers it was made from, when that one failed. */
+  failed?: string;
 }
 
 /** The parts of the form that show what is wrong with them. A row goes by its key. */
@@ -98,6 +100,8 @@ export function Editor({ start }: { start: Start }) {
   const adding = useRef(false);
   /** The row whose ingredient she chooses in the search. */
   const filling = useRef<string | null>(null);
+  /** The change of hers that failed, by its mark. It is also kept elsewhere until she saves or gives up. */
+  const failed = useRef(start.failed);
   const here = useRef(true);
   /** The newest version, also for what comes later than this drawing. */
   const latest = useRef(recipe);
@@ -207,21 +211,26 @@ export function Editor({ start }: { start: Start }) {
 
   const arrived = (sent: Cake, now: ShownCake) => {
     toast({ text: `${sent.name} saved` });
+    // Also when she leaves now: Undo in a message may bring her recipe back.
+    goOnFrom(now);
     if (!here.current) return;
     setBusy(false);
     setWaiting(null);
-    if (sameCake(latest.current.cake, sent)) {
-      openCake(sent.id);
-      return;
-    }
-    // She has typed on: that isn't saved yet.
+    failed.current = undefined;
     setBase(sent);
-    goOnFrom(now);
+    // Unless she has typed on: that isn't saved yet.
+    if (sameCake(latest.current.cake, sent)) openCake(sent.id);
   };
   const onProblem = (problem: SaveProblem) => {
     setBusy(false);
     setWaiting(null);
-    if (problem.mine) goOnFrom(problem.mine);
+    if (problem.mine) {
+      failed.current = problem.mine.after;
+      goOnFrom(problem.mine);
+      // With the mark of what failed, so that a later save clears both, also after a restart.
+      draft.keep(latest.current.cake, source);
+      draft.flush();
+    }
     if (problem.kind === 'refused') setRefused(problem.message);
     else setQuestion(problem);
   };
@@ -322,7 +331,7 @@ export function Editor({ start }: { start: Start }) {
     if (!dirty) return;
     const given = latest.current.cake;
     // A version that failed is also in a message of its own.
-    giveUp(given, given.after !== undefined && (refused !== '' || source === given.after) ? given : undefined);
+    giveUp(given, failed.current !== undefined && failed.current === given.after ? given : undefined);
     toast({ text: 'Changes discarded', about: id, undo: () => reopen(given) });
   };
   const onKeyDown = (event: KeyboardEvent) => {

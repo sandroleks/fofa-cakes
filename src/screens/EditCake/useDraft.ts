@@ -75,15 +75,30 @@ export function dropLastLetters(accountId: string): void {
   lastLetters(accountId).clear();
 }
 
-/** The drafts that hold something she would lose. */
+/**
+ * The drafts that hold something she would lose, each version once. A save that failed leaves the
+ * same version twice: here, and where the saver keeps it. `cake` is then the saver's, whose mark
+ * lets the next save clear both.
+ */
 export function unfinishedOnly(drafts: readonly Draft[], cakes: readonly Cake[], settings: Settings): Draft[] {
-  return drafts.filter(({ cake, source }) => {
+  const open = drafts.filter(({ cake, source }) => {
     // The cake page keeps a price that waits for the connection there: that is finished.
     if (source === 'price') return false;
     const stored = cakes.find(({ id }) => id === cake.id);
     return !sameCake(cake, stored ?? newCake(cake.id, settings));
   });
+  return open.flatMap((draft, index) => {
+    const same = twins(draft, open);
+    if (open.indexOf(same[0]!) < index) return [];
+    const own = same.find(({ source }) => source === 'edit');
+    const failed = same.find(({ source }) => source !== 'edit');
+    return own && failed ? [{ ...own, cake: failed.cake }] : [draft];
+  });
 }
+
+/** The drafts that hold just the same version of the same cake. */
+export const twins = ({ cake }: Draft, drafts: readonly Draft[]): Draft[] =>
+  drafts.filter((other) => other.source !== 'price' && other.cake.id === cake.id && sameCake(other.cake, cake));
 
 /**
  * For the list of cakes: which have unsaved changes, and the new ones that were never saved.

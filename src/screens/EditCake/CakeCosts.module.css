@@ -18,6 +18,6 @@
 .summary { display: block; color: var(--muted); font-size: 16px; font-weight: 400; }
 .arrow { flex: none; color: var(--muted); transition: transform 180ms ease-out; }
 .head[aria-expanded='true'] .arrow { transform: rotate(180deg); }
-.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr)); gap: 16px 12px; padding: 4px 16px 20px; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(116px, 100%), 1fr)); gap: 16px 12px; padding: 4px 16px 20px; }
 .fields[hidden] { display: none; }
 .fields > * { min-width: 0; }

@@ -45,6 +45,7 @@
 .edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .field { flex: 1 1 96px; min-width: 0; }
 .field input { font-size: 20px; font-weight: 700; }
+.field input::placeholder { color: var(--muted); font-size: 17px; font-weight: 500; opacity: 1; }
 .units { display: flex; flex: none; gap: 2px; padding: 3px; border-radius: 16px; background: var(--pale); }
 .units button {
   min-width: 48px;

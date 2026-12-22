@@ -15,7 +15,7 @@ import styles from './EditCake.module.css';
 import { isOlder } from './editing';
 import { Editor, type Start } from './Editor';
 import { editingId, noteEditing, onOpening, reopen, takeOpening, type Opening } from './opening';
-import { dropUnfinished, readUnfinished, unfinishedOnly } from './useDraft';
+import { dropUnfinished, readUnfinished, twins, unfinishedOnly } from './useDraft';
 
 /** `id`: of a cake she has. Without it, a new one. */
 export function EditCake({ id: known }: { id?: string }) {
@@ -58,7 +58,8 @@ export function EditCake({ id: known }: { id?: string }) {
 
   const title = known === undefined ? 'New cake' : 'Edit recipe';
   const back = known === undefined ? '/' : `/cakes/${known}`;
-  if (!drafts) return <Page title={title} back={back} pink />;
+  // For a moment, in the shape of the form.
+  if (!drafts) return <Page title={title} cancel={back} pink edge actions={<Button disabled>Save</Button>} />;
 
   const stored = findStored(id);
   const open = unfinishedOnly(drafts, cakes, settings).filter(({ cake }) => (known === undefined
@@ -66,7 +67,11 @@ export function EditCake({ id: known }: { id?: string }) {
     : cake.id === known));
   // The one she was in before a reload comes first.
   const offered = open.find(({ cake }) => cake.id === id) ?? open[0];
-  const goOn = ({ cake, source }: Draft) => begin({ cake, source, base: baseOf(cake.id), unsaved: true });
+  const goOn = ({ cake, source }: Draft) => begin({
+    cake, source, base: baseOf(cake.id), unsaved: true,
+    // The saver names the draft of a change that failed after it.
+    failed: drafts.some((draft) => draft.source === cake.after) ? cake.after : undefined,
+  });
 
   if (offered) {
     const older = isOlder(offered, findStored(offered.cake.id));
@@ -77,11 +82,14 @@ export function EditCake({ id: known }: { id?: string }) {
       return null;
     }
     const discard = () => {
-      const { cake, source } = offered;
-      setDrafts(drafts.filter((draft) => draft !== offered));
-      // The version of a change that failed also waits in a message.
-      if (source !== 'edit') void save.giveUp(cake);
-      void dropUnfinished(account.id, cake, source);
+      const { cake } = offered;
+      const gone = twins(offered, drafts);
+      setDrafts(drafts.filter((draft) => !gone.includes(draft)));
+      for (const draft of gone) {
+        // The version of a change that failed also waits in a message.
+        if (draft.source !== 'edit') void save.giveUp(draft.cake);
+        void dropUnfinished(account.id, draft.cake, draft.source);
+      }
       if (known === undefined) setId(crypto.randomUUID());
       toast({ text: 'Changes discarded', about: cake.id, undo: () => reopen(cake) });
     };
