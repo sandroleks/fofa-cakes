@@ -295,6 +295,11 @@ test.describe('what she can do with a cake', () => {
     await page.getByRole('link', { name: 'Edit recipe' }).tap();
     await button(page, 'Continue').tap();
     await expect(page.getByLabel('Tin size')).toHaveValue('26');
+    // Nobody else changed the cake, so saving it asks nothing.
+    await button(page, 'Save').tap();
+    await expect(main(page)).toContainText('Cheesecake, 26 cm tin');
+    await expect(dialog(page)).toHaveCount(0);
+    await expect.poll(async () => (await stored(client))?.tinCm).toBe(26);
   });
 
   test('when deleting is refused, the cake and the unfinished recipe are still there', async ({ her: { page, client } }) => {
