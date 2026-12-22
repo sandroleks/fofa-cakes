@@ -65,6 +65,8 @@ export interface NumberFieldProps
   value: number | null;
   /** `price`: euros and cents. */
   format?: keyof typeof FORMATS;
+  /** How to read what she types, when that depends on something else, such as the unit beside it. */
+  read?: (text: string) => number | null;
   /** Text that isn't a number gives (null, false). An empty field gives (null, true). */
   onChange: (value: number | null, valid: boolean) => void;
   unit?: string;
@@ -82,9 +84,10 @@ export interface NumberFieldProps
 }
 
 export function NumberField({
-  label, hideLabel, value, format = 'number', onChange, onEnter, resetKey, unit, hint, error, big, together, className, ...input
+  label, hideLabel, value, format = 'number', read: readText, onChange, onEnter, resetKey, unit, hint, error, big, together, className, ...input
 }: NumberFieldProps) {
-  const { read, write } = FORMATS[format];
+  const { write } = FORMATS[format];
+  const read = readText ?? FORMATS[format].read;
   const isNumberOrEmpty = (text: string) => read(text) !== null || text.trim() === '';
   const focusing = useRef(false);
   /** Stops what goes on while she is in the field. */

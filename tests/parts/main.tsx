@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client';
 import { Route, Router, Switch, useLocation } from 'wouter';
 import '../../src/ui/tokens.css';
 import '../../src/ui/base.css';
+import { parseAmount } from '../../src/domain/format';
 import { Amount } from '../../src/ui/Amount';
 import { Button, ButtonLink, IconButton } from '../../src/ui/Button';
 import { ActionBar } from '../../src/ui/ActionBar';
@@ -24,7 +25,7 @@ import { useOpened } from '../../src/ui/opened';
 import { Page } from '../../src/ui/Page';
 import { SearchField } from '../../src/ui/SearchField';
 import { Sheet } from '../../src/ui/Sheet';
-import { ToastProvider, useToast } from '../../src/ui/Toast';
+import { ToastProvider, useNewsRead, useToast } from '../../src/ui/Toast';
 import { TopLine, useTopLinePlace } from '../../src/ui/TopLine';
 
 const log: string[] = [];
@@ -49,6 +50,7 @@ function LongMessage() {
 
 function ToastButtons({ where }: { where: string }) {
   const toast = useToast();
+  const read = useNewsRead();
   return (
     <>
       <Button kind="outline" onClick={() => toast({ text: 'Saved' })}>{where} plain</Button>
@@ -57,6 +59,10 @@ function ToastButtons({ where }: { where: string }) {
         {where} undo
       </Button>
       <Button kind="outline" onClick={() => toast({ text: 'Not saved', tone: 'problem' })}>{where} problem</Button>
+      <Button kind="outline" onClick={() => toast({ text: 'Cake saved', next: { text: 'Add another', run: () => { log.push('next'); } } })}>
+        {where} next
+      </Button>
+      <Button kind="outline" onClick={read}>{where} news read</Button>
     </>
   );
 }
@@ -67,6 +73,8 @@ function Numbers() {
   const [kept, setKept] = useState<number | null>(5);
   // A screen whose value comes back half a second later.
   const [slow, setSlow] = useState<number | null>(null);
+  // Read as the unit beside it says.
+  const [grams, setGrams] = useState<number | null>(null);
   return (
     <>
       <NumberField label="Price" unit="€" big value={price}
@@ -78,6 +86,8 @@ function Numbers() {
       <Button kind="outline" onClick={() => setKept(null)}>Clear kept</Button>
       <NumberField label="Slow" value={slow}
         onChange={(value) => { setTimeout(() => setSlow(value), 500); }} />
+      <NumberField label="Grams" unit="g" value={grams} read={(text) => parseAmount(text, 'g')}
+        onChange={(value, valid) => { log.push(`${value} ${valid}`); setGrams(value); }} />
     </>
   );
 }

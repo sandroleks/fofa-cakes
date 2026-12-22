@@ -77,3 +77,9 @@
 .sub .title { font-size: 32px; }
 
 .content { padding: 8px var(--gutter) 24px; }
+
+/* A small phone with the keyboard open: the bar is only as high as its buttons. */
+@media (max-height: 460px) and (max-width: 1023.98px) {
+  .bar.sub[data-cover] { padding-top: calc(2px + env(safe-area-inset-top)); padding-bottom: 2px; }
+  .bar.sub[data-cover]::after { height: 0; }
+}

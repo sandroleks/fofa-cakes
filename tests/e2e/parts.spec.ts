@@ -239,6 +239,22 @@ test.describe('toasts', () => {
     await expect(shown(page, 'Cake saved')).toBeVisible();
   });
 
+  test('one can lead on, stays as long as Undo, and goes when its news is read', async ({ page }) => {
+    await start(page);
+    await button(page, 'Page next').click();
+    await expect(page.getByText('Cake saved')).toBeVisible();
+    await button(page, 'Add another').click();
+    await expect(page.getByText('Cake saved')).toHaveCount(0);
+    expect(await log(page)).toEqual(['next']);
+    await button(page, 'Page next').click();
+    await button(page, 'Page news read').click();
+    await expect(page.getByText('Cake saved')).toHaveCount(0);
+    // An Undo is more than news.
+    await button(page, 'Page undo').click();
+    await button(page, 'Page news read').click();
+    await expect(page.getByText('Deleted')).toBeVisible();
+  });
+
   test('a waiting plain one shows once Undo is used', async ({ page }) => {
     await button(page, 'Page undo').click();
     await button(page, 'Page plain').click();
@@ -410,6 +426,15 @@ test.describe('the price format', () => {
     await price(page).tap();
     await page.keyboard.type('7');
     await expect(price(page)).toHaveValue('7');
+  });
+
+  test('it can be read as the unit beside it says', async ({ page }) => {
+    await start(page);
+    const field = page.getByLabel('Grams');
+    await field.fill('1.200');
+    await field.press('Tab');
+    await expect(field).toHaveValue('1.200');
+    expect((await log(page)).at(-1)).toBe('1200 true');
   });
 
   test('what is wrong stays as she typed it', async ({ page }) => {

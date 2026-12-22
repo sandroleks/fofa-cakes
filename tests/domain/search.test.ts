@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amountText, inputText, parseNumber, unitPriceText } from '../../src/domain/format';
+import { amountText, inputText, parseAmount, parseNumber, smallEur, unitPriceText } from '../../src/domain/format';
 import { canAddToPantry, findIn, searchByName } from '../../src/domain/search';
 import type { Ingredient } from '../../src/domain/types';
 
@@ -67,4 +67,21 @@ describe('texts', () => {
     expect(amountText(null, 'g')).toBe('No amount');
   });
   it('refuses numbers too large to store', () => expect(parseNumber('9'.repeat(400))).toBeNull());
+});
+
+describe('an amount she types', () => {
+  it('reads a dot before three digits as thousands with g and ml, and only there', () => {
+    expect((['g', 'ml', 'kg', 'L', 'piece'] as const).map((unit) => parseAmount('1.200', unit))).toEqual([1200, 1200, 1.2, 1.2, 1.2]);
+    expect(parseAmount('1.250', 'kg')).toBe(1.25);
+    expect(parseAmount('1.200,5', 'g')).toBe(1200.5);
+    expect(parseAmount('12.500.000', 'g')).toBe(12_500_000);
+  });
+  it('reads everything else as any number', () => {
+    expect(['20,5', '20.5', '0.500', '1 200', '12.50'].map((text) => parseAmount(text, 'g'))).toEqual([20.5, 20.5, 0.5, 1200, 12.5]);
+    expect(['', 'abc', '1,2,3', '1.200.5'].map((text) => parseAmount(text, 'g'))).toEqual([null, null, null, null]);
+  });
+});
+
+it('a cost too small for a cent says so, and nothing is still nothing', () => {
+  expect([0, 0.0022, 0.005, 1.5].map(smallEur)).toEqual(['0,00 €', 'less than 0,01 €', '0,01 €', '1,50 €'].map((text) => text.replace(/ €/, '\u00a0€')));
 });

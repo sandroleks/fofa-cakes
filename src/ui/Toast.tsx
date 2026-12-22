@@ -9,6 +9,8 @@ export interface ToastOptions {
   text: ReactNode;
   /** Adds an Undo button. It reports its own failures. */
   undo?: () => void | Promise<void>;
+  /** A button that goes on from here, on a plain message: "Add another". */
+  next?: { text: string; run: () => void };
   /** The id of what Undo changes. A field can tell from it whether its own text is about to go. */
   about?: string;
   /**
@@ -28,6 +30,8 @@ interface Item extends ToastOptions {
 /** How long a problem stays readable before a newer Undo takes its place, in ms. */
 const PROBLEM = 4_000;
 const DURATION = { problem: 6_000, plain: 6_000, undo: 10_000 };
+/** A message with something to press stays longer. */
+const lasts = (item: ToastOptions) => (item.next ? DURATION.undo : DURATION[kind(item)]);
 
 /** The toast on screen, and those waiting for it to end. */
 interface Queue {
@@ -36,11 +40,15 @@ interface Queue {
   plain: Item | null;
 }
 
-const kind = (item: Item) => (item.tone === 'problem' ? 'problem' : item.undo ? 'undo' : 'plain');
+const kind = (item: ToastOptions) => (item.tone === 'problem' ? 'problem' : item.undo ? 'undo' : 'plain');
 
-type Change = { add: Item } | { done: number };
+type Change = { add: Item } | { done: number } | 'news read';
 
 function change(queue: Queue, action: Change): Queue {
+  if (action === 'news read') {
+    const plain = queue.shown && kind(queue.shown) === 'plain';
+    return plain ? { shown: queue.undo, undo: null, plain: null } : { ...queue, plain: null };
+  }
   if ('done' in action) {
     if (queue.shown?.id !== action.done) return queue;
     return queue.undo
@@ -76,6 +84,7 @@ interface Places {
 }
 
 const ShowContext = createContext<Show | null>(null);
+const ReadContext = createContext<() => void>(() => {});
 const PlacesContext = createContext<Places | null>(null);
 let count = 0;
 
@@ -85,6 +94,9 @@ export function useToast(): Show {
   if (!show) throw new Error('useToast needs a ToastProvider around it');
   return show;
 }
+
+/** Takes away what only told her something, for a screen that begins something new. Undo stays. */
+export const useNewsRead = (): (() => void) => useContext(ReadContext);
 
 /** Shows one toast at a time, above the navigation or over the open sheet. */
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -98,8 +110,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const show = useCallback<Show>((options) => {
     count += 1;
-    dispatch({ add: { ...options, id: count, left: DURATION[kind({ ...options, id: count, left: 0 })] } });
+    dispatch({ add: { ...options, id: count, left: lasts(options) } });
   }, []);
+  const read = useCallback(() => dispatch('news read'), []);
   const add = useCallback((place: string) => {
     setSheets((now) => [...now, place]);
     return () => setSheets((now) => now.filter((other) => other !== place));
@@ -140,6 +153,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       onPointerLeave={release}
     >
       <span className={styles.text}>{item.text}</span>
+      {item.next && (
+        <button type="button" className={styles.undo}
+          onClick={() => { dispatch({ done: item.id }); item.next?.run(); }}>
+          {item.next.text}
+        </button>
+      )}
       {item.undo && (
         <button type="button" className={styles.undo} data-undo={item.about ?? ''}
           onClick={() => { dispatch({ done: item.id }); void item.undo?.(); }}>
@@ -153,7 +172,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ShowContext value={show}>
       <PlacesContext value={{ top, add, view, problem }}>
-        {children}
+        <ReadContext value={read}>{children}</ReadContext>
         <Regions here={top === null} />
       </PlacesContext>
     </ShowContext>

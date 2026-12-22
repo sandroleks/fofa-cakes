@@ -65,6 +65,7 @@ export function Page({ title, back: arrow, cancel, onCancel, actions, pink, main
       ?.focus({ preventScroll: true });
     focused.current = null;
   }, [collapsed]);
+  useBeside(cancel !== undefined && Boolean(actions), inBar);
   const tone = [pink && styles.pink, back && styles.sub, wide && styles.wide].filter(Boolean).join(' ');
 
   return (
@@ -102,6 +103,26 @@ export function Page({ title, back: arrow, cancel, onCancel, actions, pink, main
       </main>
     </>
   );
+}
+
+/** Tells the messages in the bar how much room the buttons there need. */
+function useBeside(on: boolean, buttons: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    // The group itself has no box: what holds it does.
+    const place = buttons.current?.parentElement;
+    if (!on || !place) return;
+    const { style } = document.body;
+    const measure = () => style.setProperty('--beside', `${Math.ceil(document.documentElement.clientWidth - place.getBoundingClientRect().left) + 8}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(place);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+      style.removeProperty('--beside');
+    };
+  }, [on, buttons]);
 }
 
 const focusables = (place: HTMLElement | null) =>
