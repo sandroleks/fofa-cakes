@@ -13,19 +13,14 @@ import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { sameCake } from '../domain/recipe';
 import { bareCake, type Cake, type Ingredient, type Settings, type ShownCake } from '../domain/types';
 import type { Result } from './changes';
-import { contained, isPrice, putOn, questionOf, rebased, supersedes, type CakeChange, type PriceQuestion } from './conflicts';
+import { contained, isPrice, putOn, rebased, supersedes, type CakeChange } from './conflicts';
 import { confirm, lay, rowOf, type Change, type Kind } from './layers';
 import type { Entry, Failure, Finished, Outbox } from './outbox';
+import { createProblems, type Taker } from './problems';
 import {
   brokenReport, explain, refusedByServer, reportOf, type Report, type SaveOutcome, type SaveProblem,
 } from './reports';
 import type { Workspace } from './workspace';
-
-/** A screen that deals with a problem itself, now or later, for as long as it is there (`enter`). */
-export interface Taker {
-  screen: object;
-  onProblem(problem: SaveProblem): void;
-}
 
 export interface SaveState {
   kind: 'idle' | 'saving' | 'waiting';
@@ -78,11 +73,6 @@ interface Item extends Entry {
   written: Promise<unknown>;
   callers: ((outcome: SaveOutcome) => void)[];
   taker?: Taker;
-  /** It has failed and everything is kept: now someone has to tell her. */
-  told: boolean;
-  /** `taker` does. Once that screen is gone, the shell does. */
-  taken?: boolean;
-  question?: PriceQuestion;
 }
 
 export type Saver = ReturnType<typeof createSaver>;
@@ -115,12 +105,8 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
   const listeners = new Set<() => void>();
   let revision = 0;
   let state: SaveState = { kind: 'idle', names: [], kept: true, unreadable };
-  let reports: readonly Report[] = [];
-  let questions: readonly PriceQuestion[] = [];
-  /** The screens that are there, of those that take problems. */
-  const screens = new Set<object>();
-  /** How many screens ask her about prices. */
-  let askers = 0;
+  /** Who tells her about the ones that failed. */
+  const problems = createProblems(() => emit());
   let seen: { base: Workspace; revision: number; view: Workspace } | undefined;
 
   const pending = () => queue.filter((item) => !item.failed);
@@ -134,15 +120,7 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
       kept: waiting.every((item) => item.kept),
       unreadable,
     };
-    const failed = queue.filter((item) => item.told);
-    // The same object each time, so that a screen can go by it.
-    failed.forEach((item) => { item.question ??= questionOf(item); });
-    reports = [...broken, ...failed.filter(({ taken, taker, question }) =>
-      !(taken && screens.has(taker!.screen)) && !(question && askers > 0)).map(reportOf)];
-    // A newer price that is still on its way contains an older one, and speaks for both.
-    const open = failed.filter(({ id }) => !queue.some(({ told, change }) => !told && contained(change).includes(id)))
-      .flatMap(({ question }) => question ?? []);
-    if (open.length !== questions.length || open.some((one, index) => one !== questions[index])) questions = open;
+    problems.update(queue, broken);
     listeners.forEach((listener) => listener());
   }
 
@@ -202,7 +180,7 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
         change: older ? { ...change, from: (older.change as { from: unknown }).from } as Change : change,
         callers: [...(older?.callers ?? []), resolve],
         fresh: sending && !stuck && pending().every((other) => other.fresh),
-        sent: false, kept: true, written: Promise.resolve(), told: false,
+        sent: false, kept: true, written: Promise.resolve(),
       };
       queue = older ? queue.map((other) => (other === older ? item : other)) : [...queue.filter((other) => other !== answered), item];
       if (!mayAdd) {
@@ -383,8 +361,7 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
       : { kind: 'refused', message: failure.kind === 'refused' ? failure.message : reportOf(item).text, mine };
     // The shell also tells her when the phone couldn't keep her cake. It stays in the
     // outbox either way, until she has answered: she may close the app first.
-    item.taken = take(item, problem) && (!mine || item.failed.draft);
-    item.told = true;
+    problems.tell(item, item.taker, problem, !mine || item.failed.draft);
     emit();
     tell(item, problem);
   }
@@ -443,18 +420,6 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
 
   const tell = (item: Item, outcome: SaveOutcome) => item.callers.forEach((caller) => caller(outcome));
 
-  /** A screen that fails to take a problem hasn't taken it. */
-  function take(item: Item, problem: SaveProblem): boolean {
-    try {
-      if (!item.taker || !screens.has(item.taker.screen)) return false;
-      item.taker.onProblem(problem);
-      return true;
-    } catch (error) {
-      console.error(error);
-      return false;
-    }
-  }
-
   /** Reads what is kept on this phone, and adds what isn't known here yet. */
   const read = () => (reading ??= merge().finally(() => { reading = undefined; }));
 
@@ -468,8 +433,9 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     // One that left the outbox while it was being read is known by its note.
     const isNew = ({ id }: { id: string }) => !finished.has(id) && !itemOf(id) && !broken.some((report) => report.id === id);
     const added = stored.entries.filter(isNew).map((entry): Item => ({
-      ...entry, fresh: false, sent: true, kept: true, written: Promise.resolve(), callers: [], told: Boolean(entry.failed),
+      ...entry, fresh: false, sent: true, kept: true, written: Promise.resolve(), callers: [],
     }));
+    added.filter(({ failed }) => failed).forEach(problems.remember);
     if (added.length > 0) queue.forEach((item) => { item.fresh = false; });
     queue = [...added, ...queue].sort((a, b) => a.order - b.order);
     emit();
@@ -548,8 +514,11 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
     /** The confirmed workspace with every change on its way on top. */
     view,
     state: () => state,
-    /** What the shell tells her: failures that no screen took. */
-    reports: () => reports,
+    reports: problems.reports,
+    questions: problems.questions,
+    askPrices: problems.askPrices,
+    enter: problems.enter,
+    leave: problems.leave,
     subscribe(listener: () => void) {
       listeners.add(listener);
       const unsubscribe = queryClient.getQueryCache().subscribe(listener);
@@ -557,26 +526,6 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
         listeners.delete(listener);
         unsubscribe();
       };
-    },
-
-    /** Prices that another device changed too, oldest first. Also from before a restart. */
-    questions: () => questions,
-    /** A screen that asks about them is there, until it calls what this returns. Without one, the shell reports them. */
-    askPrices(): () => void {
-      askers += 1;
-      emit();
-      return () => {
-        askers -= 1;
-        emit();
-      };
-    },
-    enter(screen: object) {
-      screens.add(screen);
-    },
-    /** Problems that it took and that aren't settled go back to the shell. */
-    leave(screen: object) {
-      screens.delete(screen);
-      emit();
     },
 
     /** She gives up her version for the stored one: its problem is settled, and its draft goes. */
@@ -644,7 +593,7 @@ export function createSaver(queryClient: QueryClient, key: QueryKey, send: Send,
       if (unreadable) await read();
       void drain();
       for (const item of queue) {
-        if (item.told && item.change.type === 'cake' && !item.failed!.draft) await keep(item);
+        if (problems.isTold(item) && item.change.type === 'cake' && !item.failed!.draft) await keep(item);
       }
       emit();
     },
