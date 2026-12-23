@@ -52,6 +52,44 @@ test.describe('nothing slides sideways', () => {
   });
 });
 
+test('on Android nothing of all this happens, also if the keyboard is told of before the page gets smaller', async ({ her: { page, client }, browserName }) => {
+  test.skip(browserName !== 'chromium', 'an Android phone');
+  await page.addInitScript(() => {
+    const real = window.visualViewport!;
+    const fake = Object.assign(new EventTarget(), { less: 0 });
+    Object.defineProperties(fake, {
+      height: { get: () => real.height - fake.less }, width: { get: () => real.width }, scale: { get: () => real.scale }, offsetTop: { get: () => real.offsetTop },
+    });
+    real.addEventListener('resize', () => fake.dispatchEvent(new Event('resize')));
+    Object.defineProperty(window, 'visualViewport', { value: fake });
+  });
+  await seed(client, 'sample');
+  await page.goto('/cakes/new');
+  const hours = page.getByLabel('Your hours');
+  await hours.waitFor();
+  await hours.focus();
+  const early = (less: number) => page.evaluate((less) => {
+    Object.assign(window.visualViewport!, { less }).dispatchEvent(new Event('resize'));
+  }, less);
+  await early(409);
+  await page.waitForTimeout(50);
+  expect(await page.locator('[data-over]').count()).toBe(0);
+  await early(0);
+  await page.setViewportSize({ width: 440, height: 485 });
+  await page.waitForTimeout(250);
+  expect(await page.locator('[data-over]').count()).toBe(0);
+  // The bar and the totals stay on the screen, and the field between them.
+  const at = await page.evaluate(() => ['[data-bar]', ':focus', '[data-totals]'].map((which) => {
+    const { top, bottom } = document.querySelector(which)!.getBoundingClientRect();
+    return [Math.round(top), Math.round(bottom)] as const;
+  }));
+  expect(at[0]![0]).toBe(0);
+  expect(at[1]![0]).toBeGreaterThanOrEqual(at[0]![1]);
+  expect(at[1]![1]).toBeLessThanOrEqual(at[2]![0]);
+  expect(at[2]![1]).toBe(485);
+  await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(1);
+});
+
 test('where the page itself gets smaller, as on Android, a panel stands above the keyboard as before', async ({ her: { page }, browserName }) => {
   test.skip(browserName !== 'chromium', 'an Android phone');
   await page.goto('/pantry');

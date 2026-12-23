@@ -19,7 +19,11 @@ const KEYBOARD = 150;
 /** The most that has been visible at each width: the screen without a keyboard. */
 const tallest = new Map<number, number>();
 
-/** An iPhone or iPad, whatever the browser is called. There a field in use means that the keyboard is open, over the page. */
+/**
+ * An iPhone or iPad, whatever the browser is called. There a field in use means that the keyboard is
+ * open, over the page. Every browser on Android makes the page smaller, so none of this happens there:
+ * asked for by name and not by measuring, as in between, the heights there would say so for a moment.
+ */
 export const IOS = typeof CSS !== 'undefined' && CSS.supports('-webkit-touch-callout', 'none');
 
 /** How much is visible, whether or not she has zoomed in with two fingers. */
@@ -32,10 +36,6 @@ export function keyboardOpen(): boolean {
   tallest.set(window.innerWidth, most);
   return most - height(view) > KEYBOARD && window.matchMedia('(pointer: coarse)').matches;
 }
-
-/** Whether an open keyboard lies over the page. Elsewhere than on iOS, a browser that doesn't make the page smaller for it. */
-export const covers = (): boolean => IOS
-  || (window.visualViewport !== null && document.documentElement.clientHeight - height(window.visualViewport) > KEYBOARD);
 
 /** From the moment she types in it, a panel fills the screen, until it closes: it doesn't jump about with the keyboard. */
 export function fillScreen(panel: HTMLElement): void {

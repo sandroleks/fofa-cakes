@@ -16,7 +16,7 @@
 // Where the keyboard lies over the page, the page hears of it as `data-over`: see seen.ts.
 
 import { useSyncExternalStore } from 'react';
-import { covers, fillScreen, IOS, keyboardOpen } from './seen';
+import { fillScreen, IOS, keyboardOpen } from './seen';
 
 /** Inputs that bring up no keyboard. */
 const NO_KEYBOARD = new Set([
@@ -111,7 +111,7 @@ function update() {
     }
   }
   const wasOver = over;
-  over = away && (over || covers());
+  over = away && IOS;
   const root = document.documentElement;
   if (!over) root.removeAttribute('data-over');
   else if (inField) {
