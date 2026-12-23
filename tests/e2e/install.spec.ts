@@ -19,8 +19,9 @@ test.describe('without a connection', () => {
   test('after one visit everything opens, by its address too, and nothing is asked of the server', async ({ her: { page, client }, site, context }) => {
     await visit(page, client, site);
     const id = await idOf(client);
-    await site.set({});
+    // First cut, then counted: on a first visit in Safari the fonts for the posters may still be coming.
     await context.setOffline(true);
+    await site.set({});
     for (const [path, title, text] of [
       ['/', 'Cakes', CAKE], ['/pantry', 'Pantry', 'White sugar 1 kg'], ['/menu', 'Menu', CAKE],
       ['/settings', 'Settings', 'Your usual costs'], ['/settings/deleted', 'Recently deleted', ''], [`/cakes/${id}`, CAKE, '64,89 €'],
