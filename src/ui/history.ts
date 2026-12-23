@@ -11,7 +11,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { useLocation } from 'wouter';
-import { forgetTap, ignoreDoubleTap, screenCame } from './doubleTap';
+import { forgetTap, ignoreDoubleTap, pressedWhileMoving, screenComes, screenKnown } from './doubleTap';
 import { dropPictures } from './leaving';
 
 interface Entry {
@@ -78,7 +78,11 @@ type Direction = 'forward' | 'back' | 'none';
 let moving: ViewTransition | null = null;
 // While it runs the browser gives no tap to the page. So a finger ends it: the new screen is there at
 // once, and hears of this very tap. It can be scrolled at once, too.
-window.addEventListener('pointerdown', () => moving?.skipTransition(), true);
+window.addEventListener('pointerdown', (event) => {
+  if (!moving) return;
+  pressedWhileMoving(event);
+  moving.skipTransition();
+}, true);
 
 /**
  * Draws the screen the history now points at. `moved`: the browser has already shown it moving.
@@ -93,10 +97,13 @@ function draw(direction: Direction, { moved = false, again = false } = {}) {
   current = next;
   // A tab is found as she left it from anywhere.
   const top = (again ? scrolled.get(next.screen) : tabScrolled.get(next.path)) ?? 0;
+  const opens = direction === 'forward' && !again;
+  if (opens) screenComes(false);
+  else screenKnown();
   const show = () => {
     drawnPath = window.location.pathname;
     listeners.forEach((listener) => listener());
-    if (direction === 'forward' && !again) screenCame();
+    if (opens) screenComes(true);
   };
 
   if (direction !== 'none' && !moved && typeof document.startViewTransition === 'function') {

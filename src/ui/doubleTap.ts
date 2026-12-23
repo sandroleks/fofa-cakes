@@ -19,24 +19,20 @@ const UNREAD = 100;
 const ANYTIME = 'nav, [data-back], [data-field], input, textarea, select, label';
 
 let last: { x: number; y: number; at: number } | null = null;
-/** When the finger went down, and when the screen came. */
-let pressed = 0;
-let drawn = -Infinity;
+/** When a new screen came. Infinity while it is on its way, 0 when she went back. */
+let came = 0;
+/** This tap was meant for the screen before. */
+let early = false;
 let guard: { x: number; y: number; until: number } | null = null;
 
 function onDown(event: PointerEvent) {
   if (!event.isPrimary) return;
   last = { x: event.clientX, y: event.clientY, at: performance.now() };
-  // By the browser's own clock: a busy phone tells of it later.
-  pressed = event.timeStamp;
+  early = false;
 }
 
-/** Meant for the screen before. It is over soon in any case: some helpers click without a finger. */
-const tooEarly = (event: MouseEvent) => event.detail !== 0 && pressed < drawn + UNREAD && performance.now() < drawn + WAIT
-  && event.target instanceof Element && !event.target.closest(ANYTIME);
-
 function ignore(event: MouseEvent) {
-  if (tooEarly(event)) {
+  if (early && event.detail !== 0 && event.target instanceof Element && !event.target.closest(ANYTIME)) {
     event.preventDefault();
     event.stopImmediatePropagation();
     return;
@@ -69,12 +65,23 @@ export function forgetTap(): void {
   guard = null;
 }
 
+/** A new screen is on its way, or there. */
+export function screenComes(there: boolean): void {
+  came = there ? performance.now() : Infinity;
+}
+
+/** She has gone back: she knows that screen. */
+export function screenKnown(): void {
+  came = 0;
+}
+
 /**
- * A new screen is there. A tap from before, or right after, was meant for what lay there: it could
- * take a suggested price of a cake she hasn't seen yet.
+ * A finger has gone down while the screens still changed. If that was before the new one, or right
+ * after, it was meant for what lay there: it could take a suggested price of a cake she hasn't seen.
  */
-export function screenCame(): void {
-  drawn = performance.now();
+export function pressedWhileMoving({ isPrimary, timeStamp }: PointerEvent): void {
+  // By the browser's own clock: a busy phone tells of it later.
+  if (isPrimary) early = timeStamp < came + UNREAD;
 }
 
 /** Call it when a panel opens or closes, or a screen opens. After a tap, more taps in that place are ignored for a moment. */

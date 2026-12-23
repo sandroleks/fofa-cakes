@@ -7,7 +7,7 @@ import { saveCake } from '../../src/data/saveCake';
 import { loadWorkspace } from '../../src/data/workspace';
 import { inDatabase, killable } from './browser';
 import { kept } from './device';
-import { arrived, expect, needsChromium, readable, seed, test } from './session';
+import { arrived, expect, seed, needsChromium, test } from './session';
 
 const CAKE = 'Basque cheesecake';
 const SAVE = '**/rest/v1/rpc/save_cake';
@@ -1405,7 +1405,6 @@ test.describe('at twice the text size', () => {
     await page.goto('/');
     await main(page).getByRole('link').filter({ hasText: CAKE }).tap();
     await expect(button(page, 'Ticket')).toBeVisible();
-    await readable(page);
     // The end of the page can be read above the two buttons.
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     const end = (await page.getByText('Your time is already counted in the costs.').boundingBox())!;
