@@ -237,3 +237,25 @@ test('a panel rises to its place and stays there: the field that gets the focus 
   expect(seen[0]!.top).toBeGreaterThan(place + 50);
   expect(Math.min(...seen.map(({ top }) => top))).toBeGreaterThanOrEqual(place - 1);
 });
+
+test('a panel opened by a tap shows no ring around its first button, and one opened by keyboard does', async ({ her: { page, client } }) => {
+  await seed(client, 'sample');
+  await page.goto('/');
+  await page.getByRole('main').getByRole('link').filter({ hasText: 'cheesecake' }).first().tap();
+  const more = button(page, 'More actions');
+  const ring = () => dialog(page).evaluate(() => {
+    const { outlineStyle, outlineWidth } = getComputedStyle(document.activeElement!);
+    return outlineStyle === 'none' || outlineWidth === '0px' ? 'none' : document.activeElement!.getAttribute('aria-label') ?? document.activeElement!.textContent;
+  });
+  await more.tap();
+  await expect(dialog(page)).toBeVisible();
+  await page.waitForTimeout(400);
+  expect(await ring()).toBe('none');
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(more).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog(page)).toBeVisible();
+  await page.waitForTimeout(400);
+  expect(await ring()).not.toBe('none');
+});
