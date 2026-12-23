@@ -190,6 +190,16 @@ function News() {
 
 const UNITS = [{ value: 'g', text: 'g' }, { value: 'kg', text: 'kg' }, { value: 'piece', text: 'pieces', short: 'pc' }] as const;
 
+/** A panel with this title, already open. */
+function Titled({ title }: { title: string }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <Page title="Titled">
+      <Sheet title={title} open={open} onClose={() => setOpen(false)} footer={<Button>Save</Button>}><p>What it is about.</p></Sheet>
+    </Page>
+  );
+}
+
 /** Every state of the fields, on a card as they stand everywhere. */
 function Fields() {
   const [text, setText] = useState('');
@@ -334,6 +344,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/menu"><Long main title="Menu list" /></Route>
           <Route path="/extras" component={Extras} />
           <Route path="/fields" component={Fields} />
+          <Route path="/titled/:title">{({ title }) => <Titled title={decodeURIComponent(title!)} />}</Route>
           <Route path="/cards"><div className="inset"><Cards /></div></Route>
           <Route path="/over" component={Over} />
           <Route path="/edit"><div className="inset"><Edit /></div></Route>
