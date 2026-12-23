@@ -210,6 +210,42 @@ test.describe('while she types, nothing stands loose on the page', () => {
   });
 });
 
+test.describe('selecting', () => {
+  test('with a finger only fields can be selected', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    for (const path of ['/cakes/new', '/pantry', '/settings']) {
+      await page.goto(path);
+      await page.getByRole('heading', { level: 1 }).waitFor();
+      if (path === '/pantry') await button(page, 'Add ingredient').first().tap();
+      // What the browser goes by, wherever she presses.
+      const wrong = await page.evaluate(() => [...document.querySelectorAll('body, body *')].filter((element) => {
+        if (element.closest('svg') || element.getClientRects().length === 0) return false;
+        const style = getComputedStyle(element);
+        const may = (style.userSelect || style.webkitUserSelect) === 'text';
+        return may !== element.matches('input, textarea') && element.matches('input:not([type=checkbox]):not([type=file]), textarea, p, h1, h2, label, dt, dd, span');
+      }).map((element) => element.outerHTML.slice(0, 80)));
+      expect(wrong, path).toEqual([]);
+    }
+  });
+
+  test('opening a panel ends a selection on the page', async ({ her: { page } }) => {
+    await page.goto('/pantry');
+    await button(page, 'Add ingredient').first().waitFor();
+    await page.evaluate(() => {
+      const range = document.createRange();
+      range.selectNodeContents(document.querySelector('h1')!);
+      getSelection()!.addRange(range);
+      getSelection()!.setBaseAndExtent(range.startContainer, range.startOffset, range.endContainer, range.endOffset);
+    });
+    expect(await page.evaluate(() => getSelection()!.isCollapsed)).toBe(false);
+    await page.evaluate(() => [...document.querySelectorAll('button')].find((one) => one.textContent === 'Add ingredient')!.click());
+    await expect(page.getByRole('dialog')).toBeVisible();
+    // The cursor in the field is none.
+    expect(await page.evaluate(() => getSelection()!.isCollapsed || document.activeElement!.matches('input'))).toBe(true);
+    expect(await page.evaluate(() => getSelection()!.containsNode(document.querySelector('h1')!, true))).toBe(false);
+  });
+});
+
 test.describe('a panel she types in', () => {
   const dialog = (page: Page) => page.getByRole('dialog');
   const FORMS: [name: string, open: (page: Page) => Promise<unknown>][] = [

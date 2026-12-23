@@ -43,6 +43,8 @@ function OpenSheet({ title, onClose, children, footer }: Omit<SheetProps, 'open'
   useEffect(() => {
     const element = dialog.current!;
     const opener = document.activeElement;
+    // Words selected on the page would keep the phone's handles, over the panel.
+    window.getSelection()?.removeAllRanges();
     element.showModal();
     ignoreDoubleTap();
     element.querySelector<HTMLElement>('[data-autofocus]')?.focus();

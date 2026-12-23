@@ -1419,7 +1419,7 @@ test.describe('what appears because she leaves a field waits for her tap', () =>
     expect(sent.count).toBe(0);
   });
 
-  test('a press on plain text is the browser’s: she leaves at once, and can mark the words', async ({ her: { page, client } }) => {
+  test('a press on plain text is the browser’s: she leaves at once, and marks no words on a phone', async ({ her: { page, client } }) => {
     await typing(page, client);
     const words = await box(page.getByText('Your time is already counted in the costs.'));
     await page.mouse.move(words.x + 2, words.y + words.height / 2);
@@ -1427,9 +1427,8 @@ test.describe('what appears because she leaves a field waits for her tap', () =>
     await expect(page.getByLabel('What will you charge?')).not.toBeFocused();
     await page.mouse.move(words.x + words.width / 2, words.y + words.height / 2, { steps: 5 });
     await page.mouse.up();
-    // On a phone's screen WebKit marks words only by a long press.
-    if (page.context().browser()!.browserType().name() !== 'chromium') return;
-    expect(await page.evaluate(() => String(getSelection()).length)).toBeGreaterThan(5);
+    // With a mouse she can: wide.spec.ts.
+    expect(await page.evaluate(() => String(getSelection()).length)).toBe(0);
   });
 
   test('a tap just outside the panel closes it, though the panel would grow to there', async ({ her: { page, client } }) => {
