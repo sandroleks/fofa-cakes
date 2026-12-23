@@ -9,6 +9,8 @@ import { defineConfig } from 'vitest/config';
 let out = 'dist';
 
 export default defineConfig({
+  // For the last line in Settings.
+  define: { 'import.meta.env.VITE_BUILT': JSON.stringify(new Date().toISOString()) },
   plugins: [
     react(),
     { name: 'where', configResolved: ({ root, build }) => { out = resolve(root, build.outDir); } },

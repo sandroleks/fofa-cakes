@@ -25,7 +25,7 @@ export function CopyQuestion({ step, onAnswer }: { step: CopyStep | null; onAnsw
           {step.later && <p className={styles.quiet}>The question stays here until tomorrow.</p>}
         </div>
       )}
-      {step?.kind === 'making' && <p className={`${styles.question} ${styles.making}`}>Making your copy…</p>}
+      {step?.kind === 'making' && <p data-working className={`${styles.question} ${styles.making}`}>Making your copy…</p>}
       {step?.kind === 'not there' && <p className={styles.question}>Then there is no copy yet. Try again.</p>}
       {step?.kind === 'not right' && (
         <p role="alert" className={`${styles.question} ${styles.problem}`}>

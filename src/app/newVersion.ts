@@ -1,25 +1,71 @@
 // The copy of Fofa for starting without a connection, and moving to a new version (sw.ts).
 //
-// A new version never interrupts her: it is loaded quietly and then waits. The shell says so in one
-// line, and only "Update" there loads the page again. Otherwise the next start from closed has it.
+// A new version comes by itself, and never interrupts her. It is loaded quietly, and moves in when nobody
+// is disturbed: while she hasn't touched anything since Fofa opened or came back, or when she goes to
+// another app. Not over anything she is in the middle of (`mayMove`). When there was no such moment, the
+// shell says in one line that it is ready, with "Update".
 import { useSyncExternalStore } from 'react';
 import { runningScript } from './running';
 
 /** How often to look for a new version when she comes back to Fofa, in ms. */
-const LOOK = 30 * 60 * 1000;
+const LOOK = 60 * 1000;
 /** After this long the page is loaded again anyway, in ms. */
 const ANSWER = 4000;
 const PLACE = 'fofa-place';
+/** The versions that have moved on by themselves in this visit. Each does so once: there is no loop. */
+const MOVED = 'fofa-moved';
 
 let registration: ServiceWorkerRegistration | undefined;
 let ready = false;
-/** She has tapped "Update" in this tab. */
-let updating = false;
+/** On the way to the new version in this tab: she tapped "Update", or nobody is disturbed by it. */
+let moving: 'hers' | 'itself' | null = null;
+/** Since Fofa opened, or since she came back to it. */
+let touched = false;
+/** Something in the shell would be interrupted. */
+let busy = false;
 const listeners = new Set<() => void>();
+const tellShell = () => listeners.forEach((listener) => listener());
 
 function offer(there: boolean) {
   ready = there;
-  listeners.forEach((listener) => listener());
+  consider();
+  tellShell();
+}
+
+for (const event of ['pointerdown', 'keydown', 'wheel']) {
+  window.addEventListener(event, () => { touched = true; }, { capture: true, passive: true });
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') touched = false;
+  // Also when she is back: the phone may have frozen Fofa before it could move.
+  consider();
+});
+
+/** Besides what the shell knows: a field in use, a panel, a value that can't stay as it is, Google, or a copy on its way. */
+const mayMove = () => (document.visibilityState === 'hidden' || !touched) && !busy
+  && !document.activeElement?.matches('input, textarea, select')
+  && !document.querySelector('dialog[open], [aria-invalid=true], [aria-busy=true], [data-working]');
+
+function hasMoved(note = false): boolean {
+  try {
+    const before = sessionStorage.getItem(MOVED) ?? '';
+    if (note) sessionStorage.setItem(MOVED, `${before} ${runningScript()}`);
+    return before.includes(String(runningScript()));
+  } catch {
+    return true; // no way to tell: only she decides
+  }
+}
+
+function consider() {
+  if (!ready || moving || !mayMove() || hasMoved()) return;
+  moving = 'itself';
+  move();
+}
+
+/** From the shell: she is in the middle of something. */
+export function setBusy(now: boolean): void {
+  busy = now;
+  consider();
 }
 
 /**
@@ -51,7 +97,7 @@ export async function keepCopy(): Promise<void> {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator) || registration) return;
   const { serviceWorker } = navigator;
   serviceWorker.addEventListener('controllerchange', () => {
-    if (updating) window.location.reload();
+    if (moving) arrive();
     // She updated in another tab: this one goes on as it is until she says so. Or it is this very
     // version, as after a first visit.
     else if (serviceWorker.controller) void tell(serviceWorker.controller).then((mine) => { if (mine !== undefined) offer(!mine); });
@@ -110,11 +156,15 @@ export async function haveFonts(): Promise<void> {
 export const useNewVersion = (): boolean => useSyncExternalStore((listener) => {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
-}, () => ready);
+}, () => ready && moving !== 'itself');
 
 /** She tapped "Update". She comes back to where she is now. */
 export function update(): void {
-  updating = true;
+  moving = 'hers';
+  move();
+}
+
+function move() {
   try {
     sessionStorage.setItem(PLACE, JSON.stringify({ path: window.location.pathname, top: window.scrollY }));
   } catch {
@@ -122,7 +172,16 @@ export function update(): void {
   }
   const waiting = registration?.waiting;
   waiting?.postMessage('update');
-  window.setTimeout(() => window.location.reload(), waiting ? ANSWER : 0);
+  window.setTimeout(arrive, waiting ? ANSWER : 0);
+}
+
+/** The new version is in charge, or doesn't answer. */
+function arrive() {
+  if (moving === 'hers') return window.location.reload();
+  if (moving && mayMove() && !hasMoved(true)) return window.location.reload();
+  // She has begun something meanwhile.
+  moving = null;
+  tellShell();
 }
 
 /** After an update: scrolls to where she was, as soon as the page is long enough. */

@@ -2,12 +2,13 @@
 // These tests run on real builds with the service worker that all the others block. What goes wrong
 // for good is in rescue.spec.ts.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { inDatabase, killable } from './browser';
 import { cutOff, kept, onDevice } from './device';
 import { needsChromium, seed, sessionOf } from './session';
 import {
-  addCakes, BROKEN, button, CAKE, card, checkPage, copied, copies, expect, heading, idOf, isNew, look, PORT, price, priceOf, ready, READY, release, tab, test, visit,
+  addCakes, BROKEN, button, CAKE, card, checkPage, copied, copies, expect, goes, heading, idOf, isNew, look, PORT, price, priceOf, ready, READY, release, tab, test, touch, touchedAtOnce, visit, type MySite,
 } from './site';
 
 test.use({ serviceWorkers: 'allow' });
@@ -308,11 +309,15 @@ test.describe('a new version', () => {
   test('is looked for again when she comes back to Fofa after a while', async ({ her: { page, client }, site }) => {
     await visit(page, client, site);
     await site.set({ release: 'next' });
-    const back = () => page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); });
+    const back = async () => {
+      await goes(page, 'away');
+      await goes(page, 'back');
+      await touch(page);
+    };
     await back();
     await page.waitForTimeout(500);
     expect(await site.asked()).not.toContain('/sw.js');
-    await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 31 * 60 * 1000; });
+    await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61 * 1000; });
     await back();
     await expect(ready(page)).toBeVisible();
   });
@@ -402,10 +407,12 @@ test.describe('a new version', () => {
       const first = await start();
       try {
         const { page: own } = first;
+        await touchedAtOnce(own);
         await own.goto(site.url);
         await kept(own, CAKE);
         await copied(own);
-        await release(own, site);
+        // It comes by itself as soon as she leaves a list, so in one case only after the recipe.
+        if (how.startsWith('waited')) await release(own, site);
         await own.goto(`${site.url}/cakes/new`);
         await own.getByLabel('Cake', { exact: true }).fill('Lemon cake');
         await expect.poll(() => inDatabase(own, 'fofa-drafts', 'drafts')).toContain('Lemon cake');
@@ -424,6 +431,7 @@ test.describe('a new version', () => {
           await expect.poll(() => inDatabase(own, 'fofa-typed', 'typed')).toContain('"price":7');
         } else {
           await own.goto(site.url);
+          await release(own, site);
           await button(own, 'Update').click({ noWaitAfter: true });
         }
       } finally {
@@ -445,6 +453,212 @@ test.describe('a new version', () => {
       }
     });
   }
+});
+
+test.describe('a new version comes by itself', () => {
+  test.use({ untouched: true });
+  const sameVisit = (page: Page) => page.evaluate(() => 'sameVisit' in window).catch(() => false);
+  const mark = (page: Page) => page.evaluate(() => { Object.assign(window, { sameVisit: true }); });
+  const moves = (page: Page) => expect.poll(() => isNew(page).catch(() => false), { timeout: 10_000 }).toBe(true);
+  /** It is there, and she has touched something since Fofa opened. */
+  const waits = async (page: Page, site: MySite) => {
+    await mark(page);
+    await touch(page);
+    await release(page, site);
+  };
+
+  test('at the start, while she hasn’t touched anything, on the same address', async ({ her: { page, client }, site }) => {
+    await visit(page, client, site);
+    await page.goto(`${site.url}/menu`);
+    await expect(heading(page, 'Menu')).toBeVisible();
+    await site.set({ release: 'next' });
+    await look(page);
+    await moves(page);
+    await expect(heading(page, 'Menu')).toBeVisible();
+    await expect(ready(page)).toHaveCount(0);
+  });
+
+  test('at a start from an old copy that finds it', async ({ her: { page, client }, site }) => {
+    await visit(page, client, site);
+    await site.set({ release: 'next' });
+    await page.goto(site.url);
+    await moves(page);
+    await expect(card(page)).toBeVisible();
+  });
+
+  test('not once she has touched something: then it is offered', async ({ her: { page, client }, site }) => {
+    await visit(page, client, site);
+    await waits(page, site);
+    await expect(ready(page)).toBeVisible();
+    await page.waitForTimeout(1000);
+    expect(await sameVisit(page)).toBe(true);
+  });
+
+  test('when she goes away, also without a connection: address, place and filter are as they were', async ({ her: { page, client }, site, context }) => {
+    await seed(client, 'sample');
+    await addCakes(client, Array.from({ length: 30 }, (_, index) => `Honey cake ${index + 1}`));
+    await visit(page, client, site);
+    await button(page, 'Cakes').tap();
+    await page.evaluate(() => window.scrollTo(0, 1500));
+    await waits(page, site);
+    await expect(ready(page)).toBeVisible();
+    const top = await page.evaluate(() => window.scrollY);
+    await context.setOffline(true);
+    await goes(page, 'away');
+    await moves(page);
+    await expect(button(page, 'Cakes')).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(top);
+  });
+
+  test('when she comes back, if the phone had frozen Fofa before', async ({ her: { page, client }, site }) => {
+    await visit(page, client, site);
+    await waits(page, site);
+    await expect(ready(page)).toBeVisible();
+    await goes(page, 'back');
+    await moves(page);
+  });
+
+  const busy: [string, (page: Page, client: SupabaseClient, site: MySite, context: BrowserContext) => Promise<void>][] = [
+    ['a field in use', async (page) => { await page.getByLabel('Find a cake').tap(); }],
+    ['a half-typed price', async (page) => {
+      await card(page).tap();
+      await price(page).fill('7');
+    }],
+    ['a price that can’t be one', async (page) => {
+      await card(page).tap();
+      await price(page).fill('0');
+      await price(page).press('Enter');
+      await price(page).blur();
+    }],
+    ['an open panel', async (page) => {
+      await card(page).tap();
+      await button(page, 'More actions').tap();
+      await expect(page.getByRole('dialog')).toBeVisible();
+    }],
+    ['a recipe on the screen', async (page, _client, site) => {
+      await page.goto(`${site.url}/cakes/new`);
+      await page.getByLabel('Cake', { exact: true }).fill('Lemon');
+      await page.getByLabel('Cake', { exact: true }).blur();
+    }],
+    ['Undo', async (page) => {
+      await tab(page, 'Pantry').tap();
+      await page.goBack();
+      await card(page).tap();
+      await price(page).fill('48');
+      await price(page).press('Enter');
+      await button(page, 'Back').tap();
+      await expect(button(page, 'Undo')).toBeVisible();
+    }],
+    ['a save that waits', async (page, _client, _site, context) => {
+      await card(page).tap();
+      await price(page).fill('48');
+      await context.setOffline(true);
+      await price(page).press('Enter');
+      await button(page, 'Back').tap();
+    }],
+    ['a poster', async (page) => {
+      await tab(page, 'Menu').tap();
+      await page.getByRole('button', { name: /^Make/ }).tap();
+      await expect(page.getByRole('dialog')).toBeVisible();
+    }],
+    ['a rate that isn’t saved', async (page, _client, site) => {
+      await page.goto(`${site.url}/settings`);
+      await page.getByLabel('Your hourly rate').fill('14');
+      await page.getByLabel('Your hourly rate').blur();
+    }],
+  ];
+  for (const [what, begin] of busy) test(`never over ${what}, neither away nor back`, async ({ her: { page, client }, site, context }) => {
+    await seed(client, 'sample');
+    await addCakes(client, Array.from({ length: 9 }, (_, index) => `Honey cake ${index + 1}`));
+    await visit(page, client, site);
+    // It is on the phone already, and waits.
+    await waits(page, site);
+    // Whatever opens anew here has been touched as well.
+    await touchedAtOnce(context);
+    await begin(page, client, site, context);
+    await mark(page);
+    await goes(page, 'away');
+    await page.waitForTimeout(700);
+    await goes(page, 'back');
+    await page.waitForTimeout(700);
+    expect(await sameVisit(page)).toBe(true);
+  });
+
+  test('never while Google opens', async ({ page, site }) => {
+    await page.route('**/auth/v1/authorize*', (route) => route.fulfill({ status: 204 }));
+    await page.goto(site.url);
+    await copied(page);
+    await waits(page, site);
+    await page.getByRole('button', { name: 'Sign in with Google' }).tap();
+    await goes(page, 'away');
+    await page.waitForTimeout(700);
+    expect(await sameVisit(page)).toBe(true);
+  });
+
+  test('in one tab, and the other one isn’t disturbed', async ({ her: { page, client }, site, context }) => {
+    await visit(page, client, site);
+    await page.goto(`${site.url}/cakes/new`);
+    await page.getByLabel('Cake', { exact: true }).fill('Lemon');
+    await mark(page);
+    const other = await context.newPage();
+    await other.goto(site.url);
+    await expect(card(other)).toBeVisible();
+    await site.set({ release: 'next' });
+    await look(other);
+    await moves(other);
+    await page.getByLabel('Cake', { exact: true }).pressSequentially(' cake');
+    await page.waitForTimeout(1000);
+    await expect(page.getByLabel('Cake', { exact: true })).toHaveValue('Lemon cake');
+    expect(await sameVisit(page)).toBe(true);
+  });
+
+  test('once at most: one that doesn’t move in is offered, and there is no loop', async ({ her: { page, client }, site }) => {
+    // The worker doesn't take the word.
+    await page.addInitScript(() => {
+      const { postMessage } = ServiceWorker.prototype;
+      ServiceWorker.prototype.postMessage = function (this: ServiceWorker, ...all: unknown[]) {
+        if (all[0] !== 'update') (postMessage as (...all: unknown[]) => void).apply(this, all);
+      };
+      sessionStorage.setItem('starts', String(Number(sessionStorage.getItem('starts')) + 1));
+    });
+    await visit(page, client, site);
+    const starts = () => page.evaluate(() => Number(sessionStorage.getItem('starts')));
+    const before = await starts();
+    await site.set({ release: 'next' });
+    await look(page);
+    await expect(ready(page)).toBeVisible({ timeout: 15_000 });
+    await page.waitForTimeout(6000);
+    expect(await starts()).toBe(before + 1);
+  });
+
+  test('and hangs: the rescue gives her Fofa back', async ({ her: { page, client }, site, context }) => {
+    await visit(page, client, site);
+    await site.set({ release: 'waits' });
+    await look(page);
+    await expect(page.locator('[data-start]')).toBeAttached({ timeout: 10_000 });
+    await page.close();
+    await context.setOffline(true);
+    await expect.poll(async () => {
+      const own = await context.newPage();
+      await own.goto(site.url, { waitUntil: 'commit' });
+      await own.waitForTimeout(1500);
+      const there = await card(own).count() > 0;
+      await own.close();
+      return there;
+    }, { timeout: 25_000 }).toBe(true);
+  });
+});
+
+test('Settings says at the very end which version this is', async ({ her: { page }, site }) => {
+  await page.goto(`${site.url}/settings`);
+  const line = page.getByRole('main').getByText(/^Version of \d{1,2} [A-Z][a-z]+, \d\d:\d\d$/);
+  await expect(line).toBeVisible();
+  const text = (await page.getByRole('main').innerText()).trim();
+  expect(text.endsWith(await line.innerText())).toBe(true);
+  // Built just now, in the time of this phone.
+  const [day, month] = await page.evaluate(() => [new Date().getDate(), new Intl.DateTimeFormat('en-GB', { month: 'long' }).format()]);
+  expect(await line.innerText()).toContain(`${day} ${month}`);
+  await checkPage(page);
 });
 
 test.describe('when something breaks', () => {

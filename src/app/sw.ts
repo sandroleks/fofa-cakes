@@ -6,7 +6,7 @@
 // Each version has a copy of its own, and a page only gets files of one version:
 // - A new version is loaded beside the one in use. It counts only once all of it is there. If the
 //   connection breaks or the phone is full, it is thrown away, and she stays on the old one.
-// - It then waits until Fofa is closed, or until she taps "Update" (newVersion.ts).
+// - It then waits until Fofa is closed, or until the page takes it over (newVersion.ts).
 // - The version before stays too, for another tab that still has it open.
 //
 // Once this runs on her phone it stands before every start, and nobody can take it away from here. So

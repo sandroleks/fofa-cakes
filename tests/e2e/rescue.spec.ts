@@ -10,7 +10,7 @@ import { kept, onDevice } from './device';
 import type { Site } from './server';
 import { needsChromium, seed, sessionOf } from './session';
 import {
-  addCakes, BROKEN, button, CAKE, card, checkPage, copied, copies, expect, heading, isNew, look, price, priceOf, ready, release, tab, test, visit, type MySite,
+  addCakes, BROKEN, button, CAKE, card, checkPage, copied, copies, expect, heading, isNew, look, price, priceOf, ready, release, tab, test, touchedAtOnce, visit, type MySite,
 } from './site';
 
 const TOO_OLD = 'This Fofa is too old. Update to go on.';
@@ -171,6 +171,7 @@ test.describe('a release that never gets to its start', () => {
     const open = async () => {
       const browser = await ownBrowser(info.outputPath('browser'));
       const own = await browser.context.newPage();
+      await touchedAtOnce(own);
       await own.addInitScript(([key, value]) => localStorage.setItem(key, value), session);
       return { own, kill: browser.kill };
     };
@@ -630,7 +631,8 @@ test.describe('a version that is too old for the database', () => {
     await page.evaluate(() => localStorage.removeItem('fofa-fine'));
     await page.goto('about:blank');
     // The answer comes after her sign-in is known: until then nothing may go out.
-    await site.set({ release: 'next', oldest: 50, slow: '/oldest' });
+    // The new version can't come by itself: its worker isn't there.
+    await site.set({ release: 'next', oldest: 50, slow: '/oldest', missing: '^/sw\\.js$' });
     await context.setOffline(false);
     await page.goto(site.url);
     await expect(page.getByRole('alert')).toContainText(TOO_OLD);

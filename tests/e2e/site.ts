@@ -2,7 +2,7 @@
 // so that it can release a new version, lose files, or cut the connection.
 import AxeBuilder from '@axe-core/playwright';
 import { request as ask } from 'node:http';
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { kept } from './device';
 import type { Site } from './server';
@@ -22,7 +22,18 @@ export interface MySite {
   asked(): Promise<string[]>;
 }
 
-export const test = base.extend<{ site: MySite }>({
+/** Every page that opens from now on has been touched as soon as it is there. */
+export const touchedAtOnce = (where: BrowserContext | Page) => where.addInitScript(() =>
+  document.addEventListener('DOMContentLoaded', () => window.dispatchEvent(new PointerEvent('pointerdown'))));
+
+export const test = base.extend<{ site: MySite; untouched: boolean }>({
+  /** Otherwise every page has been touched as soon as it is there: then a new version is only offered. */
+  untouched: [false, { option: true }],
+  context: async ({ context, untouched }, use) => {
+    if (!untouched) await touchedAtOnce(context);
+    await use(context);
+  },
+
   site: async ({}, use, info) => {
     const host = `t${info.testId.replace(/\W/g, '')}-${info.repeatEachIndex}-${info.retry}.localhost:${PORT}`;
     // Asked by number, because this computer itself doesn't know such names.
@@ -97,3 +108,10 @@ export const idOf = async (client: SupabaseClient, name = CAKE) =>
 export const priceOf = async (client: SupabaseClient, name = CAKE) =>
   (await client.from('cakes').select('my_price').eq('name', name).single<{ my_price: number | null }>()).data!.my_price;
 
+
+/** She goes to another app, or comes back: as far as a page can tell. */
+export const goes = (page: Page, where: 'away' | 'back') => page.evaluate((state) => {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+  document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+}, where === 'away' ? 'hidden' : 'visible');
+export const touch = (page: Page) => page.evaluate(() => { window.dispatchEvent(new PointerEvent('pointerdown')); });

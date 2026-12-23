@@ -23,7 +23,7 @@ import { TopLine, useTopLinePlace } from '../ui/TopLine';
 import { useInField } from '../ui/typing';
 import { isCakePage, useWide } from '../ui/wide';
 import styles from './App.module.css';
-import { haveFonts, keepCopy, returnToPlace, started, update, useNewVersion } from './newVersion';
+import { haveFonts, keepCopy, returnToPlace, setBusy, started, update, useNewVersion } from './newVersion';
 import { ListAndCake } from './ListAndCake';
 import { useOldest } from './oldest';
 import { Deleted, EditCake, loadTheRest, Menu, Pantry, RestoreAgain, Settings } from './parts';
@@ -291,6 +291,10 @@ function useNotice(connection: 'offline' | 'unreachable' | null): Notice | null 
   const wide = useWide();
   const showsList = LISTS.includes(location) || (wide && isCakePage(location));
   const calm = showsList && !inField && !undoOffered;
+  // Settings has more that a reload would interrupt: a file she chooses, a copy on its way to another app.
+  const busy = undoOffered || kind !== 'idle' || inEditor || location.startsWith('/settings');
+  useEffect(() => setBusy(busy), [busy]);
+  useEffect(() => () => setBusy(false), []);
   const [newVersion, closeNewVersion] = useOnce(useNewVersion());
   const [updating, setUpdating] = useState(false);
   useEffect(() => {
