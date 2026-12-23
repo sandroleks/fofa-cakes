@@ -8,10 +8,10 @@ import { onPhone } from './limit';
 import { isCake, isIngredient, isObject, isSettings } from './shape';
 import { shelf } from './shelf';
 
-/** Why a change failed. `theirs` is null when the row was deleted elsewhere. */
+/** Why a change failed. `theirs` is null when the row was deleted: elsewhere, or `byHer`. */
 export type Failure =
   | { kind: 'refused'; message: string }
-  | { kind: 'changed-elsewhere'; theirs: Cake | Ingredient | Settings | null };
+  | { kind: 'changed-elsewhere'; theirs: Cake | Ingredient | Settings | null; byHer?: true };
 
 export interface Entry {
   id: string;

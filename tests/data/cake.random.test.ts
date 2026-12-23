@@ -1,5 +1,5 @@
 // Two devices change one cake at random: its price, the switch, the weight and the description
-// for the menu, and its recipe. Replies are slow or get lost, the database refuses some texts,
+// for the menu, its recipe, and whether it is there at all. Replies are slow or get lost, the database refuses some texts,
 // and the app restarts. She has recipes that she left unfinished, forms that were open for a
 // while, and Undo. Whatever happens: nothing of hers may vanish without a word, nothing of the
 // other device may be overwritten that she hadn't seen, and nobody else is blamed for hers.
@@ -49,6 +49,11 @@ async function play(seed: number) {
   const text = (cake: ShownCake) => `v${cake.version}${cake.after ? `/${cake.after.slice(0, 4)}` : ''} ${FIELDS.map((field) => cake[field]).join('|')}`;
 
   let row = START;
+  let deleted = false;
+  /** Who has ever deleted it, and whether the other device has done anything at all. */
+  let [deletedThere, touchedThere] = [false, false];
+  /** Fofa was closed since she deleted it, and only remembers that while it is open. */
+  let [deletes, forgets] = [false, false];
   let bad = 0;
   /** Her last wish for each. `wants`: it has to be stored, or she has to be told. */
   const hers = Object.fromEntries(FIELDS.map((field) => [field, { value: undefined as Value | undefined, wants: false, seen: new Set<Value>([START[field]]) }])) as
@@ -61,13 +66,30 @@ async function play(seed: number) {
   const names = new Set([START.name]);
   /** Requests that take their time. */
   let slow: (() => void)[] = [];
-  const send = async (change: Change): Promise<Result> => {
-    const { cake } = change as { cake: Cake };
+  const send = async (change: Change, late: boolean): Promise<Result> => {
     const delay = async () => { if (roll(100) < bad) await new Promise<void>((resolve) => { slow.push(resolve); }); };
     await delay();
     const fate = roll(100) < bad ? roll(4) : 3;
     if (fate === 0) throw new TypeError('Failed to fetch');
     const answer = ((): Result => {
+      if (change.type === 'remove') {
+        const from = change.from as Cake;
+        if (deleted) return { kind: 'saved' };
+        if (late && from.version !== row.version && !sameCake(from, row)) return { kind: 'changed-elsewhere', theirs: { ...row } };
+        [row, deleted] = [{ ...row, version: row.version + 1 }, true];
+        log.push('   deleted');
+        return { kind: 'saved' };
+      }
+      if (change.type === 'restore') {
+        // Hers goes over whatever it was when it was deleted: that is what she was asked.
+        if (change.over && deleted) sees(row);
+        const isHers = (change.over && deleted) || (change.cake && sameCake(row, change.cake));
+        if (deleted) [row, deleted] = [{ ...row, version: row.version + 1 }, false];
+        log.push(`   back ${text(row)}`);
+        return { kind: 'saved', version: isHers ? row.version : undefined, cake: { ...row } };
+      }
+      const { cake } = change as { cake: Cake };
+      if (deleted) return { kind: 'changed-elsewhere', theirs: null };
       if (cake.weightLabel.startsWith('bad')) throw Object.assign(new Error('check'), { code: '23514' });
       if (cake.version !== row.version) {
         return sameCake(cake, row) ? { kind: 'saved', version: row.version } : { kind: 'changed-elsewhere', theirs: { ...row } };
@@ -89,9 +111,9 @@ async function play(seed: number) {
   };
 
   const device = phone();
-  const open = (cake: Cake) => {
+  const open = (cake: Cake | null) => {
     const queryClient = new QueryClient();
-    const put = (stored: Cake) => queryClient.setQueryData<Workspace>(['w'], { settings: DEFAULT_SETTINGS, ingredients: [], cakes: [{ ...stored }] });
+    const put = (stored: Cake | null) => queryClient.setQueryData<Workspace>(['w'], { settings: DEFAULT_SETTINGS, ingredients: [], cakes: stored ? [{ ...stored }] : [] });
     put(cake);
     const saver = createSaver(queryClient, ['w'], send, { outbox: device.outbox, drafts: device.drafts, owner: async () => true });
     saver.askPrices();
@@ -99,9 +121,10 @@ async function play(seed: number) {
     saver.setAllowed(true);
     saver.setSending(true);
     void saver.start();
-    return { saver, put, base: () => queryClient.getQueryData<Workspace>(['w'])!.cakes[0]! };
+    return { saver, put, base: () => queryClient.getQueryData<Workspace>(['w'])!.cakes[0] };
   };
   let app = open(row);
+  const now = () => (deleted ? null : row);
   const shown = () => app.saver.view()!.cakes[0]! as ShownCake;
   const wish = (field: Field, value: Value, wants = true) => Object.assign(hers[field], { value, wants: wants && value !== row[field] });
 
@@ -134,7 +157,7 @@ async function play(seed: number) {
         return;
       }
       // One made on top of a recipe that never arrived is another matter.
-      if (theirs.name.size === 0 && began && names.has(began.name)) blamed = true;
+      if (other && theirs.name.size === 0 && began && names.has(began.name)) blamed = true;
       if (!other || roll(2)) return;
       hers.name.seen.add(other.name);
       const again = { ...hersOn(cake, other), after: mine.after };
@@ -163,7 +186,9 @@ async function play(seed: number) {
 
   for (let step = 0; step < 14; step += 1) {
     bad = roll(3) * 35;
-    const what = roll(20);
+    let what = roll(23);
+    // Without a cake on the screen there is only so much that she can do.
+    if (!shown() && (what < 7 || (what > 7 && what < 12))) what = [7, 18, 19, 21][roll(4)]!;
     if (what < 7) {
       const from = roll(4) === 0 && form ? form : shown();
       if (!form || roll(2)) form = shown();
@@ -176,7 +201,7 @@ async function play(seed: number) {
     } else if (what === 7 && undo) {
       const { cake, fields } = undo as { cake: ShownCake; fields: Partial<Cake> };
       change(cake, fields, 'Undo');
-    } else if (what < 10) {
+    } else if (what > 7 && what < 10) {
       leave();
       // She changes the recipe, and saves it or leaves it unfinished.
       const from = shown();
@@ -187,7 +212,7 @@ async function play(seed: number) {
       wish('name', cake.name);
       if (saves) submit(cake, bareCake(from));
       else keep(cake, bareCake(from));
-    } else if (what < 12) {
+    } else if (what > 9 && what < 12) {
       const draft = editDraft() as KeptDraft | undefined;
       if (draft && draft.cake.name !== shown().name) {
         // One of an earlier Fofa doesn't know what it was made from.
@@ -196,20 +221,23 @@ async function play(seed: number) {
         leave();
         log.push(`goes on with ${text(start.cake)}`);
         wish('name', start.cake.name);
-        if (start.cake.myPrice !== app.base().myPrice) isOld = true;
+        if (start.cake.myPrice !== app.base()?.myPrice) isOld = true;
         submit(start.cake, start.began);
       }
-    } else if (what < 15) {
+    } else if (what > 11 && what < 15 && !deleted) {
       const field = FIELDS[roll(5)]!;
+      touchedThere = true;
       row = { ...row, [field]: valueFor(field, row, false), version: row.version + 1 };
       theirs[field].add(row[field]);
       arrived();
       log.push(`other: ${text(row)}`);
-      if (roll(2)) app.put(row);
+      if (roll(2)) app.put(now());
     } else if (what === 15) {
-      const old = roll(2) ? app.base() : row;
-      log.push(`restart with ${text(old)}`);
+      const old = roll(2) ? app.base() ?? null : now();
+      log.push(`restart with ${old ? text(old) : 'no cake'}`);
       app.saver.stop();
+      if (deletes) forgets = true;
+      deletes = false;
       device.closeTab();
       slow = [];
       await new Promise((resolve) => setTimeout(resolve, 5));
@@ -220,6 +248,29 @@ async function play(seed: number) {
       const online = roll(2) === 1;
       log.push(online ? 'online' : 'offline');
       app.saver.setSending(online, !online);
+    } else if (what === 20) {
+      if (shown()) {
+        // Whatever she wanted before, she wants it gone now.
+        log.push(`she deletes ${text(shown())}`);
+        FIELDS.forEach((field) => { hers[field].wants = false; });
+        deletes = true;
+        void app.saver.remove('cakes', 'lemon');
+      }
+    } else if (what === 21) {
+      if (!shown() && app.saver.state().kind === 'idle' && !deleted) app.put(now());
+      // Undo, once, and only while its message is there.
+      else if (!shown() && deletes) {
+        deletes = false;
+        log.push('she brings it back');
+        sees(row);
+        void app.saver.restore('cakes', 'lemon');
+      }
+    } else if (what === 22) {
+      deleted = !deleted;
+      [deletedThere, touchedThere] = [deletedThere || deleted, true];
+      row = { ...row, version: row.version + 1 };
+      log.push(`other: ${deleted ? 'deletes it' : 'brings it back'}`);
+      if (roll(2)) app.put(now());
     } else if (what === 17) {
       log.push('leaves the editor');
       leave();
@@ -230,8 +281,11 @@ async function play(seed: number) {
         const { fields, mine, theirs: other } = question as (typeof all)[number] & { fields: Partial<Cake> };
         const uses = what === 18;
         log.push(`answers ${JSON.stringify(fields)}: ${uses ? 'mine' : 'theirs'}`);
+        // It comes back with all of hers, over what it was. Or none of it matters any more.
+        if (!other && uses) sees(row);
+        if (!other && !uses) for (const field of FIELDS) if (field !== 'name') hers[field].wants = false;
         for (const field of Object.keys(fields) as Field[]) {
-          hers[field].seen.add(other![field]);
+          if (other) hers[field].seen.add(other[field]);
           if (uses) wish(field, fields[field] as Value);
           else if (hers[field].value === fields[field]) hers[field].wants = false;
         }
@@ -249,21 +303,28 @@ async function play(seed: number) {
     await app.saver.kick();
   }
   await settle();
-  log.push(`end: ${text(row)}`);
+  log.push(`end: ${deleted ? 'deleted ' : ''}${text(row)}`);
 
   const open_ = [...device.entries.values()].filter(({ failed }) => failed);
   const told = (field: Field) => open_.flatMap(({ change: made }) =>
     (made.type === 'cake' && (made.was ? field in made.was : field === 'name') ? [made.cake[field] as Value] : []));
+  // The draft of a price holds all of the cake, but nobody saves it as a recipe.
+  const recipes = [...device.keptDrafts.values()].filter(({ source }) => !open_.some(({ id, change: made }) => id === source && made.type === 'cake' && made.was)).map(({ cake }) => cake);
   for (const field of FIELDS) {
     const { value, wants } = hers[field];
     const about: Value[] = [...told(field), ...(field === 'name' ? device.kept().map((cake) => cake.name) : [])];
-    if (wants && row[field] !== value && !about.includes(value!)) lost.push(`${field} ${String(value)} is gone without a word`);
-    if (theirs[field].size === 0 && field !== 'name' && !(isOld && field === 'myPrice') && open_.some(({ change: made, failed }) => made.type === 'cake' && made.was && field in made.was && failed!.kind === 'changed-elsewhere')) {
+    if (wants && (deleted || row[field] !== value) && !about.includes(value!)) lost.push(`${field} ${String(value)} is gone without a word`);
+    // What was stored when the other device deleted it can be hers, without her phone knowing.
+    if (theirs[field].size === 0 && field !== 'name' && !deletedThere && !(isOld && field === 'myPrice') && open_.some(({ change: made, failed }) => made.type === 'cake' && made.was && field in made.was && failed!.kind === 'changed-elsewhere' && failed!.theirs)) {
       lost.push(`asked about ${field}, although nobody else changed it`);
     }
     if (field !== 'name' && told(field).length > 1) lost.push(`asked twice about ${field}`);
-    if (field !== 'name') for (const draft of device.kept()) if (String(draft[field]).startsWith('bad')) lost.push('A recipe holds a refused text');
+    if (field !== 'name') for (const draft of recipes) if (String(draft[field]).startsWith('bad')) lost.push('A recipe holds a refused text');
   }
+  const gone = open_.filter(({ change: made, failed }) => made.type === 'cake' && made.was && failed!.kind === 'changed-elsewhere' && failed!.theirs === null);
+  if (gone.length > 1) lost.push('Two questions about a deleted cake');
+  if (gone.length > 0 && !deletedThere && !forgets && !app.saver.questions().concat(app.saver.menuQuestions()).some((one) => 'byHer' in one)) lost.push('Another device is blamed for her own deleting');
+  if (!touchedThere && open_.some(({ change: made, failed }) => made.type === 'remove' && failed!.kind === 'changed-elsewhere')) lost.push('Not deleted, because of another device that did nothing');
   if (blamed) lost.push('Another device is blamed for the recipe');
   if (app.saver.state().kind !== 'idle') lost.push('Still waiting');
   const asked = app.saver.questions().length + app.saver.menuQuestions().length;

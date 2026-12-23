@@ -123,7 +123,7 @@ function menuWording(name: string, change: FieldChange, failed: Entry['failed'])
   const theirs = failed.theirs as Cake | null;
   if (!theirs) {
     return {
-      text: `${name} was deleted on another device.${yours(texts, cake)}`,
+      text: failed.byHer ? `You deleted ${name}. Your change to it isn’t saved.` : `${name} was deleted on another device.${yours(texts, cake)}`,
       choice: { mine: 'Bring it back', theirs: 'Leave it deleted' },
     };
   }

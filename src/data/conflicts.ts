@@ -43,6 +43,8 @@ export interface Question {
   /** The other device's cake with what she changed. */
   mine: ShownCake;
   theirs: Cake | null;
+  /** She deleted the cake herself. */
+  byHer?: true;
   /**
    * What both changed, with her values. When the cake was deleted, all she has changed: there is
    * only one question about it, and that is one about the price when the price is among them.
@@ -73,5 +75,5 @@ export function questionOf({ id, change, failed }: Entry): Question | undefined 
   if (!isFields(change) || failed?.kind !== 'changed-elsewhere') return undefined;
   const theirs = failed.theirs as Cake | null;
   const fields = hersOf(change);
-  return { id, mine: { ...(theirs ?? change.cake), ...fields, after: id }, theirs, fields };
+  return { id, mine: { ...(theirs ?? change.cake), ...fields, after: id }, theirs, fields, ...(failed.byHer && { byHer: true }) };
 }

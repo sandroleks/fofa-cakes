@@ -333,6 +333,20 @@ describe('a price', () => {
     expect(texts()).toEqual([]);
   });
 
+  it('that she takes back after deleting the cake blames nobody else, and a recipe below her delete doesn’t either', async () => {
+    const { saver, cake, again, waits, now, texts } = await twoDevices();
+    const first = await saver.menu(cake, { weightLabel: '1 kg' });
+    if (first.kind !== 'saved') throw new Error(first.kind);
+    // A copy of which nobody knows any more what it was made from, as after a restart.
+    await waits('is not sent', () => saver.cake({ ...cake, name: 'Lemon tart', version: 99 }));
+    await waits('is not sent', () => saver.remove('cakes', cake.id));
+    await again();
+    expect((await now()).cakes).toEqual([]);
+    expect(texts()).toEqual(['Couldn’t save your change to Lemon tart.']);
+    await saver.menu(first.cake!, { weightLabel: '' });
+    expect(texts()).toContain('You deleted Lemon cake. Your change to it isn’t saved.');
+  });
+
   it('leaves a later switch, made on the old cake, to a question instead of overwriting', async () => {
     const { client, saver, cake, waits, again, now, texts } = await twoDevices();
     await waits('is not sent', () => saver.price(cake, 48));
