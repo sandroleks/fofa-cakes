@@ -41,8 +41,8 @@
 .cake, .left, .right { position: absolute; z-index: 1; height: auto; }
 .cake { bottom: calc(var(--arch) * -0.03); left: 50%; width: calc(var(--arch) * 1.04); margin-left: calc(var(--arch) * -0.52); animation: rise var(--time-panel) var(--ease) backwards; }
 .left, .right { bottom: calc(var(--arch) * 0.03); width: calc(var(--arch) * 0.56); }
-.left { left: calc(50% - var(--arch) * 0.8); animation: rise var(--time-panel) 50ms var(--ease) backwards; }
-.right { right: calc(50% - var(--arch) * 0.8); animation: rise var(--time-panel) 100ms var(--ease) backwards; }
+.left { left: calc(50% - var(--arch) * 0.8); animation: rise var(--time-panel) calc(var(--time-touch) / 2) var(--ease) backwards; }
+.right { right: calc(50% - var(--arch) * 0.8); animation: rise var(--time-panel) var(--time-touch) var(--ease) backwards; }
 @keyframes rise { from { opacity: 0; transform: translateY(22px); } }
 
 .words {
