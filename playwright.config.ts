@@ -27,7 +27,9 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `npx vite build --outDir ${out} && npx vite preview --outDir ${out} --port ${port} --strictPort`,
+      // Served as Vercel does it. The second one is a newer version, for the tests about updates.
+      command: `npx vite build --outDir ${out} && npx vite build --config tests/e2e/next.config.ts --outDir ${out}-next`
+        + ` && node --experimental-strip-types tests/e2e/server.ts ${port} ${out} ${out}-next`,
       url: origin,
       reuseExistingServer: false,
       env: { VITE_SUPABASE_URL: api.url, VITE_SUPABASE_PUBLISHABLE_KEY: api.publicKey },

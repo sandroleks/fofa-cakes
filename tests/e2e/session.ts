@@ -13,7 +13,9 @@ export interface Her {
 
 const LOCAL_HOSTS = ['localhost', '127.0.0.1'];
 const isElsewhere = (url: URL) =>
-  ['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol) && !LOCAL_HOSTS.includes(url.hostname);
+  ['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol) && !LOCAL_HOSTS.includes(url.hostname)
+  // Each a site of its own on this computer (server.ts).
+  && !url.hostname.endsWith('.localhost');
 
 export const test = base.extend<{ her: Her }>({
   // Every test: nothing may leave this computer.
