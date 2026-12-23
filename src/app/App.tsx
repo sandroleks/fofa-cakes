@@ -1,7 +1,6 @@
 import { X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Link, Route, Switch, useLocation } from 'wouter';
-import { supabase } from '../data/client';
 import { draftsFor } from '../data/drafts';
 import {
   StoreProvider, useAccount, useConnection, useProblems, useSave, useSaveState, useSignOut, useWho, useWorkspace,
@@ -13,6 +12,7 @@ import { PricesProvider, usePrices } from '../screens/Cake/prices';
 import { Cakes } from '../screens/Cakes/Cakes';
 import { Menu } from '../screens/Menu/Menu';
 import { Pantry } from '../screens/Pantry/Pantry';
+import { SignIn } from '../screens/SignIn/SignIn';
 import { EditCake } from '../screens/EditCake/EditCake';
 import { showDraft } from '../screens/EditCake/opening';
 import { dropLastLetters } from '../screens/EditCake/useDraft';
@@ -28,7 +28,7 @@ import { Page } from '../ui/Page';
 import { Sheet } from '../ui/Sheet';
 import { TopLine, useTopLinePlace } from '../ui/TopLine';
 import styles from './App.module.css';
-import { noteReturn, takeReturn } from './returning';
+import { takeReturn } from './returning';
 import { hasSignInError, removeSignInError } from './signInError';
 import status from './Status.module.css';
 
@@ -61,25 +61,6 @@ function Gate({ children }: { children: ReactNode }) {
     <Page title="Fofa" pink>
       <div className={styles.stack}>{children}</div>
     </Page>
-  );
-}
-
-function SignIn({ returnedError }: { returnedError: boolean }) {
-  const [problem, setProblem] = useState(returnedError ? 'Couldn’t sign you in. Try again.' : '');
-  // Before Google takes her away. Afterwards the app goes on from there.
-  useEffect(noteReturn, []);
-  const signIn = async () => {
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: window.location.origin },
-    });
-    setProblem(error ? 'Couldn’t open Google sign-in. Try again.' : '');
-  };
-  return (
-    <Gate>
-      <Button full onClick={signIn}>Sign in with Google</Button>
-      {problem && <p role="alert" className={styles.problem}>{problem}</p>}
-    </Gate>
   );
 }
 

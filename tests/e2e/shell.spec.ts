@@ -24,6 +24,21 @@ test('signed out: the name and Google sign-in, without navigation', async ({ pag
   await checkPage(page);
 });
 
+test('the sign-in page fits without scrolling, passes the accessibility check, and says when Google opens', async ({ page }) => {
+  // Without a page to go to she stays here, as in the moment before Google opens.
+  await page.route('**/auth/v1/authorize**', (route) => route.fulfill({ status: 204 }));
+  await page.goto('/');
+  const google = page.getByRole('button', { name: 'Sign in with Google' });
+  await expect(google).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText('Your cakes are kept in your account')).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => [document.documentElement.scrollWidth <= innerWidth, document.documentElement.scrollHeight <= innerHeight])).toEqual([true, true]);
+  expect((await google.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  await page.waitForTimeout(800);
+  expect((await new AxeBuilder({ page }).analyze()).violations.map(({ id }) => id)).toEqual([]);
+  await google.click();
+  await expect(page.getByRole('button', { name: 'Opening Google…' })).toBeVisible();
+});
+
 for (const [where, address] of [
   ['the query', '/?error=server_error&error_code=unexpected_failure&error_description=Nope'],
   ['the fragment', '/#error=access_denied&error_description=Nope'],

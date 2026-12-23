@@ -1,0 +1,104 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100svh;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--page);
+}
+
+/* The arch of her posters, as a shop window. The cakes stand on its sill. It takes the room the words leave. */
+.window {
+  --arch: min(64vw, 290px, 46svh);
+  --sill: calc(var(--arch) * 0.13);
+  position: relative;
+  flex: 1;
+  min-height: 230px;
+  padding-top: env(safe-area-inset-top);
+  overflow: hidden;
+  background: var(--pink);
+}
+.window::after { position: absolute; inset: auto 0 0; height: var(--sill); background: var(--page); box-shadow: 0 -1.5px 0 var(--cost); content: ''; }
+.arch {
+  position: absolute;
+  bottom: var(--sill);
+  left: 50%;
+  width: var(--arch);
+  height: min(calc(var(--arch) * 1.24), calc(100% - var(--sill) - 34px - env(safe-area-inset-top)));
+  margin-left: calc(var(--arch) / -2);
+  border-radius: 999px 999px 0 0;
+  background: var(--tint-apricot);
+}
+/* The thin second line that the posters have. */
+.arch::before {
+  position: absolute;
+  inset: -9px -9px 0;
+  border: 1.5px solid var(--accent);
+  border-bottom: 0;
+  border-radius: 999px 999px 0 0;
+  content: '';
+}
+.cake, .left, .right { position: absolute; z-index: 1; height: auto; }
+.cake { bottom: calc(var(--arch) * -0.03); left: 50%; width: calc(var(--arch) * 1.04); margin-left: calc(var(--arch) * -0.52); animation: rise 500ms 60ms cubic-bezier(0.05, 0.7, 0.1, 1) backwards; }
+.left, .right { bottom: calc(var(--arch) * 0.03); width: calc(var(--arch) * 0.56); }
+.left { left: calc(50% - var(--arch) * 0.8); animation: rise 500ms 130ms cubic-bezier(0.05, 0.7, 0.1, 1) backwards; }
+.right { right: calc(50% - var(--arch) * 0.8); animation: rise 500ms 200ms cubic-bezier(0.05, 0.7, 0.1, 1) backwards; }
+@keyframes rise { from { opacity: 0; transform: translateY(22px); } }
+
+.words {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 22px var(--gutter) 24px;
+  text-align: center;
+}
+.name { font: 400 60px/1 var(--title); letter-spacing: -0.01em; }
+.line { max-width: 17em; margin-top: 10px; font-size: 19px; line-height: 1.35; text-wrap: balance; }
+
+/* White with Google's own mark: their rules. The shape is ours. */
+.google {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 58px;
+  margin-top: 24px;
+  padding: 0 24px;
+  border: 1.5px solid #747775;
+  border-radius: 29px;
+  background: #fff;
+  color: #1f1f1f;
+  font-size: 18px;
+  font-weight: 600;
+}
+.google[aria-busy] { color: var(--muted); }
+.problem { margin-top: 12px; color: var(--lose); font-weight: 600; }
+.safe { max-width: 21em; margin-top: 18px; color: var(--muted); font-size: 15px; text-wrap: balance; }
+
+@media (max-height: 640px) {
+  .window { min-height: 170px; }
+  .words { padding: 14px var(--gutter) 16px; }
+  .name { font-size: 46px; }
+  .line { margin-top: 6px; font-size: 17px; }
+  .google { min-height: 52px; margin-top: 16px; }
+  .safe { margin-top: 12px; }
+}
+/* Side by side: the window fills the left half. */
+@media (min-width: 900px) {
+  .page { display: grid; grid-template-columns: 1.1fr 1fr; }
+  .window { --arch: min(30vw, 460px, 58svh); --sill: 17svh; }
+  .window::after { background: var(--cost); box-shadow: none; opacity: 0.55; }
+  .cake { bottom: calc(17svh - var(--arch) * 0.16); }
+  .left, .right { bottom: calc(17svh - var(--arch) * 0.1); }
+  .words { align-self: center; align-items: flex-start; text-align: left; }
+  .name { font-size: 88px; }
+  .line { font-size: 22px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cake, .left, .right { animation: none; }
+}
