@@ -1,7 +1,6 @@
 // Saving a copy of everything as a file, and when she last did. Fofa can't see where the file ends up:
 // Android says that sharing succeeded as soon as she picks an app, and a download can fail unseen.
 // So a copy counts only when she says that it is there. All of this is kept on this phone only.
-import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { withLimit } from '../../data/limit';
 import { useAccount, useConnection, useWorkspace } from '../../data/store';
@@ -13,8 +12,8 @@ interface Asking {
   how: 'shared' | 'downloaded';
   name: string;
   madeAt: string;
-  /** How old what is in it was by then, if it wasn't new. */
-  asOf?: string;
+  /** The newest data couldn't be loaded first. */
+  mayMiss?: boolean;
 }
 
 interface Copies {
@@ -40,7 +39,7 @@ const isTime = (value: unknown): value is string => typeof value === 'string' &&
 const isAsking = (value: unknown): value is Asking => {
   const asking = value as Partial<Asking> | undefined;
   return typeof asking === 'object' && asking !== null && (asking.how === 'shared' || asking.how === 'downloaded')
-    && typeof asking.name === 'string' && isTime(asking.madeAt) && (asking.asOf === undefined || isTime(asking.asOf));
+    && typeof asking.name === 'string' && isTime(asking.madeAt) && (asking.mayMiss === undefined || typeof asking.mayMiss === 'boolean');
 };
 
 /** By account, so that Undo from another screen reaches whoever shows it. */
@@ -82,13 +81,14 @@ const days = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' })
 const times = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
 /** "22 December 2026" */
 export const dayText = (time: string) => dates.format(new Date(time));
-/** "22 December", and with the year if it is another one. */
-export const shortDay = (time: string) => (new Date(time).getFullYear() === new Date().getFullYear() ? days.format(new Date(time)) : dayText(time));
-/** "14:05 today", or "14:05 on 20 December" */
+/** "22 December, 14:05", and with the year if it is another one. There can be two copies from one day. */
 export function momentText(time: string): string {
   const date = new Date(time);
-  return `${times.format(date)} ${date.toDateString() === new Date().toDateString() ? 'today' : `on ${days.format(date)}`}`;
+  return `${date.getFullYear() === new Date().getFullYear() ? days.format(date) : dayText(time)}, ${times.format(date)}`;
 }
+
+/** Said when the newest data couldn't be loaded for a copy. */
+export const MAY_MISS = 'Changes from another device may be missing.';
 
 function download(file: File) {
   const address = URL.createObjectURL(file);
@@ -112,10 +112,8 @@ function canShare(file: File): boolean {
 /** What there is to say about the copy she has asked for. */
 export type CopyStep =
   | { kind: 'making' }
-  /** Whether it is where it should be. */
-  | ({ kind: 'asking' } & Asking)
-  /** Shared, and she hasn't found it yet. */
-  | { kind: 'later' }
+  /** Whether it is where it should be. `later`: shared, and she hasn't found it yet. */
+  | ({ kind: 'asking'; later: boolean } & Asking)
   /** She looked in her downloads, and it isn't there. */
   | { kind: 'not there' }
   /** Read back, it wasn't what she has. No file was made. */
@@ -125,11 +123,11 @@ export function useCopies() {
   const { account: { id } } = useAccount();
   const { notice, refresh } = useConnection();
   const workspace = useWorkspace();
-  const client = useQueryClient();
   const toast = useToast();
   const copies = useSyncExternalStore(subscribe, () => read(id));
   /** What is said instead of the question. `null` leaves room for it. */
   const [said, setSaid] = useState<Exclude<CopyStep, { kind: 'asking' }> | 'nothing' | null>(null);
+  const [later, setLater] = useState(false);
   const making = useRef(false);
   /** Only the newest copy speaks. */
   const turn = useRef(0);
@@ -139,10 +137,8 @@ export function useCopies() {
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   const some = !isEmptyAccount(workspace);
-  /** When this phone last heard from the database. */
-  const heard = () => new Date(client.getQueryState(['workspace', id])?.dataUpdatedAt || Date.now()).toISOString();
   const asking = copies.asking && Date.now() - Date.parse(copies.asking.madeAt) < DAY ? copies.asking : undefined;
-  const step: CopyStep | null = said === 'nothing' ? null : said ?? (asking ? { kind: 'asking', ...asking } : null);
+  const step: CopyStep | null = said === 'nothing' ? null : said ?? (asking ? { kind: 'asking', later, ...asking } : null);
 
   const save = async () => {
     if (making.current) return;
@@ -151,13 +147,13 @@ export function useCopies() {
     const before = read(id).asking;
     window.clearTimeout(timer.current);
     setSaid({ kind: 'making' });
+    setLater(false);
     try {
       const fresh = notice !== 'offline' && await withLimit(refresh(), false, FRESH);
       // Once the page has it, too.
       await new Promise((resolve) => setTimeout(resolve));
       const now = new Date();
-      const asOf = fresh ? undefined : heard();
-      const { text, problems } = await copyOf(latest.current, now.toISOString(), asOf);
+      const { text, problems } = await copyOf(latest.current, now.toISOString(), !fresh);
       if (problems.length > 0) {
         // Never a file that she would trust for nothing.
         console.error(problems);
@@ -167,7 +163,7 @@ export function useCopies() {
       // Text, because Android refuses to share a .json, and doesn't say so beforehand.
       // Her own day, not the one in London. Sweden writes it as 2026-12-22.
       const file = new File([text], `fofa-${now.toLocaleDateString('sv-SE')}.txt`, { type: 'text/plain' });
-      const made = { name: file.name, madeAt: now.toISOString(), ...(asOf && { asOf }) };
+      const made = { name: file.name, madeAt: now.toISOString(), ...(!fresh && { mayMiss: true }) };
       const ask = (next: Asking) => write(id, { ...read(id), asking: next });
       const viaDownload = () => {
         download(file);
@@ -205,8 +201,8 @@ export function useCopies() {
     some,
     /** A month has passed without one. */
     due: some && Date.now() - Date.parse(copies.last ?? copies.since) > MONTH,
-    /** What a copy would be like now, when the newest data can't be had. */
-    asOf: notice !== null ? heard() : undefined,
+    /** The newest data can't be loaded now. */
+    mayMiss: notice !== null,
     step,
     save,
     /** Is the copy there? */
@@ -215,15 +211,15 @@ export function useCopies() {
       const before = read(id);
       const { asking: _asked, ...rest } = before;
       if (isThere) {
-        // It is as old as what is in it, however late she looks.
-        write(id, { ...rest, last: asking.asOf ?? asking.madeAt });
+        // From when it was made, however late she looks.
+        write(id, { ...rest, last: asking.madeAt });
         toast({
           text: asking.how === 'shared' ? 'Noted as your last copy'
             : 'Noted as your last copy. Send it to yourself too, in case you lose your phone.',
           undo: () => write(id, before),
         });
       } else if (asking.how === 'shared') {
-        setSaid({ kind: 'later' });
+        setLater(true);
       } else {
         write(id, rest);
         setSaid({ kind: 'not there' });

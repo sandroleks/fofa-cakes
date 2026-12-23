@@ -87,9 +87,9 @@ describe('a copy', () => {
     ]);
   });
 
-  it('says as of when, if it was made without a connection', async () => {
-    expect((await readCopy(await toBackup(workspace, AT, '2026-12-20T08:00:00.000Z'))).asOf).toBe('2026-12-20T08:00:00.000Z');
-    expect((await readCopy(await toBackup(workspace, AT))).asOf).toBeNull();
+  it('says when changes from another device may be missing', async () => {
+    expect((await readCopy(await toBackup(workspace, AT, true))).mayMiss).toBe(true);
+    expect((await readCopy(await toBackup(workspace, AT))).mayMiss).toBe(false);
   });
 
   it('may have been laid out again or begin with a byte-order mark', async () => {
@@ -196,7 +196,7 @@ describe('a file that isn’t whole', () => {
 describe('a file of the old app', () => {
   it('is read as before', async () => {
     for (const json of [sampleJson, messyJson]) {
-      expect(await readCopy(json)).toMatchObject({ data: parseLegacy(json), savedAt: null, asOf: null, deleted: new Map() });
+      expect(await readCopy(json)).toMatchObject({ data: parseLegacy(json), savedAt: null, mayMiss: false, deleted: new Map() });
     }
     expect((await readCopy(sampleJson)).data.repairs).toEqual([]);
   });

@@ -16,10 +16,11 @@ import { expect, seed, test } from './session';
 const CAKE = 'Basque cheesecake';
 const CONTENT = 'Cakes, ingredients and costs. Nothing deleted or unfinished.';
 const day = (date: Date) => new Intl.DateTimeFormat('en-GB', { dateStyle: 'long' }).format(date);
-/** As messages name a copy: without the year, if it is this one. */
-const shortDay = (date: Date) => (date.getFullYear() === new Date().getFullYear() ? day(date).replace(/ \d{4}$/, '') : day(date));
-const SAMPLE_DAY = shortDay(new Date('2026-12-22T10:00:00.000Z'));
-const BACK = `Your cake from the copy of ${SAMPLE_DAY} is back, and its price is the same.`;
+/** As messages name a copy: with its time, and without the year if it is this one. */
+const moment = (date: Date) => `${date.getFullYear() === new Date().getFullYear() ? day(date).replace(/ \d{4}$/, '') : day(date)}, ${new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }).format(date)}`;
+const SAMPLE_TIME = moment(new Date('2026-12-22T10:00:00.000Z'));
+const MAY_MISS = 'Changes from another device may be missing.';
+const BACK = `Your cake from the copy of ${SAMPLE_TIME}, is back, and its price is the same.`;
 const ONLY_EMPTY = 'A copy can only be restored into an empty account.';
 const IMPORT = '**/rest/v1/rpc/import_legacy';
 
@@ -368,12 +369,14 @@ test.describe('her usual costs', () => {
     await context.setOffline(true);
     await expect(rate(page)).not.toBeEditable();
     await expect(rate(page)).toHaveValue('12,00');
-    await expect(main(page)).toContainText(/It would be as of \d\d:\d\d today\./);
+    await expect(main(page)).toContainText(MAY_MISS);
     const download = page.waitForEvent('download');
     await saveCopy(page).tap();
     const copy = await readCopy(await readFile(await (await download).path(), 'utf8'));
     expect(copy.data.cakes.map(({ name }) => name)).toEqual([CAKE]);
-    expect(Math.abs(Date.now() - Date.parse(copy.asOf!))).toBeLessThan(60_000);
+    expect(copy.mayMiss).toBe(true);
+    // Said once, now in the question.
+    await expect(page.getByText(MAY_MISS)).toHaveCount(1);
   });
 });
 
@@ -398,13 +401,15 @@ test.describe('a copy of her data', () => {
     await expect(saveCopy(page)).toContainText(`Last copy: ${new Intl.DateTimeFormat('en-GB', { dateStyle: 'long' }).format(today)}`);
     const text = await readFile(await download.path(), 'utf8');
 
+    const { exportedAt: copiedAt } = JSON.parse(text) as { exportedAt: string };
+
     const other = await another(page);
     await other.page.goto('/settings');
     await choose(other.page, text);
     await expect(dialog(other.page)).toContainText('2 cakes and 8 ingredients');
     await settle(other.page);
     await button(other.page, 'Restore').tap();
-    await expect(dialog(other.page)).toContainText(`Your 2 cakes from the copy of ${shortDay(new Date())} are back, and every price is the same.`);
+    await expect(dialog(other.page)).toContainText(`Your 2 cakes from the copy of ${moment(new Date(copiedAt))}, are back, and every price is the same.`);
     expect(whatSheSees(await loadWorkspace(other.client))).toEqual(whatSheSees(await loadWorkspace(client)));
 
     // The two lists on the screen say the same, too.
@@ -430,7 +435,7 @@ test.describe('a copy of her data', () => {
     expect((await loadWorkspace(client)).ingredients).toEqual([]);
     await choose(page, await sampleCopy());
     await expect(main(page).getByRole('alert')).toHaveCount(0);
-    await expect(dialog(page)).toContainText('Saved on 22 December 2026');
+    await expect(dialog(page)).toContainText(`Saved on ${SAMPLE_TIME}, with your usual costs.`);
   });
 
   test('a lost answer is not a failure: Fofa looks again, and then knows', async ({ her: { page, client } }) => {
@@ -540,6 +545,45 @@ test.describe('a copy of her data', () => {
     await expect(page.getByRole('dialog', { name: 'Everything is back' })).toContainText(BACK);
   });
 
+  test('looking goes on when she opens and closes another file meanwhile, and that look fails', async ({ her: { page } }) => {
+    // Fofa tries for a while before it says that it doesn't know, and looks again after ten seconds.
+    test.slow();
+    await page.goto('/settings');
+    await page.route(IMPORT, async (route) => {
+      await route.fetch();
+      await page.route('**/rest/v1/**', (other) => other.abort());
+      await route.abort();
+    });
+    await choose(page, await sampleCopy());
+    await settle(page);
+    await button(page, 'Restore').tap();
+    await expect(button(page, 'Check again')).toBeVisible({ timeout: 40_000 });
+    await page.unrouteAll();
+    // Fofa looks in the background, and gets no for an answer, but not yet.
+    let answer = () => {};
+    const held = new Promise<void>((done) => { answer = done; });
+    let asked = 0;
+    await page.route('**/rest/v1/cakes*', async (route) => {
+      asked += 1;
+      await held;
+      await route.fulfill({ status: 403, json: { code: '42501', message: 'no' } });
+    });
+    await button(page, 'Close').tap();
+    await expect.poll(() => asked).toBeGreaterThan(0);
+    await settle(page);
+    await choose(page, await sampleCopy((all) => ({ ...all, cakes: all.cakes.map((cake) => ({ ...cake, name: 'Other file' })) })));
+    await expect(dialog(page)).toContainText('Other file');
+    await settle(page);
+    await button(page, 'Close').tap();
+    await expect(dialog(page)).toHaveCount(0);
+    await settle(page);
+    answer();
+    await page.waitForTimeout(500);
+    await page.unrouteAll();
+    // Without a restart.
+    await expect(page.getByRole('dialog', { name: 'Everything is back' })).toBeVisible({ timeout: 20_000 });
+  });
+
   test('two tabs with two files: the second one is refused, and nothing is mixed', async ({ her: { page, client }, context }) => {
     await page.goto('/settings');
     await kept(page, 'hourlyRate');
@@ -631,7 +675,7 @@ test.describe('a copy of her data', () => {
     await settle(page);
     await button(page, 'Restore').tap();
     const sheet = page.getByRole('dialog', { name: 'Please check these' });
-    await expect(sheet).toContainText(`Your cakes from the copy of ${SAMPLE_DAY} are back, but these differ from it:`);
+    await expect(sheet).toContainText(`Your cakes from the copy of ${SAMPLE_TIME}, are back, but these differ from it:`);
     await expect(sheet).toContainText('Basque cheesecake is different: price.');
     await expect(sheet).toContainText('Basque cheesecake doesn’t cost the same as before.');
     await expect(sheet).not.toContainText('every price is the same');
@@ -707,7 +751,8 @@ test.describe('a copy of her data', () => {
     await page.reload();
     await expect(main(page)).toContainText(ARRIVED);
     await button(page, 'Not yet').tap();
-    await expect(main(page)).toContainText('Fofa asks again later.');
+    await expect(main(page)).toContainText('The question stays here until tomorrow.');
+    await expect(main(page)).toContainText(ARRIVED);
     await expect(lastCopy(page)).toHaveCount(0);
     await page.reload();
     await expect(main(page)).toContainText(ARRIVED);
@@ -778,11 +823,11 @@ test.describe('a copy of her data', () => {
     await saveCopy(page).tap();
     const copy = await readCopy(await readFile(await (await download).path(), 'utf8'));
     expect(copy.data.cakes[0]!.myPrice).toBe(71);
-    expect(copy.asOf).toBeNull();
-    await expect(main(page)).not.toContainText('as of');
+    expect(copy.mayMiss).toBe(false);
+    await expect(page.getByText(MAY_MISS)).toHaveCount(0);
   });
 
-  test('when the newest can’t be had, the copy says how old it is, also without a notice', async ({ her: { page, client } }) => {
+  test('when the newest can’t be had, the copy says that something may be missing, also without a notice', async ({ her: { page, client } }) => {
     await seed(client, 'sample');
     await page.goto('/settings');
     await expect(saveCopy(page)).toBeEnabled();
@@ -793,8 +838,8 @@ test.describe('a copy of her data', () => {
     await saveCopy(page).tap();
     const copy = await readCopy(await readFile(await (await download).path(), 'utf8'));
     expect(Date.now() - started).toBeLessThan(6500);
-    expect(copy.asOf).not.toBeNull();
-    await expect(main(page)).toContainText(/It’s as of \d\d:\d\d today\./);
+    expect(copy.mayMiss).toBe(true);
+    await expect(main(page)).toContainText(MAY_MISS);
   });
 
   test('a download that never arrived isn’t a copy', async ({ her: { page, client } }) => {
