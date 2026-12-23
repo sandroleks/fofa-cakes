@@ -172,13 +172,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const [was, now] = [last.current, element.current];
     if (was && was.id !== id) {
       const way = swipe.way();
-      if (was.leaving.isConnected) leave(was.element, was.leaving, way);
+      // The same words again would only blur into each other.
+      if (was.leaving.isConnected && was.element.textContent !== now?.textContent) leave(was.element, was.leaving, way);
     }
     last.current = now && id !== undefined
       ? { id, element: now, leaving: now.closest('[data-messages]')!.querySelector('[data-leaving]')! } : null;
     if (!now || was?.id === id) return;
     const { top: edge } = now.getBoundingClientRect();
-    arrive(now, `translateY(${edge < window.innerHeight / 2 ? -16 : 16}px)`);
+    // Never from outside the screen.
+    arrive(now, `translateY(${edge < window.innerHeight / 2 ? -Math.min(16, edge) : 16}px)`);
     fadeIn(now);
   }, [id, top, swipe]);
 
