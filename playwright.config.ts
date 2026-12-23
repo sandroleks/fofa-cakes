@@ -28,14 +28,19 @@ export default defineConfig({
     { name: 'small', testIgnore: ['artwork.spec.ts', 'parts.spec.ts', 'feel.spec.ts'], use: { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true } },
     // Safari's engine, for the parts where the two differ. It has no keyboard on the screen, and not the
     // iPhone's own date fields: safari.spec.ts imitates those.
-    { name: 'iphone', testMatch: ['safari.spec.ts', 'parts.spec.ts', 'ingredient-form.spec.ts', 'edit-cake.spec.ts'], use: { browserName: 'webkit', viewport: { width: 440, height: 956 }, hasTouch: true, isMobile: true } },
+    { name: 'iphone', testMatch: ['install.spec.ts', 'rescue.spec.ts', 'safari.spec.ts', 'parts.spec.ts', 'ingredient-form.spec.ts', 'edit-cake.spec.ts'], use: { browserName: 'webkit', viewport: { width: 440, height: 956 }, hasTouch: true, isMobile: true } },
     { name: 'computer', testIgnore: ['artwork.spec.ts', 'parts.spec.ts', 'feel.spec.ts'], use: { viewport: { width: 1280, height: 800 } } },
   ],
   webServer: [
     {
-      // Served as Vercel does it. The second one is a newer version, for the tests about updates.
-      command: `npx vite build --outDir ${out} && npx vite build --config tests/e2e/next.config.ts --outDir ${out}-next`
-        + ` && node --experimental-strip-types tests/e2e/server.ts ${port} ${out} ${out}-next`,
+      // Served as Vercel does it, with later releases for the tests about updates.
+      command: [
+        `npx vite build --outDir ${out}`,
+        ...['next', 'third', 'throws', 'waits', 'hangs']
+          .map((name) => `FOFA_RELEASE=${name} npx vite build --config tests/e2e/next.config.ts --outDir ${out}-${name}`),
+        `FOFA_RELEASE=moved VITE_MOVED_TO='http://localhost:${port}/?new' npx vite build --config tests/e2e/next.config.ts --outDir ${out}-moved`,
+        `node --experimental-strip-types tests/e2e/server.ts ${port} ${out}`,
+      ].join(' && '),
       url: origin,
       reuseExistingServer: false,
       env: { VITE_SUPABASE_URL: api.url, VITE_SUPABASE_PUBLISHABLE_KEY: api.publicKey },

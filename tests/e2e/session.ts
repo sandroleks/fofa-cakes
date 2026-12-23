@@ -62,6 +62,12 @@ export const test = base.extend<{ her: Her }>({
 
 export { expect };
 
+/** Her sign-in as supabase-js stores it, for a browser of its own. */
+export async function sessionOf(page: Page, address: string): Promise<[string, string]> {
+  await page.goto(address);
+  return page.evaluate(() => Object.entries(localStorage).find(([key]) => key.endsWith('-auth-token'))!);
+}
+
 /** Whatever moves has come to its place, such as a panel that rises. Before that nothing can be measured, or tapped at a place. */
 export const arrived = (page: Page) => page.evaluate(() => Promise.allSettled(document.getAnimations().map((animation) => animation.finished)));
 

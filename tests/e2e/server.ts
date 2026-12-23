@@ -1,7 +1,7 @@
 // The built app for the browser tests, served the way Vercel serves it: `vercel.json` says which
 // addresses get index.html, and how long each file may be kept.
 //
-//   node tests/e2e/server.ts <port> <folder> [<folder of a newer version>]
+//   node tests/e2e/server.ts <port> <folder>       (the releases of next.config.ts are in <folder>-<name>)
 //
 // On http://localhost it is the plain app. Every name before `.localhost` is a site of its own (a
 // browser knows them all as this computer), so tests side by side can each release a new version,
@@ -12,9 +12,9 @@ import { extname, join, normalize, resolve } from 'node:path';
 import { brotliCompressSync, constants } from 'node:zlib';
 
 export interface Site {
-  /** The newer version is out, and the older one's files are gone. */
-  next?: boolean;
-  /** Only the page is the newer version's yet: a release comes out while she loads. */
+  /** One of the releases in next.config.ts is out, and the older one's files are gone. */
+  release?: string;
+  /** Only the page is that release's yet: it comes out while she loads. */
   nextPage?: boolean;
   /** Files that don't exist. Like the rest below: a regular expression for the address. */
   missing?: string;
@@ -22,9 +22,22 @@ export interface Site {
   cut?: string;
   /** These never answer. */
   silent?: string;
-  /** These arrive damaged: a page instead of the file, as a careless server answers. */
+  /** These answer after three seconds. */
+  slow?: string;
+  /** A page instead of the file, as a careless server answers. */
   wrong?: string;
+  /** Broken contents under the right name. */
+  damaged?: string;
+  /** The server is out of order. */
+  error?: string;
+  /** Sent on to the address without its ending, as `cleanUrls` does. */
+  redirect?: string;
+  /** What /oldest.json says. */
+  oldest?: number;
+  /** The worker's storage can be made to fail: `postMessage({ storage: 'fails' | 'silent' | '' })`. */
+  storage?: boolean;
 }
+type Known = Site & { asked: string[] };
 
 interface Rule { source: string }
 interface Settings {
@@ -39,9 +52,9 @@ const TYPES: Record<string, string> = {
 };
 const TEXT = /^(text|application\/(javascript|json|manifest))|svg/;
 
-const [port, folder, newer] = process.argv.slice(2);
+const [port, folder] = process.argv.slice(2);
 const settings = JSON.parse(readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8')) as Settings;
-const sites = new Map<string, Site & { asked: string[] }>();
+const sites = new Map<string, Known>();
 const packed = new Map<string, Buffer>();
 const matches = (pattern: string | undefined, path: string) => pattern !== undefined && new RegExp(pattern).test(path);
 const covers = ({ source }: Rule, path: string) => new RegExp(`^${source}$`).test(path);
@@ -57,26 +70,49 @@ function pack(file: string): Buffer {
   return body;
 }
 
-async function tell(site: Site & { asked: string[] }, request: IncomingMessage, response: ServerResponse) {
+async function tell(site: Known, request: IncomingMessage, response: ServerResponse) {
   if (request.method === 'POST') {
     let text = '';
     for await (const part of request) text += part;
-    for (const key of ['next', 'nextPage', 'missing', 'cut', 'silent', 'wrong']) delete site[key as keyof Site];
+    for (const key of Object.keys(site)) delete site[key as keyof Site];
     Object.assign(site, JSON.parse(text), { asked: [] });
   }
   response.setHeader('content-type', 'application/json').end(JSON.stringify(site.asked));
 }
 
-function answer(request: IncomingMessage, response: ServerResponse) {
+/** Put before the worker, for `storage`. */
+const TROUBLE = `let trouble = '';
+self.addEventListener('message', ({ data }) => { if (data && data.storage !== undefined) trouble = data.storage; });
+for (const [type, names] of [[CacheStorage, ['open', 'match', 'keys', 'has', 'delete']], [Cache, ['match', 'put', 'keys', 'delete']]]) {
+  for (const name of names) {
+    const real = type.prototype[name];
+    type.prototype[name] = function (...all) {
+      if (trouble === 'fails') return Promise.reject(new Error('This phone refuses'));
+      return trouble === 'silent' ? new Promise(() => {}) : real.apply(this, all);
+    };
+  }
+}
+`;
+const BROKEN: Record<string, string> = { '.js': 'throw new Error("damaged")', '.css': '}', '.woff2': 'damaged' };
+
+async function answer(request: IncomingMessage, response: ServerResponse) {
   const { hostname, pathname } = new URL(request.url ?? '/', `http://${request.headers.host}`);
   let site = sites.get(hostname);
   if (!site) sites.set(hostname, site = { asked: [] });
   if (pathname === '/__site') return void tell(site, request, response);
   site.asked.push(pathname);
   if (matches(site.silent, pathname)) return;
+  if (matches(site.slow, pathname)) await new Promise((resolve) => setTimeout(resolve, 3000));
+  if (matches(site.error, pathname)) return void response.writeHead(500, { 'content-type': 'text/html' }).end('<h1>Out of order</h1>');
+  if (matches(site.redirect, pathname)) {
+    return void response.writeHead(308, { location: pathname.replace(/(index)?\.html$/, '') || '/' }).end();
+  }
+  if (pathname === '/oldest.json' && site.oldest !== undefined) {
+    return void response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ oldest: site.oldest }));
+  }
 
   const isPage = pathname === '/' || pathname === '/index.html';
-  const root = resolve(site.next || (site.nextPage && isPage) ? newer! : folder!);
+  const root = resolve(site.release && (!site.nextPage || isPage) ? `${folder}-${site.release}` : folder!);
   let file = matches(site.missing, pathname) ? null : find(root, decodeURIComponent(pathname));
   if (!file) {
     const rewrite = settings.rewrites?.find((rule) => covers(rule, pathname));
@@ -90,7 +126,10 @@ function answer(request: IncomingMessage, response: ServerResponse) {
 
   if (!response.hasHeader('content-type')) response.setHeader('content-type', TYPES[extname(file)] ?? 'application/octet-stream');
   const zip = TEXT.test(String(response.getHeader('content-type'))) && /\bbr\b/.test(String(request.headers['accept-encoding']));
-  const body = zip ? pack(file) : readFileSync(file);
+  let body = zip ? pack(file) : readFileSync(file);
+  const extra = pathname === '/sw.js' && site.storage ? TROUBLE + readFileSync(file, 'utf8')
+    : matches(site.damaged, pathname) ? BROKEN[extname(file)] : undefined;
+  if (extra !== undefined) body = zip ? brotliCompressSync(extra) : Buffer.from(extra);
   if (zip) response.setHeader('content-encoding', 'br');
   response.setHeader('content-length', body.length);
   if (matches(site.cut, pathname)) {

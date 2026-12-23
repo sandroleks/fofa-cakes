@@ -1,0 +1,469 @@
+// What could leave her stuck for good, with Fofa not starting again whatever she does. Each test is an
+// attack first: storage that fails, a page the browser refuses, a release that should never have come out.
+import { readFileSync } from 'node:fs';
+import type { BrowserContext, Page } from '@playwright/test';
+import { ownBrowser } from './browser';
+import { kept, onDevice } from './device';
+import { needsChromium, seed, sessionOf } from './session';
+import {
+  addCakes, BROKEN, button, CAKE, card, checkPage, copied, copies, expect, heading, isNew, look, price, priceOf, ready, release, tab, test, visit, type MySite,
+} from './site';
+
+const TOO_OLD = 'This Fofa is too old. Update to go on.';
+
+test.use({ serviceWorkers: 'allow' });
+test.beforeEach(({}, info) => {
+  test.skip(!['phone', 'iphone'].includes(info.project.name), 'checked on the phone size');
+});
+
+/** Does something to the copy of the app on this phone. */
+const spoil = (page: Page, files: string, how: 'delete' | 'damage' | 'redirect') => page.evaluate(async ({ files, how }) => {
+  for (const name of await caches.keys()) {
+    const cache = await caches.open(name);
+    for (const { url } of await cache.keys()) {
+      if (!new RegExp(files).test(new URL(url).pathname)) continue;
+      if (how === 'delete') await cache.delete(url);
+      else if (how === 'redirect') await cache.put(url, await fetch('/pages/index.html'));
+      else await cache.put(url, new Response('throw new Error("damaged")', { headers: { 'content-type': 'text/javascript' } }));
+    }
+  }
+}, { files, how });
+
+/** Opens Fofa from closed until it has come to nothing twice. The first time it may still be the version before. */
+async function openInVain(context: BrowserContext, site: MySite): Promise<void> {
+  for (let times = 0, vain = 0; vain < 2; times++) {
+    expect(times).toBeLessThan(3);
+    const own = await context.newPage();
+    await own.goto(site.url, { waitUntil: 'commit' });
+    await own.waitForTimeout(1200);
+    if (await own.locator('[data-start]').count() > 0) vain += 1;
+    await own.close();
+  }
+}
+
+/** Asked on a page that isn't Fofa itself. */
+async function copiesOf(context: BrowserContext, site: MySite): Promise<string[]> {
+  const own = await context.newPage();
+  await own.goto(`${site.url}/icon-192.png`);
+  const names = await own.evaluate(() => caches.keys());
+  await own.close();
+  return names;
+}
+
+test.describe('the phone’s storage', () => {
+  for (const [how, what] of [['fails', 'fails'], ['silent', 'never answers']] as const) {
+    test(`${what}: Fofa starts from the network`, async ({ her: { page, client }, site }) => {
+      await seed(client, 'sample');
+      await site.set({ storage: true });
+      await page.goto(site.url);
+      await kept(page, CAKE);
+      await copied(page);
+      await page.evaluate((storage) => navigator.serviceWorker.controller!.postMessage({ storage }), how);
+      await page.goto(site.url);
+      await expect(card(page)).toBeVisible({ timeout: 15_000 });
+      await tab(page, 'Pantry').tap();
+      await expect(page.getByRole('main')).toContainText('White sugar 1 kg', { timeout: 15_000 });
+    });
+  }
+});
+
+test.describe('a page that was sent on from another address', () => {
+  test('is never kept: browsers refuse it as an answer', async ({ her: { page, client }, site }) => {
+    await seed(client, 'sample');
+    await site.set({ redirect: '^/index\\.html$' });
+    await page.goto(site.url);
+    await expect(card(page)).toBeVisible();
+    await page.waitForTimeout(2500);
+    expect(await copies(page)).toEqual([]);
+    await page.goto(site.url);
+    await expect(card(page)).toBeVisible();
+    // Once the server is right again, so is the copy.
+    await site.set({});
+    await page.goto(site.url);
+    await copied(page);
+  });
+
+  test('in a copy that has one already is replaced', async ({ her: { page, client }, site, context }) => {
+    await visit(page, client, site);
+    await site.set({ redirect: '^/pages/index\\.html$' });
+    await spoil(page, '^/index', 'redirect');
+    await page.goto(site.url);
+    await expect(card(page)).toBeVisible();
+    await expect.poll(() => page.evaluate(async () => (await caches.match('/index.html'))?.redirected)).toBe(false);
+    await context.setOffline(true);
+    await page.goto(site.url);
+    await expect(card(page)).toBeVisible();
+  });
+
+  test('comes from nowhere: the server is told to send nothing on', () => {
+    const settings = JSON.parse(readFileSync('vercel.json', 'utf8'));
+    for (const name of ['cleanUrls', 'trailingSlash', 'redirects']) expect(settings).not.toHaveProperty(name);
+  });
+});
+
+test.describe('a release that never gets to its start', () => {
+  test('is replaced after two starts, and she can’t get stuck on it again', async ({ her: { page, client }, site, context }) => {
+    await visit(page, client, site);
+    await release(page, site, 'waits');
+    await page.close();
+    await openInVain(context, site);
+    // Without a connection the version before helps out.
+    await context.setOffline(true);
+    const kitchen = await context.newPage();
+    await kitchen.goto(site.url);
+    await expect(card(kitchen)).toBeVisible();
+    expect(await isNew(kitchen)).toBe(false);
+    await kitchen.close();
+    await context.setOffline(false);
+
+    await site.set({ release: 'next' });
+    const again = await context.newPage();
+    const had = await copiesOf(context, site);
+    await again.goto(site.url);
+    await expect(card(again)).toBeVisible();
+    expect(await isNew(again)).toBe(true);
+    // It moves in without a word: it is what she sees already.
+    await expect.poll(async () => (await copies(again)).some((name) => !had.includes(name))).toBe(true);
+    await expect.poll(() => again.evaluate(async () => {
+      const { active, waiting, installing } = await navigator.serviceWorker.ready;
+      return [active?.state, waiting, installing];
+    })).toEqual(['activated', null, null]);
+    await expect(ready(again)).toHaveCount(0);
+    await context.setOffline(true);
+    await again.reload();
+    await expect(card(again)).toBeVisible();
+    expect(await again.evaluate(() => (window as unknown as { fofaNext: string[] }).fofaNext[0])).toContain('next');
+  });
+
+  test('also when it keeps the phone busy, and only killing Fofa helps', async ({ her: { page, client }, site }, info) => {
+    needsChromium(page);
+    test.slow();
+    await seed(client, 'sample');
+    const session = await sessionOf(page, site.url);
+    const open = async () => {
+      const browser = await ownBrowser(info.outputPath('browser'));
+      const own = await browser.context.newPage();
+      await own.addInitScript(([key, value]) => localStorage.setItem(key, value), session);
+      return { own, kill: browser.kill };
+    };
+    const first = await open();
+    try {
+      await first.own.goto(site.url);
+      await kept(first.own, CAKE);
+      await copied(first.own);
+      await release(first.own, site, 'hangs');
+    } finally {
+      await first.kill();
+    }
+    for (const _ of [1, 2]) {
+      const { own, kill } = await open();
+      own.goto(site.url, { waitUntil: 'commit' }).catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      await kill();
+    }
+    await site.set({ release: 'next' });
+    const last = await open();
+    try {
+      await last.own.goto(site.url);
+      await expect(card(last.own)).toBeVisible({ timeout: 15_000 });
+      expect(await isNew(last.own)).toBe(true);
+    } finally {
+      await last.kill();
+    }
+  });
+
+  test('two starts she closed at once cost her nothing, offline, on a dead connection, or with the server out of order', async ({ her: { page, client }, site, context }) => {
+    await visit(page, client, site);
+    const quick = async () => {
+      for (const _ of [1, 2]) {
+        const own = await context.newPage();
+        // Closed before Fofa could say that it had started.
+        await own.addInitScript(() => { ServiceWorker.prototype.postMessage = () => {}; });
+        await own.goto(site.url, { waitUntil: 'commit' });
+        await own.waitForTimeout(200);
+        await own.close();
+      }
+    };
+    await quick();
+    await context.setOffline(true);
+    await page.goto(site.url);
+    await expect(card(page)).toBeVisible();
+    await context.setOffline(false);
+    for (const trouble of [{ silent: '^/$' }, { error: '^/$' }]) {
+      await page.waitForTimeout(300);
+      await quick();
+      await site.set(trouble);
+      await page.goto(site.url);
+      await expect(card(page)).toBeVisible({ timeout: 15_000 });
+      expect(await site.asked()).toContain('/');
+    }
+  });
+
+  test('and throws instead: she is told soon, and gets the next one', async ({ her: { page, client }, site }) => {
+    await visit(page, client, site);
+    await release(page, site, 'throws');
+    await page.close();
+    const again = await page.context().newPage();
+    await again.goto(site.url);
+    await expect(again.getByRole('alert')).toContainText(BROKEN, { timeout: 4000 });
+    await site.set({ release: 'next' });
+    await button(again, 'Try again').tap();
+    await expect(card(again)).toBeVisible();
+    expect(await isNew(again)).toBe(true);
+  });
+});
+
+test.describe('a damaged file', () => {
+  test('in the copy: the next start gets it anew', async ({ her: { page, client }, site, context }) => {
+    await visit(page, client, site);
+    await spoil(page, '/assets/index-.*js', 'damage');
+    await page.goto(site.url);
+    await expect(card(page)).toBeVisible({ timeout: 15_000 });
+    await copied(page);
+    await context.setOffline(true);
+    await page.goto(site.url);
+    await expect(card(page)).toBeVisible();
+  });
+
+  test('that the browser itself has kept: “Try again” asks for it anew', async ({ her: { page, client }, site }) => {
+    await seed(client, 'sample');
+    await site.set({ damaged: '/assets/index-.*js' });
+    await page.goto(site.url);
+    await expect(page.getByRole('alert')).toContainText(BROKEN, { timeout: 10_000 });
+    await site.set({});
+    await button(page, 'Try again').tap();
+    await expect(card(page)).toBeVisible();
+  });
+
+  test('of a screen: “Try again” asks for it anew, too', async ({ her: { page, client }, site }) => {
+    await seed(client, 'sample');
+    await site.set({ damaged: '/assets/Pantry-.*js' });
+    await page.goto(site.url);
+    await expect(card(page)).toBeVisible();
+    await tab(page, 'Pantry').tap();
+    await expect(page.getByRole('alert')).toContainText('Couldn’t open this page.');
+    // Never taken for the real one.
+    await page.waitForTimeout(1500);
+    expect(await copies(page)).toEqual([]);
+    await site.set({});
+    await button(page, 'Try again').tap();
+    await expect(page.getByRole('main')).toContainText('White sugar 1 kg');
+    await copied(page);
+  });
+
+  test('isn’t carried into the next version', async ({ her: { page, client }, site }) => {
+    await visit(page, client, site);
+    const sizes = () => page.evaluate(async () => {
+      const name = (await caches.keys()).at(-1)!;
+      const cache = await caches.open(name);
+      const fonts = (await cache.keys()).filter(({ url }) => url.endsWith('.woff2'));
+      return Promise.all(fonts.map(async (one) => (await (await cache.match(one))!.arrayBuffer()).byteLength));
+    });
+    const before = await sizes();
+    await spoil(page, 'figtree.*woff2|fraunces.*woff2', 'damage');
+    await release(page, site);
+    expect((await sizes()).sort()).toEqual(before.sort());
+  });
+});
+
+test.describe('the copy', () => {
+  test('is made again as soon as it is gone, not only with the next version', async ({ her: { page, client }, site, context }) => {
+    await visit(page, client, site);
+    await page.evaluate(async () => { for (const name of await caches.keys()) await caches.delete(name); });
+    await page.goto(site.url);
+    await expect(card(page)).toBeVisible();
+    await copied(page);
+    await context.setOffline(true);
+    await page.goto(site.url);
+    await expect(card(page)).toBeVisible();
+  });
+
+  test('is there after one look at the sign-in page', async ({ page, site, context }) => {
+    await page.goto(site.url);
+    await expect(button(page, 'Sign in with Google')).toBeVisible();
+    await copied(page);
+    await context.setOffline(true);
+    await page.goto(site.url);
+    await expect(button(page, 'Sign in with Google')).toBeVisible();
+  });
+
+  test('that is whole isn’t loaded twice', async ({ her: { page, client }, site }) => {
+    needsChromium(page); // In tests, Safari's engine loses the copy together with its worker.
+    await visit(page, client, site);
+    await page.evaluate(async () => { await (await navigator.serviceWorker.ready).unregister(); });
+    await site.set({});
+    await page.goto(site.url);
+    await copied(page);
+    await page.waitForTimeout(500);
+    expect(await site.asked()).not.toContain('/index.html');
+  });
+
+  test('exists three times at most, and what was left behind is cleared at the next start', async ({ her: { page, client }, site }) => {
+    await visit(page, client, site);
+    for (const name of ['next', 'third', 'waits', 'throws']) {
+      await site.set({ release: name });
+      const had = await page.evaluate(() => caches.keys());
+      await look(page);
+      // The newest one is whole, and the others have made room.
+      await expect.poll(async () => (await copies(page)).some((one) => !had.includes(one))).toBe(true);
+      await expect.poll(async () => (await page.evaluate(() => caches.keys())).length).toBeLessThanOrEqual(3);
+    }
+    await site.set({});
+    await page.evaluate(async () => {
+      for (const name of ['fofa-app-old1', 'fofa-app-old2']) await (await caches.open(name)).put('/__used', new Response('1'));
+      await (await caches.open('fofa-app-half')).put('/assets/half.js', new Response(''));
+      await caches.open('someone-elses');
+    });
+    await page.goto(site.url);
+    await expect(card(page)).toBeVisible();
+    await expect.poll(async () => (await page.evaluate(() => caches.keys())).filter((name) => /old|half/.test(name)).length).toBe(1); // as the one before
+    expect(await page.evaluate(() => caches.has('someone-elses'))).toBe(true);
+  });
+
+  test('of a version that is still loading survives an update to the one before it', async ({ her: { page, client }, site, context }) => {
+    await visit(page, client, site);
+    await release(page, site);
+    await expect(ready(page)).toBeVisible();
+    await site.set({ release: 'third', slow: '/assets/(Menu|Cake)-' });
+    void look(page).catch(() => {});
+    await expect.poll(async () => (await page.evaluate(() => caches.keys())).length).toBe(3);
+    await button(page, 'Update').tap();
+    await expect.poll(() => isNew(page).catch(() => false), { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).waiting?.state), { timeout: 15_000 }).toBe('installed');
+    await page.close();
+    await context.setOffline(true);
+    const again = await context.newPage();
+    await again.goto(site.url);
+    await expect(card(again)).toBeVisible();
+    expect(await again.evaluate(() => (window as unknown as { fofaNext: string[] }).fofaNext[0])).toContain('third');
+  });
+
+  test('leaves alone what isn’t a question for a file', async ({ her: { page, client }, site }) => {
+    await visit(page, client, site);
+    await site.set({});
+    const script = await page.evaluate(() => new URL(document.querySelector<HTMLScriptElement>('script[type=module]')!.src).pathname);
+    await page.evaluate((path) => fetch(path, { method: 'POST' }), script);
+    expect(await site.asked()).toContain(script);
+    // The browser never keeps the worker itself, nor what it takes in.
+    expect(await page.evaluate(async () => (await navigator.serviceWorker.ready).updateViaCache)).toBe('none');
+  });
+});
+
+test.describe('when Fofa stops', () => {
+  test('after it had started, it opens again offline', async ({ her: { page, client }, site, context }) => {
+    await visit(page, client, site);
+    await context.setOffline(true);
+    await page.goto(site.url);
+    await expect(card(page)).toBeVisible();
+    await page.evaluate(() => {
+      document.getElementById('root')!.replaceChildren();
+      setTimeout(() => { throw new Error('it stopped'); });
+    });
+    await expect(page.getByRole('alert')).toContainText('Something went wrong. Try again.');
+    await checkPage(page);
+    await button(page, 'Try again').tap();
+    await expect(card(page)).toBeVisible();
+  });
+
+  test('or nothing arrives at all, it says so after 20 seconds', async ({ page, site }) => {
+    await site.set({ silent: '/assets/index-.*js' });
+    await page.clock.install();
+    await page.goto(site.url, { waitUntil: 'commit' });
+    await page.locator('[data-start]').waitFor({ state: 'attached' });
+    await page.clock.fastForward(15_000);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await page.clock.fastForward(6000);
+    await expect(page.getByRole('alert')).toContainText(BROKEN);
+  });
+
+  test('or a screen never arrives, it says that it is loading, and the rest goes on', async ({ her: { page, client }, site }) => {
+    await seed(client, 'sample');
+    await site.set({ silent: '/assets/Cake-.*js' });
+    await page.goto(site.url);
+    await card(page).tap();
+    await expect(heading(page, CAKE)).toBeVisible();
+    await expect(page.getByText('Loading…')).toBeVisible({ timeout: 3000 });
+    await page.goBack();
+    await expect(card(page)).toBeVisible();
+    // The other screens and the worker don't wait for it for ever.
+    await expect.poll(() => site.asked(), { timeout: 20_000 }).toContain('/sw.js');
+  });
+});
+
+test.describe('a version that is too old for the database', () => {
+  test('saves nothing more, keeps what is hers, and goes on after “Update”', async ({ her: { page, client }, site, context }) => {
+    await seed(client, 'sample');
+    await addCakes(client, ['Napoleon']);
+    await visit(page, client, site);
+    await page.goto(`${site.url}/cakes/new`);
+    await page.getByLabel('Cake', { exact: true }).fill('Lemon cake');
+    await expect.poll(() => onDevice(page)).toContain('Lemon cake');
+    await page.goto(site.url);
+    await card(page, 'Napoleon').tap();
+    await price(page).fill('55');
+    await context.setOffline(true);
+    await price(page).press('Enter');
+    await expect.poll(() => onDevice(page)).toContain('"myPrice":55');
+    await page.goto('about:blank');
+    await site.set({ release: 'next', oldest: 50 });
+    await context.setOffline(false);
+    await page.goto(site.url);
+    await expect(page.getByRole('alert')).toContainText(TOO_OLD);
+    await expect(page.getByRole('button')).toHaveText(['Update']);
+    await checkPage(page);
+    await page.waitForTimeout(2000);
+    expect(await priceOf(client, 'Napoleon')).toBe(30);
+    // Without a connection there is nothing it could spoil.
+    await context.setOffline(true);
+    await page.goto(site.url);
+    await expect(card(page)).toBeVisible();
+    await context.setOffline(false);
+    await page.goto(site.url);
+    await button(page, 'Update').tap();
+    await expect(card(page)).toBeVisible();
+    expect(await isNew(page)).toBe(true);
+    await expect.poll(() => priceOf(client, 'Napoleon')).toBe(55);
+    await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: 'Lemon cake' })).toContainText('Unsaved changes');
+  });
+
+  test('is noticed when she comes back to Fofa, and a silent or strange answer holds nothing up', async ({ her: { page, client }, site }) => {
+    await visit(page, client, site);
+    for (const strange of [{ silent: '/oldest' }, { missing: '/oldest' }, { error: '/oldest' }]) {
+      await site.set(strange);
+      await page.goto(site.url);
+      await card(page).tap();
+      const next = await priceOf(client) === 48 ? 49 : 48;
+      await price(page).fill(String(next));
+      await price(page).press('Enter');
+      await expect.poll(() => priceOf(client), { timeout: 8000 }).toBe(next);
+      await expect(page.getByText(TOO_OLD)).toHaveCount(0);
+    }
+    expect(await page.evaluate(async () => (await Promise.all((await caches.keys()).map((name) => caches.match('/oldest.json', { cacheName: name })))).filter(Boolean))).toEqual([]);
+    await site.set({ oldest: 50 });
+    await page.evaluate(() => {
+      const { now } = Date;
+      Date.now = () => now() + 5 * 60 * 1000;
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+    });
+    await expect(page.getByRole('alert').filter({ hasText: TOO_OLD })).toBeVisible();
+  });
+
+  test('is noticed when the connection comes back, before anything is sent', async ({ her: { page, client }, site, context }) => {
+    await visit(page, client, site);
+    await card(page).tap();
+    await price(page).fill('48');
+    await context.setOffline(true);
+    await price(page).press('Enter');
+    await expect.poll(() => onDevice(page)).toContain('"myPrice":48');
+    await site.set({ oldest: 50 });
+    await context.setOffline(false);
+    await expect(page.getByRole('alert').filter({ hasText: TOO_OLD })).toBeVisible();
+    await page.waitForTimeout(1500);
+    expect(await priceOf(client)).toBe(null);
+  });
+
+  test('is never this one, by mistake', () => {
+    const version = Number(/VERSION = (\d+)/.exec(readFileSync('src/app/version.ts', 'utf8'))?.[1]);
+    expect(JSON.parse(readFileSync('public/oldest.json', 'utf8')).oldest).toBeLessThanOrEqual(version);
+  });
+});

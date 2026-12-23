@@ -1,108 +1,19 @@
 // Fofa on her phone: installing it, starting it without a connection, and moving to a new version.
-// These tests run on real builds, an older and a newer one (server.ts), with the service worker that
-// all the others block. Each has a site of its own, so it can release, lose files, or cut the connection.
-import AxeBuilder from '@axe-core/playwright';
+// These tests run on real builds with the service worker that all the others block. What goes wrong
+// for good is in rescue.spec.ts.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { request as ask } from 'node:http';
 import type { Page } from '@playwright/test';
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { inDatabase, killable } from './browser';
 import { cutOff, kept, onDevice } from './device';
-import type { Site } from './server';
-import { expect, seed, test as base } from './session';
+import { needsChromium, seed, sessionOf } from './session';
+import {
+  addCakes, BROKEN, button, CAKE, card, checkPage, copied, copies, expect, heading, idOf, isNew, look, PORT, price, priceOf, ready, READY, release, tab, test, visit,
+} from './site';
 
-const CAKE = 'Basque cheesecake';
-const READY = 'A new version of Fofa is ready.';
-const BROKEN = 'Fofa couldn’t start. Check your connection and try again.';
-const PORT = Number(process.env.E2E_PORT ?? 5174);
-
-interface MySite {
-  url: string;
-  /** What the server does from now on. */
-  set(state: Site): Promise<void>;
-  /** What was asked for since the last `set`. */
-  asked(): Promise<string[]>;
-}
-
-const test = base.extend<{ site: MySite }>({
-  site: async ({}, use, info) => {
-    const host = `t${info.testId.replace(/\W/g, '')}-${info.repeatEachIndex}-${info.retry}.localhost:${PORT}`;
-    // Asked by number, because this computer itself doesn't know such names.
-    const send = (method: string, body = '') => new Promise<string[]>((resolve, reject) => {
-      const sent = ask({ host: '127.0.0.1', port: PORT, path: '/__site', method, headers: { host } }, (answer) => {
-        let text = '';
-        answer.on('data', (part) => { text += part; }).on('end', () => resolve(JSON.parse(text)));
-      }).on('error', reject);
-      sent.end(body);
-    });
-    await use({
-      url: `http://${host}`,
-      set: async (state) => { await send('POST', JSON.stringify(state)); },
-      asked: () => send('GET'),
-    });
-  },
-});
 test.use({ serviceWorkers: 'allow' });
 test.beforeEach(({}, info) => {
-  test.skip(info.project.name !== 'phone', 'checked on the phone size');
+  test.skip(!['phone', 'iphone'].includes(info.project.name), 'checked on the phone size');
 });
-
-const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true });
-const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });
-const tab = (page: Page, name: string) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name, exact: true });
-const card = (page: Page, name = CAKE) => page.getByRole('main').getByRole('link', { name: new RegExp(name) });
-const price = (page: Page) => page.getByLabel('What will you charge?');
-const ready = (page: Page) => page.getByText(READY);
-/** Which files of the newer version are running. */
-const isNew = (page: Page) => page.evaluate(() => 'fofaNext' in window);
-
-/** Nothing sticks out sideways, and axe finds nothing. */
-async function checkPage(page: Page) {
-  const widths = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
-  expect(widths[0]).toBeLessThanOrEqual(widths[1]!);
-  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
-  expect(violations).toEqual([]);
-}
-
-/** The copies of the app on this phone that are whole. */
-const copies = (page: Page) => page.evaluate(async () => {
-  const names = (await caches.keys()).filter((name) => name.startsWith('fofa-app-'));
-  const whole = await Promise.all(names.map(async (name) => Boolean(await (await caches.open(name)).match('/__whole'))));
-  return names.filter((_, index) => whole[index]);
-});
-
-/** Opens Fofa once, until the copy for starting without a connection is there. */
-async function visit(page: Page, client: SupabaseClient, site: MySite, path = '/') {
-  await seed(client, 'sample');
-  await page.goto(site.url + path);
-  await kept(page, CAKE);
-  await copied(page);
-}
-async function copied(page: Page) {
-  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.state)).toBe('activated');
-  expect(await copies(page)).toHaveLength(1);
-}
-
-/** She comes back to Fofa after a while, and it looks for a new version. */
-const look = (page: Page) => page.evaluate(async () => { await (await navigator.serviceWorker.ready).update().catch(() => {}); });
-/** The newer version is out, and waits on her phone. */
-async function release(page: Page, site: MySite) {
-  await site.set({ next: true });
-  await look(page);
-  await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).waiting?.state)).toBe('installed');
-}
-
-async function addCakes(client: SupabaseClient, names: string[], more: Record<string, unknown> = {}) {
-  const { error } = await client.from('cakes').insert(names.map((name, index) => ({
-    name, type: 'cake', box: 1.5, energy: 0.8, delivery: 0, labour_hours: 2, markup: 60, on_menu: false,
-    weight_label: '', description: '', my_price: 30 + index, position: index + 10, ...more,
-  })));
-  if (error) throw error;
-}
-const idOf = async (client: SupabaseClient, name = CAKE) =>
-  (await client.from('cakes').select('id').eq('name', name).single<{ id: string }>()).data!.id;
-const priceOf = async (client: SupabaseClient, name = CAKE) =>
-  (await client.from('cakes').select('my_price').eq('name', name).single<{ my_price: number | null }>()).data!.my_price;
 
 test.describe('without a connection', () => {
   test('after one visit everything opens, by its address too, and nothing is asked of the server', async ({ her: { page, client }, site, context }) => {
@@ -135,19 +46,19 @@ test.describe('without a connection', () => {
   test('an unfinished recipe opens, and she types on', async ({ her: { page, client }, site, context }) => {
     await visit(page, client, site);
     await page.goto(`${site.url}/cakes/new`);
-    await page.getByLabel('Name').fill('Lemon');
+    await page.getByLabel('Cake', { exact: true }).fill('Lemon');
     await expect.poll(() => onDevice(page)).toContain('Lemon');
     await page.close();
     await context.setOffline(true);
     const again = await context.newPage();
     await again.goto(`${site.url}/cakes/new`);
     await button(again, 'Continue').tap();
-    await expect(again.getByLabel('Name')).toHaveValue('Lemon');
-    await again.getByLabel('Name').fill('Lemon cake');
+    await expect(again.getByLabel('Cake', { exact: true })).toHaveValue('Lemon');
+    await again.getByLabel('Cake', { exact: true }).fill('Lemon cake');
     await expect.poll(() => onDevice(again)).toContain('Lemon cake');
   });
 
-  test('a poster and a ticket look just as they do online, in all her letters', async ({ her: { page, client }, site, context }) => {
+  test('a poster and a ticket look just as they do online, in all her letters', async ({ her: { page, client }, site, context, browser }, info) => {
     await seed(client, 'sample');
     await addCakes(client, ['Медовик київський', 'Čokoládový dort', 'Pão de ló'], { on_menu: true, weight_label: '1,4 kg', description: 'Свіжий і легкий, à moda.' });
     const pictures = async (on: Page) => {
@@ -174,12 +85,13 @@ test.describe('without a connection', () => {
     await copied(page);
     await context.setOffline(true);
     const offline = await pictures(page);
+    // Another phone, with a connection and without a copy.
+    const online = await browser.newContext({ ...info.project.use, serviceWorkers: 'block' });
+    const other = await online.newPage();
     await context.setOffline(false);
-    await page.evaluate(async () => {
-      for (const one of await navigator.serviceWorker.getRegistrations()) await one.unregister();
-      for (const name of await caches.keys()) await caches.delete(name);
-    });
-    expect(offline).toEqual(await pictures(page));
+    await other.addInitScript(([key, value]) => localStorage.setItem(key, value), await sessionOf(page, site.url));
+    expect(offline).toEqual(await pictures(other));
+    await online.close();
   });
 
   test('the signal goes right after the first look: a poster still works', async ({ her: { page, client }, site, context }) => {
@@ -213,7 +125,7 @@ test.describe('without a connection', () => {
     const token = await page.evaluate(() => JSON.parse(Object.entries(localStorage).find(([key]) => key.endsWith('-auth-token'))![1]).access_token as string);
     expect(all.length).toBeGreaterThan(30);
     for (const { address, text } of all) {
-      expect(address.slice(site.url.length)).toMatch(/^\/(index\.html|manifest\.webmanifest|assets\/[\w-]+\.(js|css|png|svg|woff2)|__whole|__used)$/);
+      expect(address.slice(site.url.length)).toMatch(/^\/(index\.html|assets\/[\w-]+\.(js|css|png|svg|woff2)|__whole|__used)$/);
       for (const secret of [account.email, account.id, token, CAKE, 'secret-']) expect(text, address).not.toContain(secret);
     }
     const size = all.reduce((sum, one) => sum + one.size, 0);
@@ -284,7 +196,7 @@ test.describe('a new version', () => {
 
   test('is looked for again when she comes back to Fofa after a while', async ({ her: { page, client }, site }) => {
     await visit(page, client, site);
-    await site.set({ next: true });
+    await site.set({ release: 'next' });
     const back = () => page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); });
     await back();
     await page.waitForTimeout(500);
@@ -297,7 +209,7 @@ test.describe('a new version', () => {
   test('in another tab doesn’t disturb this one, which still finds all its parts', async ({ her: { page, client }, site, context }) => {
     await visit(page, client, site);
     await page.goto(`${site.url}/cakes/new`);
-    await page.getByLabel('Name').fill('Lemon');
+    await page.getByLabel('Cake', { exact: true }).fill('Lemon');
     const files = await page.evaluate(async () => (await (await caches.open((await caches.keys())[0]!)).keys())
       .map(({ url }) => new URL(url).pathname).filter((path) => path.startsWith('/assets/')));
     const other = await context.newPage();
@@ -306,12 +218,12 @@ test.describe('a new version', () => {
     await button(other, 'Update').tap();
     await expect.poll(() => isNew(other).catch(() => false)).toBe(true);
 
-    await page.getByLabel('Name').pressSequentially(' cake');
+    await page.getByLabel('Cake', { exact: true }).pressSequentially(' cake');
     await page.waitForTimeout(1000);
-    await expect(page.getByLabel('Name')).toHaveValue('Lemon cake');
+    await expect(page.getByLabel('Cake', { exact: true })).toHaveValue('Lemon cake');
     expect(await isNew(page)).toBe(false);
     // Whatever it hasn't loaded yet is still on the phone, though the server no longer has it.
-    await site.set({ next: true, missing: '^/assets/' });
+    await site.set({ release: 'next', missing: '^/assets/' });
     expect(await page.evaluate(async (all) => {
       const answers = await Promise.all(all.map((path) => fetch(path).then(({ ok }) => ok, () => false)));
       return all.filter((_, index) => !answers[index]);
@@ -336,7 +248,7 @@ test.describe('a new version', () => {
     await addCakes(client, ['Napoleon', 'Tiramisu']);
     await visit(page, client, site);
     await page.goto(`${site.url}/cakes/new`);
-    await page.getByLabel('Name').fill('Lemon cake');
+    await page.getByLabel('Cake', { exact: true }).fill('Lemon cake');
     await page.goto(`${site.url}/cakes/${await idOf(client, 'Tiramisu')}`);
     await price(page).tap();
     await page.keyboard.type('7');
@@ -369,6 +281,7 @@ test.describe('a new version', () => {
 
   for (const how of ['waited when the phone died', 'was wanted, and the phone died right after “Update”'] as const) {
     test(`that ${how}: everything of hers is there`, async ({ her: { page, client }, site }, info) => {
+      needsChromium(page);
       test.slow();
       await seed(client, 'sample');
       await addCakes(client, ['Napoleon', 'Tiramisu']);
@@ -383,7 +296,7 @@ test.describe('a new version', () => {
         await copied(own);
         await release(own, site);
         await own.goto(`${site.url}/cakes/new`);
-        await own.getByLabel('Name').fill('Lemon cake');
+        await own.getByLabel('Cake', { exact: true }).fill('Lemon cake');
         await expect.poll(() => inDatabase(own, 'fofa-drafts', 'drafts')).toContain('Lemon cake');
         if (how.startsWith('waited')) {
           // A price that waits for the connection, and one that isn't finished.
@@ -432,7 +345,7 @@ test.describe('when something breaks', () => {
     test(`${what}: she keeps the version she has, and gets the new one later`, async ({ her: { page, client }, site, context }) => {
       await visit(page, client, site);
       const before = await copies(page);
-      await site.set({ next: true, ...trouble });
+      await site.set({ release: 'next', ...trouble });
       await look(page);
       await page.waitForTimeout(1500);
       await expect(ready(page)).toHaveCount(0);
@@ -450,6 +363,7 @@ test.describe('when something breaks', () => {
   }
 
   test('a phone without room: Fofa works from the network, and an update leaves the old one whole', async ({ her: { page, client }, site, context }) => {
+    needsChromium(page);
     await seed(client, 'sample');
     const phone = await context.newCDPSession(page);
     const room = (quotaSize: number) => phone.send('Storage.overrideQuotaForOrigin', { origin: site.url, quotaSize });
@@ -475,7 +389,7 @@ test.describe('when something breaks', () => {
     const before = await copies(page);
     const { usage } = await page.evaluate(() => navigator.storage.estimate());
     await room(usage! + 400_000);
-    await site.set({ next: true });
+    await site.set({ release: 'next' });
     await look(page);
     await page.waitForTimeout(1500);
     expect(await page.evaluate(() => caches.keys())).toEqual(before);
@@ -490,7 +404,7 @@ test.describe('when something breaks', () => {
     await page.goto(site.url);
     await expect(card(page)).toBeVisible();
     await page.waitForTimeout(1000);
-    await site.set({ nextPage: true });
+    await site.set({ release: 'next', nextPage: true });
     const end = () => page.evaluate(async () => {
       const { installing } = await navigator.serviceWorker.register('/sw.js');
       return new Promise((resolve) => { installing!.onstatechange = () => resolve(installing!.state); });
@@ -534,7 +448,7 @@ test.describe('when something breaks', () => {
       const cache = await caches.open((await caches.keys())[0]!);
       for (const { url } of await cache.keys()) if (/\.(js|css)$/.test(url)) await cache.delete(url);
     });
-    await site.set({ next: true });
+    await site.set({ release: 'next' });
     await page.reload();
     await expect(heading(page, 'Pantry')).toBeVisible();
     await expect(page.getByRole('main')).toContainText('White sugar 1 kg');
@@ -571,13 +485,14 @@ test.describe('when something breaks', () => {
     await tab(page, 'Pantry').tap();
     await expect(heading(page, 'Pantry')).toBeVisible();
     await expect(page.getByRole('alert')).toContainText('Couldn’t open this page. Check your connection and try again.');
-    await site.set({ next: true });
+    await site.set({ release: 'next' });
     await button(page, 'Try again').tap();
     await expect(page.getByRole('main')).toContainText('White sugar 1 kg');
     expect(await isNew(page)).toBe(true);
   });
 
   test('a part that is still coming shows the screen’s own header, never nothing', async ({ her: { page, client }, site }) => {
+    needsChromium(page);
     await visit(page, client, site);
     await page.evaluate(async () => {
       for (const one of await navigator.serviceWorker.getRegistrations()) await one.unregister();
@@ -597,8 +512,21 @@ test.describe('when something breaks', () => {
   });
 });
 
+test('the last release at an address that Fofa leaves says where it went', async ({ her: { page, client }, site, context }) => {
+  await visit(page, client, site);
+  await release(page, site, 'moved');
+  await page.close();
+  const again = await context.newPage();
+  await again.goto(site.url);
+  await expect(again.getByText('Fofa has moved. Go on at its new address.')).toBeVisible();
+  await expect(card(again)).toBeVisible();
+  await button(again, 'Open').tap();
+  await expect(again).toHaveURL(`http://localhost:${PORT}/?new`);
+});
+
 test.describe('installing', () => {
   test('Settings offers it only while the phone does', async ({ her: { page }, site }) => {
+    needsChromium(page);
     await page.goto(`${site.url}/settings`);
     await expect(page.getByText('Your usual costs')).toBeVisible();
     await expect(page.getByText('Put Fofa on your home screen')).toHaveCount(0);
@@ -623,7 +551,88 @@ test.describe('installing', () => {
     await expect(page.getByText('Put Fofa on your home screen')).toHaveCount(0);
   });
 
+  test('Safari on an iPhone never offers it: Settings shows how, except from the home screen and in other browsers', async ({ her: { page }, site, context }) => {
+    const open = async (standalone: boolean | undefined, agent?: string) => {
+      const own = await context.newPage();
+      await own.addInitScript(([key, value]) => localStorage.setItem(key, value), await sessionOf(page, site.url));
+      await own.addInitScript(({ standalone, agent }) => {
+        Object.defineProperty(navigator, 'standalone', { value: standalone });
+        Object.defineProperty(navigator, 'userAgent', { value: agent });
+      }, {
+        standalone,
+        agent: agent ?? 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1',
+      });
+      await own.goto(`${site.url}/settings`);
+      await expect(own.getByText('Your usual costs')).toBeVisible();
+      return own;
+    };
+    for (const own of [
+      await open(true), await open(undefined),
+      await open(false, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/143.0 Mobile/15E148 Safari/604.1'),
+    ]) {
+      await expect(own.getByText('Put Fofa on your home screen')).toHaveCount(0);
+      expect(await own.locator('link[rel=apple-touch-startup-image]').count()).toBeLessThanOrEqual(1);
+      await own.close();
+    }
+    const own = await open(false);
+    await button(own, 'Show me how').tap();
+    const panel = own.getByRole('dialog', { name: 'Put Fofa on your home screen' });
+    await expect(panel.getByRole('listitem')).toHaveText([
+      'Tap Share. If you don’t see it, tap first.', 'Scroll down and tap Add to Home Screen.', 'AddTap Add, at the top.',
+    ]);
+    await expect(panel).toContainText('You’ll sign in once more there. Then Fofa also opens without a connection, and keeps what you type.');
+    await checkPage(own);
+    await panel.getByRole('button', { name: 'Close' }).tap();
+    await expect(panel).toHaveCount(0);
+    // The start picture is as large as the screen, and pink all over.
+    expect(await own.evaluate(async () => {
+      const picture = new Image();
+      picture.src = document.querySelector<HTMLLinkElement>('link[rel=apple-touch-startup-image]')!.href;
+      await picture.decode();
+      const { width, height } = window.screen;
+      const pen = new OffscreenCanvas(1, 1).getContext('2d')!;
+      pen.drawImage(picture, 0, 0);
+      return [picture.naturalWidth === Math.min(width, height) * devicePixelRatio, picture.naturalHeight === Math.max(width, height) * devicePixelRatio,
+        [...pen.getImageData(0, 0, 1, 1).data].join()];
+    })).toEqual([true, true, '255,230,236,255']);
+  });
+
+  test('once it is installed, Fofa asks the phone to keep what is hers', async ({ her: { page }, site, context }) => {
+    for (const installed of [false, true]) {
+      const own = await context.newPage();
+      await own.addInitScript((installed) => {
+        const { matchMedia } = window;
+        window.matchMedia = (query) => (installed && query.includes('standalone') ? matchMedia('all') : matchMedia(query));
+        StorageManager.prototype.persist = async () => { Object.assign(window, { asked: true }); return false; };
+      }, installed);
+      await own.goto(site.url);
+      await copied(own);
+      await own.waitForTimeout(300);
+      expect(await own.evaluate(() => 'asked' in window)).toBe(installed);
+      await own.close();
+    }
+    await expect(page).toHaveURL('about:blank');
+  });
+
+  test('from the home screen of an iPhone it has its name, its icon and a status bar', async ({ page, site }) => {
+    await page.goto(site.url);
+    for (const [name, content] of [
+      ['apple-mobile-web-app-capable', 'yes'], ['apple-mobile-web-app-title', 'Fofa'], ['apple-mobile-web-app-status-bar-style', 'default'],
+    ] as const) await expect(page.locator(`meta[name=${name}]`)).toHaveAttribute('content', content);
+    await expect(page.locator('link[rel=apple-touch-icon]')).toHaveAttribute('href', '/apple-touch-icon.png');
+  });
+
+  test('Google’s sheet closed without a word: the button works again', async ({ page, site }) => {
+    // As on an iPhone's home screen: Fofa's own page never leaves.
+    await page.route('**/auth/v1/authorize*', (route) => route.fulfill({ status: 204 }));
+    await page.goto(site.url);
+    await page.getByRole('button', { name: 'Sign in with Google' }).tap();
+    await expect(page.getByRole('button', { name: 'Opening Google…' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible({ timeout: 7000 });
+  });
+
   test('the phone finds the name, the colours and the icons', async ({ page, site, context }) => {
+    needsChromium(page);
     await page.goto(site.url);
     const phone = await context.newCDPSession(page);
     const { data, errors } = await phone.send('Page.getAppManifest');
