@@ -1,6 +1,7 @@
 // How things move, in Chromium and in WebKit: what runs is read from the browser itself, never
 // guessed from waiting. The rules are in docs of the owner's workspace; the times are in tokens.css.
 import type { Locator, Page } from '@playwright/test';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { imitateSafari, keyboard } from './safari';
 import { arrived, expect, seed, test } from './session';
 
@@ -1275,5 +1276,116 @@ test.describe('nothing is done that she didn’t mean', () => {
     const at = await box(page.locator('[popover][data-leaving] [data-part=panel]'));
     expect([at.y, at.height].map(Math.round)).toEqual([place.y, place.height].map(Math.round));
     await movement.go();
+  });
+});
+
+test.describe('what appears because she leaves a field waits for her tap', () => {
+  const HARNESS = `http://localhost:${Number(process.env.E2E_PORT ?? 5174) + 10}`;
+  const dialog = (page: Page) => page.getByRole('dialog');
+
+  type Case = [name: string, open: (page: Page) => Promise<void>, field: (page: Page) => Locator, error: RegExp, press: (page: Page) => Locator, done: (page: Page) => Promise<void>];
+  const cake = async (page: Page) => {
+    await page.goto('/');
+    await card(page, 'Basque cheesecake').tap();
+    await expect(page.getByLabel('What will you charge?')).toBeEditable();
+  };
+  const gone = (page: Page) => expect(dialog(page)).toHaveCount(0);
+  const CASES: Case[] = [
+    ['the ingredient form: Close', async (page) => { await page.goto('/pantry'); await button(page, 'Add ingredient').tap(); },
+      (page) => page.getByLabel('What did you pay?'), /Enter what you paid/, (page) => dialog(page).getByRole('button', { name: 'Close' }), gone],
+    ['usual costs: Close', async (page) => { await page.goto('/settings'); await page.getByRole('main').getByRole('button', { name: /usual costs/i }).tap(); },
+      (page) => dialog(page).getByLabel('Box'), /Enter/, (page) => dialog(page).getByRole('button', { name: 'Close' }), gone],
+    ['the hourly rate: usual costs, below it', async (page) => { await page.goto('/settings'); },
+      (page) => page.getByLabel('Your hourly rate'), /Enter/, (page) => page.getByRole('main').getByRole('button', { name: /usual costs/i }), (page) => expect(dialog(page)).toBeVisible()],
+    ['scaling: Close', async (page) => { await cake(page); await button(page, 'More actions').tap(); await arrived(page); await page.waitForTimeout(400); await dialog(page).getByRole('button', { name: /^Scale/ }).tap(); },
+      (page) => dialog(page).getByRole('textbox').first(), /Enter/, (page) => dialog(page).getByRole('button', { name: 'Close' }), gone],
+    ['a recipe: the amount of a row, below the tin', async (page) => { await cake(page); await page.getByRole('link', { name: 'Edit recipe' }).tap(); await expect(page.locator('[data-row]').first()).toBeVisible(); },
+      (page) => page.getByLabel('Tin size'), /Enter/, (page) => page.locator('[data-row]').nth(1).getByRole('button'), (page) => expect(page.locator('[data-row]').nth(1).getByRole('textbox')).toBeFocused()],
+  ];
+
+  for (const [name, open, field, error, press, done] of CASES) {
+    for (const how of ['held down', 'a quick finger'] as const) {
+      test(`${name}, ${how}`, async ({ her: { page, client } }) => {
+        const chromium = page.context().browser()!.browserType().name() === 'chromium';
+        test.skip(how === 'a quick finger' && !chromium, 'needs a real finger');
+        await seed(client, 'sample');
+        await open(page);
+        await expect(field(page)).toBeVisible();
+        await arrived(page);
+        await page.waitForTimeout(400);
+        await field(page).fill('abc');
+        await expect(field(page)).toBeFocused();
+        const [x, y] = await middle(press(page));
+        if (how === 'a quick finger') await slide(page, x, y, 0, 0);
+        else {
+          await page.mouse.move(x, y);
+          await page.mouse.down();
+          await page.waitForTimeout(150);
+          // Nothing has moved, and nothing is said yet.
+          expect((await middle(press(page)))[1]).toBeCloseTo(y, 0);
+          await expect(page.getByText(error)).toHaveCount(0);
+          await page.mouse.up();
+        }
+        await done(page);
+      });
+    }
+  }
+
+  const form = async (page: Page, client: SupabaseClient) => {
+    await seed(client, 'sample');
+    await page.goto(`${HARNESS}/?ingredient`);
+    await expect(page.getByText('Can save')).toBeVisible({ timeout: 15_000 });
+    await button(page, 'Change flour').tap();
+    await arrived(page);
+    await page.waitForTimeout(400);
+    await page.getByLabel('What did you pay?').fill('abc');
+    return page.getByText('Enter what you paid.');
+  };
+
+  test('she slides off the button: nothing is pressed, and the message comes', async ({ her: { page, client } }) => {
+    const message = await form(page, client);
+    const [x, y] = await middle(dialog(page).getByRole('button', { name: 'Close' }));
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 150, y + 200);
+    await expect(message).toHaveCount(0);
+    await page.mouse.up();
+    await expect(message).toBeVisible();
+    await expect(dialog(page)).toBeVisible();
+    await expect(page.getByLabel('What did you pay?')).not.toBeFocused();
+  });
+
+  test('by keyboard, and with the phone’s keyboard put away, it comes at once', async ({ her: { page, client } }) => {
+    const message = await form(page, client);
+    await page.keyboard.press('Tab');
+    await expect(message).toBeVisible();
+    await page.getByLabel('What did you pay?').fill('');
+    await page.getByLabel('What did you pay?').fill('ab');
+    await page.getByLabel('What did you pay?').evaluate((input) => (input as HTMLInputElement).blur());
+    await expect(message).toBeVisible();
+  });
+
+  test('a tap just outside the panel closes it, though the panel would grow to there', async ({ her: { page, client } }) => {
+    await form(page, client);
+    const { y } = await box(dialog(page).locator('[data-panel]'));
+    await page.mouse.move(200, y - 6);
+    await page.mouse.down();
+    await page.waitForTimeout(100);
+    await page.mouse.up();
+    await gone(page);
+  });
+
+  test('a price is saved once by the tap that leaves it, and what she tapped happens', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    let saves = 0;
+    page.on('request', (request) => { if (request.url().includes('save_cake') && request.method() === 'POST') saves += 1; });
+    await cake(page);
+    await page.getByLabel('What will you charge?').fill('72');
+    await button(page, 'More actions').tap();
+    await expect(dialog(page)).toBeVisible();
+    await expect.poll(() => saves).toBe(1);
+    await page.waitForTimeout(500);
+    expect(saves).toBe(1);
+    expect((await client.from('cakes').select('my_price').eq('name', 'Basque cheesecake').single()).data).toEqual({ my_price: 72 });
   });
 });
