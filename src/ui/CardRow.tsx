@@ -4,15 +4,15 @@
 //   <CardList>
 //     <CardRow href="/pantry/1" name="Flour" tint={…} picture={<IngredientPicture … />} note="1 kg" value="0,89 €" />
 //   </CardList>
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { Link } from 'wouter';
 import styles from './CardRow.module.css';
 import { longestWord } from './fit';
 import type { Moves } from './opened';
 
-/** One column on phones, two from 760 px. */
-export function CardList({ children }: { children: ReactNode }) {
-  return <ul className={styles.list}>{children}</ul>;
+/** One column on phones, two from 760 px. `ref`: from `useRows`, when she can delete or bring back one. */
+export function CardList({ children, ref }: { children: ReactNode; ref?: Ref<HTMLUListElement> }) {
+  return <ul ref={ref} className={styles.list}>{children}</ul>;
 }
 
 export type CardRowProps = {

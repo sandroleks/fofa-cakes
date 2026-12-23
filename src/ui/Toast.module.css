@@ -54,6 +54,16 @@ body:has([data-cover]) .place:not(.inSheet) .text {
   body:has([data-cover='beside'][data-width]) .place:not(.inSheet) { top: calc(68px + env(safe-area-inset-top) + var(--above)); right: 12px; left: 12px; }
 }
 .place > * { width: 100%; max-width: 480px; }
+/* One that has gone, in the same place, and under the next. */
+.place > .leaving {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  margin: 0 auto;
+}
+body:has([data-cover]) .place:not(.inSheet) > .leaving { justify-content: flex-start; }
 .toast {
   display: flex;
   align-items: center;
@@ -65,6 +75,9 @@ body:has([data-cover]) .place:not(.inSheet) .text {
   color: var(--page);
   box-shadow: var(--shadow);
   pointer-events: auto;
+  /* Sideways it follows the finger. */
+  touch-action: pan-y;
+  user-select: none;
 }
 .problem { background: var(--lose); }
 .text { flex: 1; min-width: 0; padding: 8px 0; }
@@ -106,7 +119,10 @@ body:has([data-cover]) .place:not(.inSheet) .text {
  * panel shorter.
  */
 .place.inSheet {
-  position: static;
+  position: relative;
+  right: auto;
+  bottom: auto;
+  left: auto;
   flex: none;
   align-self: stretch;
   min-height: calc(88px + env(safe-area-inset-top));
@@ -114,3 +130,4 @@ body:has([data-cover]) .place:not(.inSheet) .text {
 }
 /* Very large text scrolls rather than push the panel off the screen. */
 .inSheet .text { max-height: 40dvh; overflow-y: auto; }
+.place.inSheet > .leaving { inset: calc(env(safe-area-inset-top) + 8px) 12px 8px; width: auto; justify-content: flex-start; }

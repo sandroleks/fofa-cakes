@@ -1,4 +1,4 @@
-.list { display: flex; flex-direction: column; gap: 10px; margin: 0 -4px; padding: 0; list-style: none; }
+.list { position: relative; isolation: isolate; display: flex; flex-direction: column; gap: 10px; margin: 0 -4px; padding: 0; list-style: none; }
 .list > li { container-type: inline-size; }
 .row { display: flex; align-items: center; gap: 12px; padding: 10px 6px 10px 10px; }
 .text { display: flex; flex: 1; flex-direction: column; min-width: 0; line-height: 1.3; }

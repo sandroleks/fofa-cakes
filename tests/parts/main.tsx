@@ -9,6 +9,7 @@ import { Route, Router, Switch, useLocation } from 'wouter';
 import '../../src/ui/tokens.css';
 import '../../src/ui/base.css';
 import { parseAmount } from '../../src/domain/format';
+import { Placeholder } from '../../src/app/Placeholder';
 import { Amount } from '../../src/ui/Amount';
 import { Button, ButtonLink, IconButton } from '../../src/ui/Button';
 import { ActionBar } from '../../src/ui/ActionBar';
@@ -23,7 +24,10 @@ import { IconTile } from '../../src/ui/IconTile';
 import { Nav } from '../../src/ui/Nav';
 import { NumberField } from '../../src/ui/NumberField';
 import { useOpened } from '../../src/ui/opened';
+import { Segments } from '../../src/screens/EditCake/Segments';
+import { Switch as OnOff } from '../../src/screens/Menu/Switch';
 import { Page } from '../../src/ui/Page';
+import { rowMoves, useRows } from '../../src/ui/rows';
 import { SearchField } from '../../src/ui/SearchField';
 import { Sheet } from '../../src/ui/Sheet';
 import { UnitPicker } from '../../src/ui/UnitPicker';
@@ -159,7 +163,7 @@ function Cover({ name }: { name: string }) {
     <CoverPage list="bakes" id={name} title={name} subtitle="A cake" back="/cards" tint="var(--tint-butter)"
       picture={<CakePicture cake={{ name, type: 'cake' }} size={262} />}
       actions={<IconButton label="More actions" icon={Ellipsis} />}
-      buttons={<><Button full>Edit</Button><Button full kind="outline">Share</Button></>}
+      buttons={<><Button full>Edit</Button><Button full kind="outline" onClick={() => log.push('share')}>Share</Button></>}
       lead={<NumberField label="Cover price" format="price" big unit="€" value={price} together={result}
         error={wrong && 'Enter a number.'}
         onChange={(value, valid) => { log.push(`${value} ${valid}`); setPrice(value); setWrong(false); }}
@@ -296,6 +300,47 @@ function Extras() {
   );
 }
 
+/** A list that she changes, or another device does. */
+function Rows() {
+  const [names, setNames] = useState(['Almonds', 'Bread', 'Cream', 'Dates', 'Eggs']);
+  const list = useRows<HTMLUListElement>(names);
+  const remove = (name: string) => setNames((now) => now.filter((other) => other !== name));
+  return (
+    <Page title="Rows" pink edge>
+      <ul ref={list} style={{ position: 'relative', listStyle: 'none', margin: 0, padding: 0 }}>
+        {names.map((name) => <li key={name} style={{ height: 60 }}>{name}</li>)}
+      </ul>
+      <Button kind="outline" onClick={() => { rowMoves('Bread'); remove('Bread'); }}>She deletes Bread</Button>
+      <Button kind="outline" onClick={() => rowMoves('Bread')}>She changes Bread</Button>
+      <Button kind="outline" onClick={() => remove('Bread')}>Bread goes elsewhere</Button>
+      <Button kind="outline" onClick={() => remove('Cream')}>Cream goes elsewhere</Button>
+    </Page>
+  );
+}
+
+/** Controls whose thumb moves. */
+function Controls() {
+  const [on, setOn] = useState(false);
+  const [type, setType] = useState('Cheesecake');
+  const [charge, setCharge] = useState<number | null>(50);
+  const types = ['Cheesecake', 'Cake', 'Dessert'].map((text) => ({ value: text, text }));
+  return (
+    <Page title="Controls" pink edge>
+      <Card large>
+        <Segments label="Type" options={types} value={type} onChange={setType} />
+        <OnOff label="On the menu" on={on} onChange={(next) => { log.push(`${next}`); setOn(next); }} />
+        <OnOff label="Refused" on={false} onChange={() => { log.push('refused'); }} />
+        <OnOff label="Locked" on={false} disabled onChange={() => { log.push('locked'); }} />
+        <NumberField label="Charge" value={charge} onChange={setCharge} />
+        {/* As the suggested prices: a tap leaves the focus in the field. */}
+        <Button kind="outline" onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}
+          onClick={() => setCharge(80)}>Charge 80</Button>
+        <p>You keep <Amount value={(charge ?? 0) - 40} /></p>
+      </Card>
+    </Page>
+  );
+}
+
 function Parts() {
   const [, navigate] = useLocation();
   const back = useBack('/');
@@ -344,6 +389,11 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/menu"><Long main title="Menu list" /></Route>
           <Route path="/extras" component={Extras} />
           <Route path="/fields" component={Fields} />
+          <Route path="/controls" component={Controls} />
+          <Route path="/rows" component={Rows} />
+          <Route path="/waiting"><Placeholder known at="/" /></Route>
+          <Route path="/waiting/cake"><Placeholder known at="/cakes/1" /></Route>
+          <Route path="/waiting/unknown"><Placeholder known={false} at="/" /></Route>
           <Route path="/titled/:title">{({ title }) => <Titled title={decodeURIComponent(title!)} />}</Route>
           <Route path="/cards"><div className="inset"><Cards /></div></Route>
           <Route path="/over" component={Over} />

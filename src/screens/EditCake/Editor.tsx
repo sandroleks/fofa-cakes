@@ -10,6 +10,7 @@ import { Card } from '../../ui/Card';
 import { Field } from '../../ui/Field';
 import { NumberField } from '../../ui/NumberField';
 import { Page } from '../../ui/Page';
+import { rowMoves, useRows } from '../../ui/rows';
 import { useToast } from '../../ui/Toast';
 import { useTyping } from '../../ui/typing';
 import { useKeptText } from '../../ui/useKeptText';
@@ -124,6 +125,7 @@ export function Editor({ start: opened, unsaved, onOpen }: {
 
   // Rows
 
+  const list = useRows<HTMLUListElement>(keys);
   const rowAt = (index: number) => document.querySelectorAll<HTMLElement>('[data-row]')[index]?.querySelector('button');
   const toSearch = () => searchField.current?.focus({ preventScroll: true });
   const openRow = (key: string) => {
@@ -165,6 +167,7 @@ export function Editor({ start: opened, unsaved, onOpen }: {
     const at = latest.current.keys.indexOf(key);
     const removed = { key, line: latest.current.cake.lines[at]!, after: latest.current.keys[at - 1] ?? null, index: at };
     const goesOn = open?.toSearch;
+    rowMoves(key);
     flushSync(() => {
       change((now) => removeLine(now, key));
       setOpen(null);
@@ -177,7 +180,10 @@ export function Editor({ start: opened, unsaved, onOpen }: {
       text: `Removed ${name}`,
       about: cake.id,
       undo: () => {
-        if (here.current) change((now) => putBack(now, removed));
+        if (here.current) {
+          rowMoves(key);
+          change((now) => putBack(now, removed));
+        }
         // She has left: her recipe opens again, with the row.
         else saving.takeBack(putBack(latest.current, removed).cake, latest.current.cake)();
       },
@@ -277,7 +283,7 @@ export function Editor({ start: opened, unsaved, onOpen }: {
           <section aria-labelledby="ingredients" className={styles.ingredients}>
             <h2 id="ingredients">Ingredients</h2>
             {keys.length > 0 && (
-              <ul className={styles.rows} aria-label="Recipe">
+              <ul ref={list} className={styles.rows} aria-label="Recipe">
                 {cake.lines.map((line, index) => {
                   const key = keys[index]!;
                   const item = line.ingredientId === null ? undefined : ingredient(line.ingredientId);

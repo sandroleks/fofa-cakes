@@ -17,8 +17,20 @@
   /* Not `hidden`: then the field that gets the focus would scroll the whole panel up while it is still below. */
   overflow: clip;
 }
-.sheet[open] { display: flex; flex-direction: column; align-items: center; }
-.sheet::backdrop { background: var(--backdrop); }
+/* Closed, it is a picture of itself for a moment, on its way out: leaving.ts. */
+.sheet:is([open], [data-leaving]) { display: flex; flex-direction: column; align-items: center; }
+.sheet[data-leaving] { pointer-events: none; }
+.sheet::backdrop { background: none; }
+/* Behind the panel, and as dark as the panel is high: it follows the finger, too. */
+.shade {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--backdrop);
+  pointer-events: none;
+  animation: fade var(--time-panel) var(--ease);
+}
+@keyframes fade { from { opacity: 0; } }
 
 /* Below the room for a toast, at the bottom of what is left. */
 .panel {
@@ -30,7 +42,7 @@
   margin-top: auto;
   border-radius: var(--radius) var(--radius) 0 0;
   background: var(--page);
-  animation: rise 200ms ease-out;
+  animation: rise var(--time-panel) var(--ease);
 }
 /* It goes on behind the keyboard, which lets some of it through. */
 .panel::after { content: ''; position: absolute; top: 100%; right: 0; left: 0; height: var(--under); background: inherit; }
@@ -90,7 +102,7 @@
 
 /* A small phone with its keyboard open: what she fills in needs the room. */
 @container (max-height: 480px) {
-  .sheet[open] > :first-child { min-height: calc(56px + env(safe-area-inset-top)); padding: calc(env(safe-area-inset-top) + 2px) 12px; }
+  .sheet:is([open], [data-leaving]) > :first-child { min-height: calc(56px + env(safe-area-inset-top)); padding: calc(env(safe-area-inset-top) + 2px) 12px; }
   .handle { position: absolute; top: 4px; left: calc(50% - 20px); margin: 0; }
   .head { padding-top: 2px; padding-bottom: 0; }
   /* Beside the button there is room for one line under the handle. More lines make their own. */
@@ -115,12 +127,18 @@
 
 @media (min-width: 700px) {
   /* As much room below as the toast's above, so the panel sits in the middle. */
-  .sheet[open]::after { content: ''; flex: none; height: 88px; }
+  .sheet:is([open], [data-leaving])::after { content: ''; flex: none; height: 88px; }
   .panel::after { content: none; }
   .panel { width: 480px; margin-bottom: auto; border-radius: var(--radius); }
   .body { padding-bottom: var(--gutter); }
   /* A centred panel isn't dragged. */
   .handle { visibility: hidden; }
-  .panel { animation-name: appear; }
+  .panel { animation: appear var(--time-small) var(--ease); }
+  .shade { animation-duration: var(--time-small); }
 }
 @keyframes appear { from { opacity: 0; transform: translateY(16px); } }
+
+/* Nothing travels: it is there, and only fades. */
+@media (prefers-reduced-motion: reduce) {
+  .panel, .shade { animation: fade var(--time-touch) linear; }
+}

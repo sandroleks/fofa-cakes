@@ -3,7 +3,9 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { IconButton } from './Button';
 import { ignoreDoubleTap } from './doubleTap';
 import { holdStep } from './history';
-import './seen';
+import { useLeaving } from './leaving';
+import { fadeOut, glide, time, track } from './motion';
+import { followRoom } from './seen';
 import { useDragToClose } from './useDragToClose';
 import styles from './Sheet.module.css';
 import { ToastSlot } from './Toast';
@@ -30,11 +32,24 @@ function OpenSheet({ title, onClose, children, footer }: Omit<SheetProps, 'open'
   const close = useRef(onClose);
   const pressedOutside = useRef(false);
   const panel = useRef<HTMLDivElement>(null);
-  const drag = useDragToClose(panel, () => close.current());
+  const shade = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const drag = useDragToClose({ panel, shade, body }, () => close.current());
+  useLeaving(dialog, goDown);
   // There is more above: a line under the title says so.
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => { close.current = onClose; });
+
+  // On an iPhone the keyboard comes while the panel still rises. The one doesn't know of the other:
+  // the panel goes on rising, and on top of that glides to its place above the keyboard.
+  useEffect(() => followRoom(() => {
+    const before = panel.current!.getBoundingClientRect().top;
+    return () => {
+      const by = before - panel.current!.getBoundingClientRect().top;
+      if (Math.abs(by) >= 1) glide(panel.current!, by);
+    };
+  }), []);
 
   useEffect(() => {
     const element = dialog.current!;
@@ -73,7 +88,9 @@ function OpenSheet({ title, onClose, children, footer }: Omit<SheetProps, 'open'
       }}
     >
       <ToastSlot />
-      <div ref={panel} className={styles.panel} data-panel data-scrolled={scrolled || undefined}>
+      {/* It lets every tap through: outside the panel is the dialog itself. */}
+      <div ref={shade} className={styles.shade} data-part="shade" />
+      <div ref={panel} className={styles.panel} data-panel data-part="panel" data-scrolled={scrolled || undefined}>
         <div className={styles.grip} {...drag}>
           <span className={styles.handle} data-handle aria-hidden="true" />
           <div className={styles.head}>
@@ -82,6 +99,7 @@ function OpenSheet({ title, onClose, children, footer }: Omit<SheetProps, 'open'
           </div>
         </div>
         <div
+          ref={body}
           className={styles.body}
           data-body
           onScroll={(event) => {
@@ -94,4 +112,13 @@ function OpenSheet({ title, onClose, children, footer }: Omit<SheetProps, 'open'
       </div>
     </dialog>
   );
+}
+
+/** How a closed panel leaves: down, faster than it came, and the shade fades with it. In the middle of the screen it only fades. */
+function goDown(element: Element): Animation {
+  const ms = time('small');
+  const isPanel = element.getAttribute('data-part') === 'panel';
+  if (ms === 0 || (isPanel && window.matchMedia('(min-width: 700px)').matches)) return fadeOut(element);
+  // With the part that lies behind the keyboard.
+  return track(element, {}, isPanel ? { transform: 'translateY(calc(100% + var(--under)))' } : { opacity: 0 }, ms, 'forwards');
 }

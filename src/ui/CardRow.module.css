@@ -1,5 +1,5 @@
 /* Cards reach a little further out than the title, as their own edge needs less air than text. */
-.list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 6px -4px 0; padding: 0; list-style: none; }
+.list { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 6px -4px 0; padding: 0; list-style: none; }
 .item { container-type: inline-size; min-width: 0; }
 .card {
   display: flex;
@@ -8,7 +8,7 @@
   border-radius: var(--radius-card);
   background: var(--page);
   box-shadow: var(--shadow-card);
-  transition: background-color 120ms, box-shadow 120ms, transform 120ms ease-out;
+  transition: background-color var(--time-touch) linear, box-shadow var(--time-touch) linear;
 }
 .main {
   /* The same for every card of the list: 92 px on a phone 390 px wide, 76 px at 360 px. */
@@ -30,8 +30,8 @@
 .side { flex: none; padding: 0 16px 0 0; }
 
 /* Only the card is pressed when she taps it, not when she uses the control beside it. */
-.main:active { background: var(--pale); filter: none; transform: none; }
-.card:has(> .main:active) { background: var(--pale); box-shadow: 0 1px 2px rgb(58 15 34 / 0.1); transform: scale(0.985); transition-duration: 0ms; }
+.main:active { background: var(--pale); filter: none; }
+.card:has(> .main:active) { background: var(--pale); box-shadow: 0 1px 2px rgb(58 15 34 / 0.1); transition-duration: 0ms; }
 @media (hover: hover) {
   .card:has(> .main:hover):not(:has(> .main:active)) { box-shadow: 0 1px 2px rgb(58 15 34 / 0.08), 0 12px 28px -10px rgb(58 15 34 / 0.3); }
 }

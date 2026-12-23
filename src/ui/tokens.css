@@ -25,6 +25,16 @@
   --tint-pink: #ffe6ec;
   --tint-lilac: #ece6f8;
 
+  /*
+   * Movement. No other time or curve anywhere: a test looks for them. Only `transform` and `opacity`
+   * move, colours and fades are linear. What leaves is faster than what comes.
+   */
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --time-touch: 100ms;    /* the end of a press, colours, fades */
+  --time-small: 200ms;    /* a switch, a message, a row; and whatever leaves or goes back */
+  --time-page: 300ms;     /* going to a screen */
+  --time-panel: 400ms;    /* a panel that rises */
+
   --title: 'DM Serif Display', Georgia, serif;
   --body: 'Figtree Variable', system-ui, sans-serif;
 
@@ -34,7 +44,8 @@
   --radius-card: 22px;    /* a card in a list */
   --radius-large: 28px;   /* a card that fills the width of a page */
   --gutter: 20px;
-  --tap: 44px;
+  --tap: 44px;            /* how large the smallest buttons look */
+  --reach: 48px;          /* how large they are for a finger */
   --button: 52px;
   --field-height: 56px;
 
@@ -57,3 +68,8 @@
  */
 @media (max-height: 460px) { :root { --low: 1; } }
 @media (max-height: 400px) { :root { --lowest: 1; } }
+
+/* She has asked her phone for less movement: nothing travels. Colours and fades stay. */
+@media (prefers-reduced-motion: reduce) {
+  :root { --time-small: 0ms; --time-page: 0ms; --time-panel: 0ms; }
+}

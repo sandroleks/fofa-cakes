@@ -1534,7 +1534,8 @@ test.describe('the list', () => {
     await expect(field(page)).toBeVisible();
     await field(page).fill('80');
     await expect(panel(page).locator('[data-text]')).toHaveAttribute('data-text', /^39,45/);
-    expect(await started()).toHaveLength(2);
+    // The screens only fade then, each as a whole.
+    expect((await started()).slice(2).flat()).toEqual([]);
   });
 
   test('a row answers a press', async ({ her: { page, client } }) => {

@@ -1,6 +1,6 @@
 // How the shared parts feel under a thumb: dragging, pressing, scrolling, typing, moving.
 import type { Locator, Page } from '@playwright/test';
-import { expect, needsChromium, test } from './session';
+import { arrived, expect, needsChromium, test } from './session';
 
 const PARTS = `http://localhost:${Number(process.env.E2E_PORT ?? 5174) + 1}`;
 
@@ -13,23 +13,29 @@ const scrollTo = (page: Page, top: number) => expect.poll(() => page.evaluate((a
   window.scrollTo(0, at);
   return window.scrollY;
 }, top)).toBe(top);
+const box = async (target: Locator) => (await target.boundingBox())!;
+
 /**
- * Clicks, and says where the page was when the finger went down. On a busy computer Playwright
- * may scroll before it taps, and that is then the place she left.
+ * Presses what is on the glass, as a finger does, and says where the page was. Not `click()`: that
+ * scrolls to its target first. While the slim bar is still on its way up, the only "Add item" is the
+ * one in the header, far above, and Playwright then takes the page back to the top.
  */
 async function clickFrom(page: Page, target: Locator): Promise<number> {
-  await page.evaluate(() => window.addEventListener('pointerdown', () => {
-    Object.assign(window, { tappedAt: window.scrollY });
-  }, { capture: true, once: true }));
-  await target.click();
-  const at = await page.evaluate(() => (window as unknown as { tappedAt: number }).tappedAt);
+  const middle = async () => {
+    const { x, y, width, height } = await box(target);
+    return [x + width / 2, y + height / 2] as const;
+  };
+  await expect.poll(async () => {
+    const [, y] = await middle();
+    return y > 0 && y < page.viewportSize()!.height;
+  }).toBe(true);
+  const at = await scrollY(page);
   // Not at the top, or finding it again would prove nothing.
   expect(at).toBeGreaterThan(100);
+  await page.mouse.click(...await middle());
   return at;
 }
 const log = (page: Page) => page.evaluate(() => (window as unknown as { log: string[] }).log);
-
-const box = async (target: Locator) => (await target.boundingBox())!;
 
 /** A real touch drag, straight down from the middle of `target`. */
 async function drag(page: Page, target: Locator, distance: number, { steps, pause }: { steps: number; pause: number }, lift = true) {
@@ -59,8 +65,7 @@ test.describe('a sheet and the thumb', () => {
     await button(page, 'Go to parts').click();
     await button(page, 'Open sheet').click();
     await expect(handle(page)).toBeVisible();
-    // Let it finish rising.
-    await page.waitForTimeout(300);
+    await arrived(page);
   });
 
   test('it follows the finger and springs back after a short drag', async ({ page }) => {
@@ -80,7 +85,8 @@ test.describe('a sheet and the thumb', () => {
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect.poll(() => depth(page)).toBe(0);
       await button(page, 'Open sheet').click();
-      await page.waitForTimeout(300);
+      await expect(handle(page)).toBeVisible();
+      await arrived(page);
     }
   });
 
@@ -347,11 +353,24 @@ test.describe('moving between screens', () => {
     expect(await moves(page)).toEqual(['forward', 'back']);
   });
 
-  test('with reduced motion, screens change at once', async ({ page }) => {
+  // That nothing travels is checked in motion.spec.
+  test('with reduced motion, no part of a screen moves by itself', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await watch(page);
+    await page.addInitScript(() => {
+      const parts = new Set<string>();
+      Object.assign(window, { parts });
+      const look = () => {
+        for (const { effect } of document.getAnimations()) {
+          const { pseudoElement } = effect as KeyframeEffect;
+          if (pseudoElement) parts.add(pseudoElement);
+        }
+        requestAnimationFrame(look);
+      };
+      look();
+    });
     await thereAndBack(page);
-    expect(await moves(page)).toEqual([]);
+    const parts = await page.evaluate(() => [...(window as unknown as { parts: Set<string> }).parts]);
+    expect(parts.filter((part) => !part.endsWith('(root)'))).toEqual([]);
   });
 
   test('when the back gesture has already animated, the screen just changes', async ({ page }) => {
@@ -615,7 +634,8 @@ test('a long message at twice the text size covers no title and no button of a s
   });
   await button(page, 'Add item').click();
   const dialog = page.getByRole('dialog');
-  await page.waitForTimeout(300);
+  await expect(dialog).toBeVisible();
+  await arrived(page);
   await button(page, 'Long message').click();
   const toast = await box(dialog.getByText('Your change to the price').locator('..'));
   expect(toast.y).toBeGreaterThanOrEqual(0);

@@ -1,7 +1,7 @@
 // What Safari on an iPhone does differently, imitated: see safari.ts.
 import type { Page } from '@playwright/test';
 import { imitateSafari, keyboard, seen } from './safari';
-import { expect, seed, test } from './session';
+import { arrived, expect, seed, test } from './session';
 
 test.beforeEach(({}, info) => test.skip(!['phone', 'iphone'].includes(info.project.name), 'an iPhone'));
 test.use({ viewport: { width: 440, height: 894 } });
@@ -30,7 +30,7 @@ test.describe('nothing slides sideways', () => {
     await page.goto('/pantry');
     await page.getByRole('button').filter({ hasText: SUGAR }).tap();
     await expect(dialog(page)).toBeVisible();
-    await page.waitForTimeout(300);
+    await arrived(page);
   });
 
   test('the date field is as wide and as high as the others, also when it is empty', async ({ her: { page } }) => {
@@ -76,7 +76,7 @@ test.describe('a panel follows the part of the screen that is left', () => {
     await page.goto('/pantry');
     await button(page, 'Add ingredient').first().tap();
     await expect(dialog(page)).toBeVisible();
-    await page.waitForTimeout(300);
+    await arrived(page);
   };
 
   for (const [phone, size, covered, moved] of [
@@ -238,6 +238,38 @@ test('a panel rises to its place and stays there: the field that gets the focus 
   expect(Math.min(...seen.map(({ top }) => top))).toBeGreaterThanOrEqual(place - 1);
 });
 
+test('the keyboard comes while the panel rises, and neither makes it jump', async ({ page }) => {
+  await imitateSafari(page);
+  await page.goto('http://localhost:' + (Number(process.env.E2E_PORT ?? 5174) + 1) + '/long');
+  await button(page, 'Add item').tap();
+  const panel = dialog(page).locator('[data-panel]');
+  await expect(panel).toBeVisible();
+  // Half way up, for as long as the keyboard takes here.
+  await page.evaluate(() => document.getAnimations().forEach((animation) => {
+    animation.pause();
+    animation.currentTime = 100;
+  }));
+  const top = () => panel.evaluate((element) => element.getBoundingClientRect().top);
+  const before = await top();
+  await page.getByLabel('Field 1').focus();
+  // Every movement that begins from here on waits where it begins.
+  await page.evaluate(() => {
+    const { animate } = Element.prototype;
+    Element.prototype.animate = function held(...how) {
+      const animation = animate.apply(this, how);
+      animation.pause();
+      return animation;
+    };
+  });
+  await keyboard(page, 409, 60);
+  expect(Math.abs(await top() - before)).toBeLessThan(2);
+  await page.evaluate(() => document.getAnimations().forEach((animation) => animation.finish()));
+  const { bottom, top: edge } = await seen(page);
+  const at = (await panel.boundingBox())!;
+  expect(at.y).toBeGreaterThanOrEqual(edge);
+  expect(at.y + at.height).toBeLessThanOrEqual(bottom);
+});
+
 test('a panel opened by a tap shows no ring around its first button, and one opened by keyboard does', async ({ her: { page, client } }) => {
   await seed(client, 'sample');
   await page.goto('/');
@@ -249,13 +281,13 @@ test('a panel opened by a tap shows no ring around its first button, and one ope
   });
   await more.tap();
   await expect(dialog(page)).toBeVisible();
-  await page.waitForTimeout(400);
+  await arrived(page);
   expect(await ring()).toBe('none');
   await page.keyboard.press('Escape');
   await expect(dialog(page)).toHaveCount(0);
   await expect(more).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(dialog(page)).toBeVisible();
-  await page.waitForTimeout(400);
+  await arrived(page);
   expect(await ring()).not.toBe('none');
 });

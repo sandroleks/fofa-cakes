@@ -13,10 +13,10 @@
   line-height: 1.35;
   text-align: left;
 }
-.head:active { background: var(--pink); filter: none; transform: none; }
+.head:active { background: var(--pink); filter: none; }
 .text { flex: 1; min-width: 0; }
 .summary { display: block; color: var(--muted); font-weight: 500; }
-.arrow { flex: none; color: var(--muted); transition: transform 180ms ease-out; }
+.arrow { flex: none; color: var(--muted); transition: transform var(--time-small) var(--ease); }
 .head[aria-expanded='true'] .arrow { transform: rotate(180deg); }
 /* Fields need something white behind them. */
 .fields {

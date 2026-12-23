@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, test } from './session';
+import { arrived, expect, test } from './session';
 
 const PARTS = `http://localhost:${Number(process.env.E2E_PORT ?? 5174) + 1}`;
 
@@ -72,7 +72,7 @@ test.describe('sheets', () => {
       for (const title of ['Scale', 'Which price is right?', 'Weight and a long description', 'Cream cheese Philadelphia 300 g saved', 'Supercalifragilisticexpialidocious saved']) {
         await page.goto(`${PARTS}/titled/${encodeURIComponent(title)}`);
         await expect(page.getByRole('dialog')).toBeVisible();
-        await page.waitForTimeout(350);
+        await arrived(page);
         const { grip, text, close, visible } = await page.evaluate(() => {
           const rect = ({ left, right, top, bottom }: DOMRect) => ({ left, right, top, bottom });
           const range = document.createRange();
@@ -100,6 +100,8 @@ test.describe('sheets', () => {
         await page.mouse.move(x, height - 2, { steps: 12 });
         await page.mouse.up();
         await expect(page.getByRole('dialog')).toHaveCount(0);
+        // Its step in the history goes a moment later, and would stop the next visit.
+        await expect.poll(() => page.evaluate(() => (history.state as { depth?: number } | null)?.depth ?? 0)).toBe(0);
       }
       if (width < 200) expect(lines).toEqual(expect.arrayContaining([1, 2, 3]));
     });

@@ -1,11 +1,10 @@
 /* Quiet: the chosen one is lifted out of a soft track, and nothing is dark. */
-.track { display: flex; padding: 4px; border-radius: 16px; background: var(--pale); }
+.track { position: relative; display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; padding: 4px; border-radius: 16px; background: var(--pale); }
 .track button {
   position: relative;
-  flex: 1 1 auto;
   min-width: 40px;
   min-height: 40px;
-  padding: 0 8px;
+  padding: 0 2px;
   border: 0;
   border-radius: 12px;
   background: transparent;
@@ -13,16 +12,34 @@
   font-size: 16px;
   font-weight: 600;
   white-space: nowrap;
-  transition: background-color 120ms, color 120ms;
+  transition: color var(--time-touch) linear;
 }
 /* As high as a finger needs. */
 .track button::after { content: ''; position: absolute; inset: -4px 0; }
-.track button[aria-pressed='true'] { background: var(--page); box-shadow: 0 1px 3px rgb(58 15 34 / 0.16); color: var(--text); font-weight: 700; }
-.track button:active { transform: none; }
+.track button[aria-pressed='true'] { color: var(--text); font-weight: 700; }
+/* The one white place under the chosen one. It slides to the next. */
+.thumb {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 8px) / var(--of));
+  border-radius: 12px;
+  background: var(--page);
+  box-shadow: 0 1px 3px rgb(58 15 34 / 0.16);
+  transform: translateX(calc(100% * var(--at)));
+  transition: transform var(--time-small) var(--ease);
+}
 .track button:focus-visible { outline-offset: -2px; }
 @media (prefers-contrast: more) {
-  .track button[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--text); }
+  .thumb { box-shadow: inset 0 0 0 2px var(--text); }
 }
+/* "Cheesecake" in a third of a small phone. */
+@media (max-width: 385px) { .track button { font-size: 15px; } }
 @media (max-width: 260px) {
-  .track { flex-wrap: wrap; }
+  /* Under each other there is no way to slide. */
+  .track { display: flex; flex-wrap: wrap; }
+  .track button { flex: 1 1 auto; padding: 0 8px; }
+  .track button[aria-pressed='true'] { background: var(--page); box-shadow: 0 1px 3px rgb(58 15 34 / 0.16); }
+  .thumb { display: none; }
 }

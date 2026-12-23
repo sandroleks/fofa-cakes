@@ -1,4 +1,5 @@
 .chip {
+  position: relative;
   flex: none;
   min-height: var(--tap);
   padding: 4px 16px;
@@ -8,10 +9,12 @@
   font-size: 16px;
   font-weight: 600;
   white-space: nowrap;
-  transition: background-color 120ms, border-color 120ms, color 120ms;
+  transition: background-color var(--time-touch) linear, border-color var(--time-touch) linear, color var(--time-touch) linear;
 }
 .chip[aria-pressed='true'] { border-color: var(--text); background: var(--text); color: var(--page); }
-.chip[aria-pressed='false']:active:not(:disabled) { background: var(--pink); }
+.chip[aria-pressed='false']:active:not(:disabled) { background: var(--pink); transition-duration: 0ms; }
+/* Higher for a finger than it looks. */
+.chip::after { content: ''; position: absolute; inset: calc((100% - var(--reach)) / 2) 0; }
 .chip:disabled { opacity: 0.6; }
 
 .row {

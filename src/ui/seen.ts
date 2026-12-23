@@ -46,6 +46,15 @@ function pageRect(): DOMRect {
   return page.getBoundingClientRect();
 }
 
+/** What is told before the room changes, and answers with what to do right after. */
+const followers = new Set<() => () => void>();
+
+/** For something that lies above the keyboard, and should glide to its new place rather than jump there. */
+export function followRoom(before: () => () => void): () => void {
+  followers.add(before);
+  return () => { followers.delete(before); };
+}
+
 function measure(view: VisualViewport): void {
   const root = document.documentElement;
   const open = document.body !== null && keyboardOpen();
@@ -64,9 +73,11 @@ function measure(view: VisualViewport): void {
     '--above': above ? `${above}px` : '', '--below': below ? `${below}px` : '', '--pill': pill ? `${pill}px` : '',
     '--low': left <= LOW ? '1' : '', '--lowest': left <= LOWEST ? '1' : '',
   };
-  for (const [name, text] of Object.entries(values)) {
-    if (root.style.getPropertyValue(name) !== text) root.style.setProperty(name, text);
-  }
+  const changed = Object.entries(values).filter(([name, text]) => root.style.getPropertyValue(name) !== text);
+  if (changed.length === 0) return;
+  const after = [...followers].map((before) => before());
+  for (const [name, text] of changed) root.style.setProperty(name, text);
+  after.forEach((done) => done());
 }
 
 /** Android brings the field in use into sight by itself. Safari does it before anything has moved. */

@@ -6,6 +6,7 @@ import { useAccount, useSave, useWorkspace } from '../../data/store';
 import { now } from '../../data/twice';
 import type { ShownCake } from '../../domain/types';
 import { navigate, useBack } from '../../ui/history';
+import { rowMoves } from '../../ui/rows';
 import { useToast } from '../../ui/Toast';
 import { cameFrom } from '../EditCake/opening';
 import { comeBack, draftsBack, goneWith } from '../EditCake/unfinished';
@@ -64,6 +65,7 @@ export function useDeleteCake(text: (cake: ShownCake) => ReactNode): (cake: Show
           gone = comeBack(gone, there);
           for (const { cake: unsaved, source, base } of gone) void keepDraft(account.id, unsaved, source, undefined, base);
         });
+        rowMoves(id);
         void save.restore('cakes', id).then(async (restored) => {
           await back;
           if (restored.kind !== 'saved' || !restored.cake || gone.length === 0) return;
