@@ -10,7 +10,8 @@
 // `data-over`:
 // - on the page: the bar is part of the page then, the totals stand at its end, and messages wait;
 // - on a panel: it fills the screen and scrolls as a whole, its buttons at the end, with empty room
-//   after them, so that everything in it can be brought above any keyboard.
+//   after them, so that everything in it can be brought above any keyboard. Once that has gone, the
+//   panel is as before.
 // The field in use is brought into sight by the browser, which alone knows what can be seen.
 import { glide } from './motion';
 
@@ -37,15 +38,29 @@ export function keyboardOpen(): boolean {
   return most - height(view) > KEYBOARD && window.matchMedia('(pointer: coarse)').matches;
 }
 
-/** From the moment she types in it, a panel fills the screen, until it closes: it doesn't jump about with the keyboard. */
-export function fillScreen(panel: HTMLElement): void {
-  if (panel.hasAttribute('data-over')) return;
+/** It may still be rising: that goes on, and on top of it the panel glides to its new place. */
+function change(panel: HTMLElement, over: boolean): void {
   const before = panel.getBoundingClientRect().top;
-  panel.setAttribute('data-over', '');
-  // It may still be rising: that goes on, and on top of it the panel glides to its new place.
+  panel.toggleAttribute('data-over', over);
   const by = before - panel.getBoundingClientRect().top;
   if (Math.abs(by) >= 1) glide(panel, by);
+}
+
+/** While she types in it, a panel fills the screen. */
+export function fillScreen(panel: HTMLElement): void {
+  if (panel.hasAttribute('data-over')) return;
+  change(panel, true);
   reveal();
+}
+
+/** The keyboard has gone: every panel is as high as what it holds again, at the bottom, and shows its title. */
+export function leaveScreen(): void {
+  for (const panel of document.querySelectorAll<HTMLElement>('[data-panel][data-over]')) {
+    // It has nothing to scroll any more, and what scrolls now begins at its top.
+    panel.scrollTop = 0;
+    change(panel, false);
+    panel.querySelector('[data-body]')!.scrollTop = 0;
+  }
 }
 
 /** A field at this part of the screen's height is above any keyboard, however far the phone has pushed the page up. */

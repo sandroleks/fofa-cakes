@@ -16,7 +16,7 @@
 // Where the keyboard lies over the page, the page hears of it as `data-over`: see seen.ts.
 
 import { useSyncExternalStore } from 'react';
-import { fillScreen, IOS, keyboardOpen } from './seen';
+import { fillScreen, IOS, keyboardOpen, leaveScreen } from './seen';
 
 /** Inputs that bring up no keyboard. */
 const NO_KEYBOARD = new Set([
@@ -113,8 +113,10 @@ function update() {
   const wasOver = over;
   over = away && IOS;
   const root = document.documentElement;
-  if (!over) root.removeAttribute('data-over');
-  else if (inField) {
+  if (!over) {
+    root.removeAttribute('data-over');
+    if (wasOver) leaveScreen();
+  } else if (inField) {
     // While she is in a panel, the page behind it stays as it is.
     const dialog = field!.closest('dialog');
     const panel = dialog?.querySelector<HTMLElement>('[data-panel]');
@@ -137,8 +139,11 @@ function up() {
   }, TAP);
 }
 
+/** On the way from one field to the next, none has the focus for a moment. An iPhone needn't say that its keyboard stays. */
+const left = () => { if (IOS) window.setTimeout(update); else update(); };
+
 const EVENTS = [
-  ['focusin', update], ['focusout', update],
+  ['focusin', update], ['focusout', left],
   ['pointerdown', down], ['pointerup', up], ['pointercancel', up], ['contextmenu', up],
 ] as const;
 

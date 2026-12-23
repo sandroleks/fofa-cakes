@@ -341,11 +341,29 @@ test.describe('a panel she types in', () => {
           }
         }
       }
-      // The keyboard goes: the panel stays where it is, and Save is there.
+      // The keyboard goes: the panel is as it was before she typed, at the bottom, and shows its title.
+      await fields.nth(count - 1).focus();
+      await keyboard(page, COVERED, 130, { quiet: true });
       await page.evaluate(() => (document.activeElement as HTMLElement).blur());
-      await keyboard(page, 0);
-      const after = await page.locator('dialog[open] [data-panel]').boundingBox();
-      expect([after!.y, after!.y + after!.height].map(Math.round)).toEqual(place);
+      await keyboard(page, 0, 0, { quiet: true });
+      await page.waitForTimeout(1200);
+      await arrived(page);
+      const after = await page.evaluate(() => {
+        const panel = document.querySelector<HTMLElement>('dialog[open] [data-panel]')!;
+        const rect = (one: Element) => one.getBoundingClientRect();
+        const [title, body] = [panel.querySelector('h2')!, panel.querySelector('[data-body]')!];
+        return {
+          over: panel.hasAttribute('data-over'), top: rect(panel).top, bottom: Math.round(rect(panel).bottom), title: rect(title).top - rect(panel).top,
+          scrolled: [panel.scrollTop, body.scrollTop], empty: rect(panel).bottom - rect(panel.lastElementChild!).bottom,
+          whole: body.scrollHeight <= body.clientHeight + 1,
+        };
+      });
+      expect(after).toMatchObject({ over: false, bottom: 894, scrolled: [0, 0] });
+      expect(after.top).toBeGreaterThanOrEqual(88);
+      expect(after.title).toBeGreaterThan(0);
+      expect(after.title).toBeLessThan(40);
+      expect(after.empty).toBeLessThan(1);
+      if (!after.whole) expect(after.top).toBe(88);
     });
   }
 
@@ -364,6 +382,27 @@ test.describe('a panel she types in', () => {
       expect(Math.round(y + height)).toBe(894);
       expect(y).toBeGreaterThanOrEqual(80);
     }
+  });
+
+  test('from one field to the next it stays where it is, though nothing says that the keyboard does', async ({ her: { page } }) => {
+    await imitateSafari(page, { standalone: true });
+    await FORMS[1]![1](page);
+    await arrived(page);
+    await page.getByLabel('Package').focus();
+    await keyboard(page, COVERED, 0, { quiet: true, says: { height: 0 } });
+    const tops = await page.evaluate(async () => {
+      const panel = document.querySelector('dialog[open] [data-panel]')!;
+      const tops: number[] = [];
+      const field = document.querySelector<HTMLElement>('dialog[open] input[autocomplete=off][enterkeyhint]')!;
+      (document.activeElement as HTMLElement).blur();
+      field.focus();
+      for (let frame = 0; frame < 20; frame += 1) {
+        tops.push(Math.round(panel.getBoundingClientRect().top));
+        await new Promise(requestAnimationFrame);
+      }
+      return tops;
+    });
+    expect(new Set(tops).size).toBe(1);
   });
 
   test('its shade reaches the strip behind the clock', async ({ her: { page } }) => {
