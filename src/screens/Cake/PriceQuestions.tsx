@@ -150,10 +150,12 @@ export function useCalm(): boolean {
   return calm;
 }
 
-function Question({ title, cake, text, yes, onYes, no, onNo, onClose }: {
+/** `more`: under the text, something to read before she decides. */
+export function Question({ title, cake, text, more, yes, onYes, no, onNo, onClose }: {
   title: string;
   cake: Cake;
   text: ReactNode;
+  more?: ReactNode;
   yes: string;
   onYes: () => void;
   no: string;
@@ -167,6 +169,7 @@ function Question({ title, cake, text, yes, onYes, no, onNo, onClose }: {
         <CakeTile cake={cake} size={64} />
         <p>{text}</p>
       </div>
+      {more}
       <Button full onClick={onYes}>{yes}</Button>
       <Button full kind="outline" onClick={onNo}>{no}</Button>
     </Sheet>

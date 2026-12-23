@@ -21,7 +21,7 @@ import { Sheet } from '../../ui/Sheet';
 import { useNewsRead, useToast } from '../../ui/Toast';
 import { useKeptText } from '../../ui/useKeptText';
 import { today } from './day';
-import { fitPoster } from './fitPoster';
+import { fitPoster, TEXT_AT } from './fitPoster';
 import styles from './Menu.module.css';
 import { MenuDetails } from './MenuDetails';
 import { MenuQuestions } from './MenuQuestions';
@@ -199,6 +199,7 @@ export function Menu() {
       )}
       <PictureSheet
         title={count === 1 ? 'Poster' : 'Posters'} open={day !== null} onClose={() => setDay(null)} of={JSON.stringify(items)}
+        textAt={TEXT_AT}
         draw={async () => {
           const fitted = await fitPoster(items);
           setShortened(fitted.shortened);

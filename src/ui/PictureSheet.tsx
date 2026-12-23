@@ -29,6 +29,8 @@ export interface PictureSheetProps {
   describe: (index: number, count: number) => string;
   /** Less room than a story needs, for a picture that is about as high as it is wide. */
   low?: boolean;
+  /** Where the text begins, as parts of the width and the height. On a phone the large view opens there, at twice the width. */
+  textAt?: readonly [x: number, y: number];
   /** Under the pictures: something she should know before she sends them. */
   note?: ReactNode;
 }
@@ -41,8 +43,10 @@ export function PictureSheet({ open, ...rest }: PictureSheetProps) {
 interface Picture { file: File; url: string; width: number; height: number }
 /** Some phones never say what became of it. After this long she can press again, in ms. */
 const NO_ANSWER = 3000;
+/** So long a picture must have been there before she can have seen it, in ms. */
+const SEEN = 250;
 
-function Pictures({ title, onClose, of, draw, name, describe, low, note }: Omit<PictureSheetProps, 'open'>) {
+function Pictures({ title, onClose, of, draw, name, describe, low, textAt, note }: Omit<PictureSheetProps, 'open'>) {
   const toast = useToast();
   const [drawn, setDrawn] = useState<{ of: string; pictures: Picture[] } | null>(null);
   /** What couldn't be drawn. */
@@ -53,6 +57,8 @@ function Pictures({ title, onClose, of, draw, name, describe, low, note }: Omit<
   const strip = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState(0);
   const again = useRef(false);
+  /** The pictures she has had time to see. Until then a tap is the second one of a double tap. */
+  const [seen, setSeen] = useState<typeof drawn>(null);
 
   useEffect(() => {
     let left = false;
@@ -75,6 +81,19 @@ function Pictures({ title, onClose, of, draw, name, describe, low, note }: Omit<
       window.clearTimeout(timer);
     };
   }, [of]);
+  useEffect(() => {
+    if (!drawn) return;
+    let left = false;
+    let timer: number | undefined;
+    const images = [...strip.current?.querySelectorAll('img') ?? []];
+    void Promise.all(images.map((image) => image.decode().catch(() => {}))).then(() => {
+      if (!left) timer = window.setTimeout(() => setSeen(drawn), SEEN);
+    });
+    return () => {
+      left = true;
+      window.clearTimeout(timer);
+    };
+  }, [drawn]);
   useEffect(() => () => drawn?.pictures.forEach(({ url }) => URL.revokeObjectURL(url)), [drawn]);
 
   if (failed === of) {
@@ -87,7 +106,8 @@ function Pictures({ title, onClose, of, draw, name, describe, low, note }: Omit<
 
   const pictures = drawn?.pictures;
   /** What she sees is what is true now. */
-  const ready = drawn?.of === of;
+  const isNow = drawn?.of === of;
+  const ready = isNow && seen === drawn;
   const count = pictures?.length ?? 0;
   const here = Math.min(at, Math.max(0, count - 1));
   const shown = pictures?.[here];
@@ -129,7 +149,7 @@ function Pictures({ title, onClose, of, draw, name, describe, low, note }: Omit<
     setAt(away.indexOf(Math.min(...away)));
   };
 
-  // Neither can be used before the picture is there, so a tap on them is always meant.
+  // Neither can be used before she has seen the picture, so a tap on them is always meant.
   const buttons = (
     <>
       {/* Quiet beside Share, and the main button where nothing can be shared. */}
@@ -147,7 +167,7 @@ function Pictures({ title, onClose, of, draw, name, describe, low, note }: Omit<
   return (
     <Sheet title={title} open onClose={onClose} footer={buttons}>
       <div className={[styles.pictures, low && styles.low, count > 1 && styles.several, note && styles.noted].filter(Boolean).join(' ')}>
-        <div className={styles.stage} aria-busy={!ready || undefined}>
+        <div className={styles.stage} aria-busy={!isNow || undefined}>
           {pictures ? (
             <div ref={strip} className={styles.strip} onScroll={look}
               {...(count > 1 && { role: 'group', 'aria-label': 'Pictures', tabIndex: 0 })}>
@@ -172,7 +192,7 @@ function Pictures({ title, onClose, of, draw, name, describe, low, note }: Omit<
         )}
         {note && <p className={styles.note}>{note}</p>}
       </div>
-      {large && shown && <LargePicture url={shown.url} name={describe(here, count)} onClose={() => setLarge(false)} />}
+      {large && shown && <LargePicture {...shown} name={describe(here, count)} textAt={textAt} onClose={() => setLarge(false)} />}
     </Sheet>
   );
 }
