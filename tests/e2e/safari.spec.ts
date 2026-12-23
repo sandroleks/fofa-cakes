@@ -237,3 +237,35 @@ test('a panel rises to its place and stays there: the field that gets the focus 
   expect(seen[0]!.top).toBeGreaterThan(place + 50);
   expect(Math.min(...seen.map(({ top }) => top))).toBeGreaterThanOrEqual(place - 1);
 });
+
+test('the keyboard comes while the panel rises, and neither makes it jump', async ({ page }) => {
+  await imitateSafari(page);
+  await page.goto('http://localhost:' + (Number(process.env.E2E_PORT ?? 5174) + 1) + '/long');
+  await button(page, 'Add item').tap();
+  const panel = dialog(page).locator('[data-panel]');
+  await expect(panel).toBeVisible();
+  // Half way up, for as long as the keyboard takes here.
+  await page.evaluate(() => document.getAnimations().forEach((animation) => {
+    animation.pause();
+    animation.currentTime = 100;
+  }));
+  const top = () => panel.evaluate((element) => element.getBoundingClientRect().top);
+  const before = await top();
+  await page.getByLabel('Field 1').focus();
+  // Every movement that begins from here on waits where it begins.
+  await page.evaluate(() => {
+    const { animate } = Element.prototype;
+    Element.prototype.animate = function held(...how) {
+      const animation = animate.apply(this, how);
+      animation.pause();
+      return animation;
+    };
+  });
+  await keyboard(page, 409, 60);
+  expect(Math.abs(await top() - before)).toBeLessThan(2);
+  await page.evaluate(() => document.getAnimations().forEach((animation) => animation.finish()));
+  const { bottom, top: edge } = await seen(page);
+  const at = (await panel.boundingBox())!;
+  expect(at.y).toBeGreaterThanOrEqual(edge);
+  expect(at.y + at.height).toBeLessThanOrEqual(bottom);
+});

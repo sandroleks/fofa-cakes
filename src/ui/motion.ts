@@ -19,6 +19,10 @@ export const track = (element: Element, from: Keyframe, to: Keyframe, ms: number
 export const arrive = (element: Element, from: string): Animation =>
   track(element, { transform: from }, { transform: 'none' }, time('small'));
 
+/** On top of whatever else moves it now: from `by` px below its place. */
+export const glide = (element: Element, by: number): Animation =>
+  element.animate([{ transform: `translateY(${by}px)` }, { transform: 'translateY(0)' }], { duration: time('small'), easing: read('--ease'), composite: 'add' });
+
 /** Straight to nothing, in the time of a touch. */
 export const fadeOut = (element: Element, ms = time('touch')): Animation =>
   element.animate([{}, { opacity: 0 }], { duration: ms, fill: 'forwards' });
