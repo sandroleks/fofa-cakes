@@ -122,8 +122,8 @@ test.describe('a panel follows the part of the screen that is left', () => {
     expect(bottom - buttons.bottom).toBeLessThan(20);
   });
 
-  test('where the page itself gets smaller, as on Android, nothing is added', async ({ her: { page } }, info) => {
-    test.skip(info.project.name !== 'phone', 'an Android phone');
+  test('where the page itself gets smaller, as on Android, nothing is added', async ({ her: { page }, browserName }) => {
+    test.skip(browserName !== 'chromium', 'an Android phone');
     await open(page);
     await page.setViewportSize({ width: 440, height: 485 });
     await page.waitForTimeout(250);

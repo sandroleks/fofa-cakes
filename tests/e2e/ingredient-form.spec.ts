@@ -450,9 +450,9 @@ test.describe('the form', () => {
   });
 
   for (const height of [330, 404]) {
-    test(`with the keyboard open on a small phone, name, price, package, unit and the price per kilo are in sight (${height})`, async ({ her: { page, client } }, info) => {
+    test(`with the keyboard open on a small phone, name, price, package, unit and the price per kilo are in sight (${height})`, async ({ her: { page, client }, browserName }) => {
       // Safari's address needs some of an iPhone's screen.
-      const seen = height + (info.project.name === 'iphone' ? 40 : 0);
+      const seen = height + (browserName === 'webkit' ? 40 : 0);
       await page.setViewportSize({ width: 360, height: 640 });
       await open(page, client, 'Several');
       await field(page, 'Ingredient').fill('Fermento');

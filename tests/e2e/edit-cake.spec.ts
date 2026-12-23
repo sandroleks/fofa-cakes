@@ -1373,9 +1373,9 @@ test.describe('on a phone', () => {
     expect((await loadWorkspace(client)).cakes.map(({ name }) => name)).toEqual([CAKE, 'Evening cake', 'Second cake']);
   });
 
-  test('on a small phone with the keyboard: the row she added, the search and four matches', async ({ her: { page, client } }, info) => {
+  test('on a small phone with the keyboard: the row she added, the search and four matches', async ({ her: { page, client }, browserName }) => {
     // Safari's address needs some of an iPhone's screen.
-    const height = info.project.name === 'iphone' ? 380 : 340;
+    const height = browserName === 'webkit' ? 380 : 340;
     await entering(page, client, [360, height + 300]);
     await page.keyboard.type('a');
     await expect(options(page).nth(3)).toBeVisible();
