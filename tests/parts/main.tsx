@@ -23,6 +23,8 @@ import { IconTile } from '../../src/ui/IconTile';
 import { Nav } from '../../src/ui/Nav';
 import { NumberField } from '../../src/ui/NumberField';
 import { useOpened } from '../../src/ui/opened';
+import { Segments } from '../../src/screens/EditCake/Segments';
+import { Switch as OnOff } from '../../src/screens/Menu/Switch';
 import { Page } from '../../src/ui/Page';
 import { SearchField } from '../../src/ui/SearchField';
 import { Sheet } from '../../src/ui/Sheet';
@@ -296,6 +298,23 @@ function Extras() {
   );
 }
 
+/** Controls whose thumb moves. */
+function Controls() {
+  const [on, setOn] = useState(false);
+  const [type, setType] = useState('Cheesecake');
+  const types = ['Cheesecake', 'Cake', 'Dessert'].map((text) => ({ value: text, text }));
+  return (
+    <Page title="Controls" pink edge>
+      <Card large>
+        <Segments label="Type" options={types} value={type} onChange={setType} />
+        <OnOff label="On the menu" on={on} onChange={(next) => { log.push(`${next}`); setOn(next); }} />
+        <OnOff label="Refused" on={false} onChange={() => { log.push('refused'); }} />
+        <OnOff label="Locked" on={false} disabled onChange={() => { log.push('locked'); }} />
+      </Card>
+    </Page>
+  );
+}
+
 function Parts() {
   const [, navigate] = useLocation();
   const back = useBack('/');
@@ -344,6 +363,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/menu"><Long main title="Menu list" /></Route>
           <Route path="/extras" component={Extras} />
           <Route path="/fields" component={Fields} />
+          <Route path="/controls" component={Controls} />
           <Route path="/titled/:title">{({ title }) => <Titled title={decodeURIComponent(title!)} />}</Route>
           <Route path="/cards"><div className="inset"><Cards /></div></Route>
           <Route path="/over" component={Over} />

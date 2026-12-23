@@ -39,10 +39,10 @@
   content: '';
 }
 .cake, .left, .right { position: absolute; z-index: 1; height: auto; }
-.cake { bottom: calc(var(--arch) * -0.03); left: 50%; width: calc(var(--arch) * 1.04); margin-left: calc(var(--arch) * -0.52); animation: rise 500ms 60ms cubic-bezier(0.05, 0.7, 0.1, 1) backwards; }
+.cake { bottom: calc(var(--arch) * -0.03); left: 50%; width: calc(var(--arch) * 1.04); margin-left: calc(var(--arch) * -0.52); animation: rise var(--time-panel) var(--ease) backwards; }
 .left, .right { bottom: calc(var(--arch) * 0.03); width: calc(var(--arch) * 0.56); }
-.left { left: calc(50% - var(--arch) * 0.8); animation: rise 500ms 130ms cubic-bezier(0.05, 0.7, 0.1, 1) backwards; }
-.right { right: calc(50% - var(--arch) * 0.8); animation: rise 500ms 200ms cubic-bezier(0.05, 0.7, 0.1, 1) backwards; }
+.left { left: calc(50% - var(--arch) * 0.8); animation: rise var(--time-panel) 50ms var(--ease) backwards; }
+.right { right: calc(50% - var(--arch) * 0.8); animation: rise var(--time-panel) 100ms var(--ease) backwards; }
 @keyframes rise { from { opacity: 0; transform: translateY(22px); } }
 
 .words {

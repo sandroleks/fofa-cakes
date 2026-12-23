@@ -292,3 +292,132 @@ test.describe('messages', () => {
     await movement.go();
   });
 });
+
+test.describe('controls', () => {
+  const log = (page: Page) => page.evaluate(() => (window as unknown as { log: string[] }).log);
+  const control = (page: Page, name: string) => page.getByRole('switch', { name });
+  const knob = (page: Page, name: string) => control(page, name).locator('span span');
+
+  test.beforeEach(async ({ page }) => {
+    await page.goto(`${PARTS}/controls`);
+    await expect(control(page, 'On the menu')).toBeVisible();
+  });
+
+  test('the thumb of a switch slides for 200 ms', async ({ page }) => {
+    const movement = await hold(page);
+    await control(page, 'On the menu').tap();
+    const slides = (await movement.begun()).filter(({ moves }) => moves);
+    expect(slides.map(({ name, duration }) => [name, duration])).toEqual([['transform', 200]]);
+    await expect(control(page, 'On the menu')).toBeChecked();
+    // Again while it slides: that counts too.
+    await control(page, 'On the menu').tap();
+    await expect(control(page, 'On the menu')).not.toBeChecked();
+    expect(await log(page)).toEqual(['true', 'false']);
+    await movement.go();
+  });
+
+  test('a switch follows the finger, and the nearer side wins', async ({ page }) => {
+    const it = control(page, 'On the menu');
+    const rest = await box(knob(page, 'On the menu'));
+    await finger(page, it, steps(8, 0), { lift: false });
+    expect((await box(knob(page, 'On the menu'))).x - rest.x).toBeGreaterThan(5);
+    await expect(it).not.toBeChecked();
+    await page.mouse.up();
+    // Less than half of the way: back.
+    await expect(it).not.toBeChecked();
+    await expect.poll(async () => (await box(knob(page, 'On the menu'))).x).toBeCloseTo(rest.x, 0);
+    await finger(page, it, steps(16, 0));
+    await expect(it).toBeChecked();
+    // On, and pulled further that way: it stays on.
+    await finger(page, it, steps(30, 0));
+    await expect(it).toBeChecked();
+    await finger(page, it, steps(-30, 0));
+    await expect(it).not.toBeChecked();
+    expect(await log(page)).toEqual(['true', 'false']);
+  });
+
+  test('one that can’t be switched on goes back, and a locked one doesn’t move', async ({ page }) => {
+    const rest = await box(knob(page, 'Refused'));
+    await finger(page, control(page, 'Refused'), steps(20, 0));
+    expect(await log(page)).toEqual(['refused']);
+    await expect.poll(async () => (await box(knob(page, 'Refused'))).x).toBeCloseTo(rest.x, 0);
+    const locked = await box(knob(page, 'Locked'));
+    await finger(page, control(page, 'Locked'), steps(20, 0), { lift: false });
+    expect((await box(knob(page, 'Locked'))).x).toBe(locked.x);
+    await page.mouse.up();
+    expect(await log(page)).toEqual(['refused']);
+  });
+
+  test('the white place slides to the type she chooses', async ({ page }) => {
+    const movement = await hold(page);
+    const chosen = () => page.getByRole('group', { name: 'Type' }).locator('[aria-hidden]');
+    const place = (name: string) => box(button(page, name));
+    expect((await box(chosen())).x).toBeCloseTo((await place('Cheesecake')).x, 0);
+    await button(page, 'Dessert').tap();
+    const slides = (await movement.begun()).filter(({ moves }) => moves);
+    expect(slides.map(({ name, duration }) => [name, duration])).toEqual([['transform', 200]]);
+    await movement.go();
+    // To a pixel: the engines round the thirds differently.
+    const off = async (side: 'x' | 'width') => Math.abs((await box(chosen()))[side] - (await place('Dessert'))[side]);
+    await expect.poll(() => off('x')).toBeLessThan(1);
+    expect(await off('width')).toBeLessThan(1);
+  });
+
+  test('every type fits its place at 360 px', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.evaluate(() => document.fonts.ready);
+    for (const name of ['Cheesecake', 'Cake', 'Dessert']) {
+      await button(page, name).tap();
+      const [inside, room] = await button(page, name).evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return [range.getBoundingClientRect().width, element.getBoundingClientRect().width];
+      });
+      expect(inside, name).toBeLessThanOrEqual(room! - 4);
+    }
+  });
+
+  test('a press changes the colour, and no word moves', async ({ page }) => {
+    for (const [path, name] of [['/extras', 'Primary one'], ['/extras', 'Quiet one'], ['/cards', 'A card button']]) {
+      await page.goto(`${PARTS}${path}`);
+      const target = page.getByRole('button', { name: name! });
+      await target.scrollIntoViewIfNeeded();
+      const before = await box(target);
+      await page.mouse.move(...await middle(target));
+      await page.mouse.down();
+      const look = () => target.evaluate((element) => {
+        const { filter, backgroundColor, transform } = getComputedStyle(element);
+        return { colour: `${filter} ${backgroundColor}`, transform };
+      });
+      const pressed = await look();
+      expect(pressed.transform).toBe('none');
+      expect(await box(target)).toEqual(before);
+      await page.mouse.move(1, 1);
+      await page.mouse.up();
+      await expect.poll(async () => (await look()).colour).not.toBe(pressed.colour);
+    }
+  });
+
+  test('with reduced motion nothing slides', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const rest = await box(knob(page, 'On the menu'));
+    await control(page, 'On the menu').tap();
+    expect((await box(knob(page, 'On the menu'))).x - rest.x).toBeGreaterThan(10);
+  });
+});
+
+test('with reduced motion, “Loading…” still waits 400 ms', async ({ her: { page } }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/settings');
+  await expect(h1(page, 'Settings')).toBeVisible();
+  let answer = () => {};
+  const asked = new Promise<void>((done) => { answer = done; });
+  await page.route('**/rest/v1/cakes*', async (route) => { await asked; await route.continue().catch(() => {}); });
+  const movement = await hold(page);
+  await page.getByRole('link', { name: /Recently deleted/ }).tap();
+  await expect.poll(async () => (await movement.held()).filter(({ delay }) => delay === 400)).toHaveLength(1);
+  await expect(page.getByText('Loading…')).toBeHidden();
+  await movement.go();
+  await expect(page.getByText('Loading…')).toBeVisible();
+  answer();
+});

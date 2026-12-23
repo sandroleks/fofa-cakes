@@ -56,7 +56,7 @@
 .slide:first-child:not(:only-child) { margin-left: max(16px, 50% - var(--height) * 9 / 32); }
 .slide:last-child:not(:only-child) { margin-right: max(16px, 50% - var(--height) * 9 / 32); }
 .closer { position: absolute; inset: 0; padding: 0; border: 0; background: none; cursor: zoom-in; }
-.closer:active:not(:disabled) { filter: none; transform: none; }
+.closer:active:not(:disabled) { filter: none; }
 .closer > span {
   position: absolute;
   right: 8px;

@@ -23,8 +23,9 @@ button, input, select, textarea { font: inherit; color: inherit; font-variant-nu
 button { cursor: pointer; }
 button:disabled { cursor: default; }
 
-/* Everything tappable answers at once. */
-:where(button:not(:disabled), a[href], summary):active { filter: brightness(0.88); transform: scale(0.97); }
+/* Everything tappable answers at once, by its colour alone: its words stay where they are. */
+:where(button, a[href], summary) { transition: filter var(--time-touch) linear; }
+:where(button:not(:disabled), a[href], summary):active { filter: brightness(0.88); transition-duration: 0ms; }
 input[type='file']:not(:disabled)::file-selector-button:active { background: var(--pink); }
 a:not([class]):active { background: var(--line); }
 a { color: var(--accent); }

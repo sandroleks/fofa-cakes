@@ -7,7 +7,7 @@
 
 .bar { display: flex; height: 6px; margin-top: 10px; border-radius: 3px; background: var(--line); }
 .bar[data-share] { background: none; }
-.bar > span { flex-basis: 0; min-width: 0; border-radius: 3px; transition: flex-grow 200ms ease-out; }
+.bar > span { flex-basis: 0; min-width: 0; border-radius: 3px; }
 .cost { background: var(--cost); }
 .kept { background: var(--keep); }
 

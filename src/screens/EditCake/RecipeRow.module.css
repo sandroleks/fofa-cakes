@@ -39,7 +39,7 @@
 /* The whole row opens it. */
 .amount:not(.alone)::after { content: ''; position: absolute; inset: 0; border-radius: 20px; }
 .row:has(.amount:active) { background: var(--pale); }
-.amount:active { filter: none; transform: none; background: var(--pink); }
+.amount:active { filter: none; background: var(--pink); }
 .none, .alone { color: var(--accent); }
 
 .edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }

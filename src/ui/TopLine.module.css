@@ -19,7 +19,7 @@
   font-weight: 600;
   line-height: 1.15;
   text-align: left;
-  animation: fade 150ms ease-out;
+  animation: fade var(--time-touch) linear;
 }
 .line > svg { flex: none; color: var(--muted); }
 .line:active { background: var(--pink); }

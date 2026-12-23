@@ -15,7 +15,7 @@
   text-align: left;
   text-decoration: none;
 }
-button.row:active:not(:disabled), a.row:active, label.row:active { background: var(--pale); filter: none; transform: none; }
+button.row:active:not(:disabled), a.row:active, label.row:active { background: var(--pale); filter: none; }
 @media (hover: hover) {
   button.row:hover:not(:disabled), a.row:hover, label.row:hover { background: var(--pale); }
 }

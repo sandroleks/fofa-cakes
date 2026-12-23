@@ -10,7 +10,7 @@
   background: var(--text);
   color: var(--page);
   box-shadow: 0 -8px 24px -12px rgb(58 15 34 / 0.45);
-  transition: background-color 200ms ease-out, color 200ms ease-out;
+  transition: background-color var(--time-small) linear, color var(--time-small) linear;
   /* In the place of the navigation, which is away on this page. */
   view-transition-name: nav;
 }

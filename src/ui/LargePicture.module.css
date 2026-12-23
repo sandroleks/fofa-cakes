@@ -10,7 +10,7 @@
   border: 0;
   overflow: hidden;
   background: var(--tint-pink);
-  animation: come 150ms ease-out;
+  animation: come var(--time-touch) linear;
 }
 .large::backdrop { background: var(--tint-pink); }
 @keyframes come { from { opacity: 0; } }
