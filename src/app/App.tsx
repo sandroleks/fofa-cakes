@@ -23,7 +23,7 @@ import { useUndoOffered } from '../ui/Toast';
 import { TopLine, useTopLinePlace } from '../ui/TopLine';
 import { useInField } from '../ui/typing';
 import styles from './App.module.css';
-import { keepCopy, returnToPlace, started, update, useNewVersion } from './newVersion';
+import { haveFonts, keepCopy, returnToPlace, started, update, useNewVersion } from './newVersion';
 import { useOldest } from './oldest';
 import { Cake, Deleted, EditCake, loadTheRest, Menu, Pantry, RestoreAgain, Settings } from './parts';
 import { takeReturn } from './returning';
@@ -108,7 +108,7 @@ function Welcome({ returnedError }: { returnedError: boolean }) {
 /** What the first screen didn't need: the other screens, and then the copy for starting without a connection. */
 function afterStart() {
   started();
-  void loadTheRest().then(keepCopy);
+  void loadTheRest().then(keepCopy).then(haveFonts);
 }
 
 /** Signed in, with nothing of hers to show. */

@@ -45,6 +45,9 @@ export default defineConfig({
       },
     }),
   ],
+  // All styles in one file. When the ones of a screen are still coming, Safari doesn't know the fonts
+  // that posters are drawn with, and drawing fails.
+  build: { cssCodeSplit: false },
   test: {
     projects: [
       { test: { name: 'unit', include: ['tests/{domain,import,data}/**/*.test.ts'] } },

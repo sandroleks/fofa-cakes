@@ -94,8 +94,12 @@ test.describe('without a connection', () => {
     await online.close();
   });
 
-  test('the signal goes right after the first look: a poster still works', async ({ her: { page, client }, site, context }) => {
+  test('the signal goes right after the first look: a poster still works', async ({ her: { page, client }, site, context }, info) => {
     await visit(page, client, site);
+    // In Safari they are loaded right after the copy is made.
+    if (info.project.name === 'iphone') {
+      await expect.poll(() => page.evaluate(() => [...document.fonts].filter(({ family, status }) => family.includes('Plex') && status === 'loaded').length)).toBe(9);
+    }
     await context.setOffline(true);
     await tab(page, 'Menu').tap();
     await page.getByRole('button', { name: /^Make/ }).tap();

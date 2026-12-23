@@ -13,10 +13,13 @@ import type { Page } from '@playwright/test';
  */
 export async function imitateSafari(page: Page, { standalone = false } = {}): Promise<void> {
   await page.route('**/*.css', async (route) => {
-    const response = await route.fetch();
-    const body = (await response.text()).replaceAll(/\(-webkit-touch-callout:\s*none\)/g, '(color: red)');
+    const response = await route.fetch().catch(() => null);
+    const text = await response?.text().catch(() => null);
+    // The other screens still come quietly while a test ends.
+    if (!response || text == null) return;
+    const body = text.replaceAll(/\(-webkit-touch-callout:\s*none\)/g, '(color: red)');
     // An older Safari, too: it leaves out what it doesn't know.
-    await route.fulfill({ response, body: body.replaceAll(/field-sizing:\s*content;?/g, '') });
+    await route.fulfill({ response, body: body.replaceAll(/field-sizing:\s*content;?/g, '') }).catch(() => {});
   });
   await page.addInitScript(({ standalone }) => {
     const real = window.visualViewport!;

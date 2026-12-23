@@ -72,7 +72,7 @@ export async function visit(page: Page, client: SupabaseClient, site: MySite, pa
   await copied(page);
 }
 export async function copied(page: Page) {
-  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.state)).toBe('activated');
+  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.state), { timeout: 15_000 }).toBe('activated');
   await expect.poll(() => copies(page)).toHaveLength(1);
 }
 

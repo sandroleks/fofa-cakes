@@ -69,17 +69,7 @@ declare global {
   }
 }
 
-/**
- * The styles that name the fonts of posters and tickets come with the screens that draw them; the fonts
- * themselves are still loaded only for a picture (artwork/canvas.ts). In Safari a font can't be asked for
- * in the same moment as its styles arrive: every other first poster failed there.
- */
-const fonts = () => Promise.all([
-  import('@fontsource-variable/fraunces/opsz.css'), import('@fontsource/ibm-plex-mono/400.css'),
-  import('@fontsource/ibm-plex-mono/500.css'), import('@fontsource/ibm-plex-mono/600.css'),
-]).catch(() => {});
-
-export const Cake = part(() => Promise.all([import('../screens/Cake/Cake'), fonts()]).then(([file]) => file.Cake), ({ id }) => ({
+export const Cake = part(() => import('../screens/Cake/Cake').then((file) => file.Cake), ({ id }) => ({
   title: useWorkspace().cakes.find((cake) => cake.id === id)?.name ?? 'Cake', back: '/',
 }));
 export const EditCake = part(() => import('../screens/EditCake/EditCake').then((file) => file.EditCake), ({ id }) => ({
@@ -88,7 +78,7 @@ export const EditCake = part(() => import('../screens/EditCake/EditCake').then((
 }));
 export const Pantry = part(() => import('../screens/Pantry/Pantry').then((file) => file.Pantry),
   () => ({ title: 'Pantry', main: true, wide: true, edge: true }));
-export const Menu = part(() => Promise.all([import('../screens/Menu/Menu'), fonts()]).then(([file]) => file.Menu),
+export const Menu = part(() => import('../screens/Menu/Menu').then((file) => file.Menu),
   () => ({ title: 'Menu', main: true, wide: true, edge: true }));
 export const Settings = part(() => import('../screens/Settings/Settings').then((file) => file.Settings),
   () => ({ title: 'Settings', back: '/', edge: true }));

@@ -91,6 +91,20 @@ export async function keepCopy(): Promise<void> {
   });
 }
 
+/**
+ * For the rest of a first visit. Safari asks the network for the fonts of that page to its end, and not
+ * the worker that has come meanwhile. So the ones for posters and tickets are loaded while there is a
+ * connection. From the second start on, the worker has them.
+ */
+export async function haveFonts(): Promise<void> {
+  if (!registration || navigator.serviceWorker.controller) return;
+  await new Promise((resolve) => { navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }); });
+  // A letter of each alphabet in the copy (vite.config.ts).
+  for (const font of ['1em "DM Serif Display"', '1em "Fraunces Variable"', '400 1em "IBM Plex Mono"', '500 1em "IBM Plex Mono"', '600 1em "IBM Plex Mono"']) {
+    await document.fonts.load(font, 'aāя').catch(() => {});
+  }
+}
+
 /** True once a new version is on the phone and waits. */
 export const useNewVersion = (): boolean => useSyncExternalStore((listener) => {
   listeners.add(listener);
