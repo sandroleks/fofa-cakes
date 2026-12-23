@@ -160,3 +160,28 @@ test.describe('the page follows it too', () => {
     expect((await page.locator('[data-totals]').boundingBox())!.y).toBeGreaterThan(700);
   });
 });
+
+test('a panel rises to its place and stays there: the field that gets the focus doesn’t push it', async ({ her: { page } }) => {
+  await page.goto('/pantry');
+  await button(page, 'Add ingredient').first().waitFor();
+  await page.evaluate(() => {
+    const seen: { top: number; scrolled: number }[] = [];
+    Object.assign(window, { seen });
+    const look = () => {
+      const panel = document.querySelector('dialog[open] [data-panel]');
+      if (panel) seen.push({ top: panel.getBoundingClientRect().top, scrolled: panel.parentElement!.scrollTop });
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await button(page, 'Add ingredient').first().tap();
+  await expect(dialog(page).getByRole('textbox').first()).toBeFocused();
+  await page.waitForTimeout(500);
+  const seen = await page.evaluate(() => (window as unknown as { seen: { top: number; scrolled: number }[] }).seen);
+  const place = seen.at(-1)!.top;
+  expect(seen.length).toBeGreaterThan(5);
+  expect(Math.max(...seen.map(({ scrolled }) => scrolled))).toBe(0);
+  // From below, and never past its place.
+  expect(seen[0]!.top).toBeGreaterThan(place + 50);
+  expect(Math.min(...seen.map(({ top }) => top))).toBeGreaterThanOrEqual(place - 1);
+});
