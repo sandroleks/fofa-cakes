@@ -20,6 +20,7 @@ import { SearchField } from '../../ui/SearchField';
 import { Sheet } from '../../ui/Sheet';
 import { useNewsRead, useToast } from '../../ui/Toast';
 import { useKeptText } from '../../ui/useKeptText';
+import { useWide } from '../../ui/wide';
 import { today } from './day';
 import { fitPoster, TEXT_AT } from './fitPoster';
 import styles from './Menu.module.css';
@@ -53,6 +54,8 @@ export function Menu() {
   /** The cakes whose text had to be cut for them. */
   const [shortened, setShortened] = useState<string[]>([]);
   const newsRead = useNewsRead();
+  /** The poster and what belongs to it stand beside the cakes, always in sight. */
+  const wide = useWide();
   const [, navigate] = useLocation();
   /** Nothing was on the menu when she came. Decided once: a card that comes or goes would move the switches under her finger. */
   const [began, setBegan] = useState<boolean | null>(null);
@@ -150,40 +153,56 @@ export function Menu() {
       <MenuQuestions wait={open !== null || gone !== null || day !== null} />
     </>
   );
+  const makeButton = (
+    <Button icon={Image} full={wide} className={styles.make} onClick={make}>{count === 0 ? 'Make posters' : `Make ${count} ${count === 1 ? 'poster' : 'posters'}`}</Button>
+  );
+  const howMany = <>{chosen.length} of {cakes.length} {cakes.length === 1 ? 'cake' : 'cakes'} on the menu</>;
+  const hint = began === false && !cakes.some(({ weightLabel, description }) => weightLabel || description) && 'Tap a cake to add its weight.';
   if (cakes.length === 0) return <Page title="Menu" pink main wide edge><Empty />{asked}</Page>;
   return (
     <Page
       title="Menu" pink main wide
-      actions={<Button icon={Image} className={styles.make} onClick={make}>{count === 0 ? 'Make posters' : `Make ${count} ${count === 1 ? 'poster' : 'posters'}`}</Button>}
-      tools={(
+      actions={!wide && makeButton}
+      tools={!wide && (
         <div className={styles.count}>
-          <p>{chosen.length} of {cakes.length} {cakes.length === 1 ? 'cake' : 'cakes'} on the menu</p>
-          {began === false && !cakes.some(({ weightLabel, description }) => weightLabel || description) && <p>Tap a cake to add its weight.</p>}
+          <p>{howMany}</p>
+          {hint && <p>{hint}</p>}
         </div>
       )}
       edge={search ? <div className={styles.search}>{search}</div> : true}
     >
-      {began && <FirstStep chosen={chosen.length} />}
-      <div className={styles.cards}>
-        <CardList>
-          {found.map((cake) => (
-            <Row
-              key={cake.id} cake={cake} query={text} price={hasPrice(cake) ? eur(costOf(cake).price) : null}
-              unsaved={refused.has(cake.id)}
-              // What she has begun without a connection she can take back.
-              locked={offline && cake.after === undefined}
-              onOpen={() => show(cake)} onFlip={(on) => press(cake, on)}
-            />
-          ))}
-        </CardList>
-      </div>
-      <div role="status">
-        {found.length === 0 && (
-          <div className={styles.none}>
-            <CakePicture cake={{ name: '', type: 'cake' }} size={132} />
-            <p>No cake matches “{text}”.</p>
-            <Button kind="outline" onClick={() => setQuery('')}>Show all</Button>
-          </div>
+      {began && !wide && <FirstStep chosen={chosen.length} />}
+      <div className={styles.sides}>
+        <div className={styles.cards}>
+          <CardList>
+            {found.map((cake) => (
+              <Row
+                key={cake.id} cake={cake} query={text} price={hasPrice(cake) ? eur(costOf(cake).price) : null}
+                unsaved={refused.has(cake.id)}
+                // What she has begun without a connection she can take back.
+                locked={offline && cake.after === undefined}
+                onOpen={() => show(cake)} onFlip={(on) => press(cake, on)}
+              />
+            ))}
+          </CardList>
+        </div>
+        <div role="status">
+          {found.length === 0 && (
+            <div className={styles.none}>
+              <CakePicture cake={{ name: '', type: 'cake' }} size={132} />
+              <p>No cake matches “{text}”.</p>
+              <Button kind="outline" onClick={() => setQuery('')}>Show all</Button>
+            </div>
+          )}
+        </div>
+        {wide && (
+          <Card large className={styles.aside}>
+            <PosterPicture className={styles.poster} />
+            <h2>{chosen.length === 0 ? 'Your menu is empty' : 'Your menu'}</h2>
+            <p><b>{howMany}</b></p>
+            <p>{chosen.length === 0 ? 'Switch on the cakes you sell now.' : hint || 'Tap a cake to change its weight and description.'}</p>
+            {makeButton}
+          </Card>
         )}
       </div>
 

@@ -58,3 +58,20 @@
 .stage svg:last-child { width: 46%; max-width: 150px; margin-left: -28px; }
 .empty h2 { font-size: 22px; font-weight: 700; }
 .empty p { margin-bottom: 12px; color: var(--muted); text-wrap: balance; }
+
+/* On a computer: the cakes on the left, and on the right the poster they go on. */
+.sides { display: contents; }
+@media (min-width: 1024px) {
+  .sides { --cards-across: 1; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 0 28px; align-items: start; }
+  .sides > * { grid-column: 1; }
+  .sides > .aside { grid-area: 1 / 2 / span 2; margin: 6px -4px 0 0; }
+}
+@media (min-width: 1024px) and (min-height: 520px) {
+  .sides > .aside { position: sticky; top: 76px; }
+}
+.aside { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.aside .poster { width: 120px; margin-bottom: 10px; }
+.aside h2 { font-size: 20px; font-weight: 700; line-height: 1.25; text-wrap: balance; }
+.aside p { color: var(--muted); line-height: 1.35; text-wrap: balance; }
+.aside b { color: var(--text); font-weight: 600; }
+.aside button { margin-top: 14px; }
