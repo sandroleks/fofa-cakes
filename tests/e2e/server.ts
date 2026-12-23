@@ -22,8 +22,9 @@ export interface Site {
   cut?: string;
   /** These never answer. */
   silent?: string;
-  /** These answer after two seconds. */
+  /** These answer after two seconds, or after `slowBy` ms. */
   slow?: string;
+  slowBy?: number;
   /** A page instead of the file, as a careless server answers. */
   wrong?: string;
   /** The sign-in page of a hotel's Wi-Fi, with status 200. */
@@ -105,7 +106,7 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
   if (pathname === '/__site') return void tell(site, request, response);
   site.asked.push(pathname);
   if (matches(site.silent, pathname)) return;
-  if (matches(site.slow, pathname)) await new Promise((resolve) => setTimeout(resolve, 2000));
+  if (matches(site.slow, pathname)) await new Promise((resolve) => setTimeout(resolve, site.slowBy ?? 2000));
   if (matches(site.hotel, pathname)) return void response.writeHead(200, { 'content-type': 'text/html' }).end('<h1>Welcome to our Wi-Fi</h1>');
   if (matches(site.error, pathname)) return void response.writeHead(500, { 'content-type': 'text/html' }).end('<h1>Out of order</h1>');
   if (matches(site.redirect, pathname)) {

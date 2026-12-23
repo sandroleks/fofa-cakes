@@ -617,7 +617,8 @@ test.describe('a version that is too old for the database', () => {
   }
 
   test('is stopped within the day, too, and what waits stays kept', async ({ her: { page, client }, site, context }) => {
-    await comesBack(page, client, site, context, CHANGED, 1);
+    // The answer isn't there yet when her sign-in is: Fofa waits a moment for it.
+    await comesBack(page, client, site, context, { ...CHANGED, slow: '/oldest', slowBy: 700 }, 1);
     await expect(page.getByRole('alert')).toContainText(TOO_OLD);
     await page.waitForTimeout(1500);
     expect(await priceOf(client)).toBe(null);
@@ -627,7 +628,9 @@ test.describe('a version that is too old for the database', () => {
     await expect.poll(() => priceOf(client)).toBe(55);
   });
 
-  for (const [what, trouble] of [['hangs', { silent: '^/$' }], ['is out of order', { error: '^/$' }]] as const) {
+  for (const [what, trouble] of [
+    ['hangs', { silent: '^/$' }], ['is out of order', { error: '^/$' }], ['doesn’t answer to anything any more', { silent: '^/(oldest\\.json)?$' }],
+  ] as const) {
     test(`never saves, also when the server ${what} right after “Update”`, async ({ her: { page, client }, site, context }) => {
       test.slow();
       await comesBack(page, client, site, context, CHANGED);
@@ -639,8 +642,10 @@ test.describe('a version that is too old for the database', () => {
       await page.waitForTimeout(9000);
       expect(await isNew(page)).toBe(false);
       expect(await priceOf(client)).toBe(null);
-      await expect(page.getByRole('alert')).toContainText(TOO_OLD);
-      await site.set({ release: 'next', oldest: 50 });
+      await site.set(CHANGED);
+      // It has heard that already, or it asks again by itself.
+      await expect(page.getByRole('alert').filter({ hasText: TOO_OLD })).toBeVisible({ timeout: 35_000 });
+      expect(await priceOf(client)).toBe(null);
       await button(page, 'Update').tap();
       await expect.poll(() => isNew(page).catch(() => false), { timeout: 15_000 }).toBe(true);
       await expect.poll(() => priceOf(client), { timeout: 15_000 }).toBe(55);
