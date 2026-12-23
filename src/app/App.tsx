@@ -7,27 +7,24 @@ import {
   StoreProvider, useAccount, useConnection, useProblems, useSave, useSaveState, useSignOut, useWho, useWorkspace,
   type Fallback, type Report, type Timing,
 } from '../data/store';
-import { Cake } from '../screens/Cake/Cake';
 import { PriceQuestions } from '../screens/Cake/PriceQuestions';
 import { PricesProvider, usePrices } from '../screens/Cake/prices';
 import { Cakes } from '../screens/Cakes/Cakes';
-import { Menu } from '../screens/Menu/Menu';
-import { Pantry } from '../screens/Pantry/Pantry';
-import { EditCake } from '../screens/EditCake/EditCake';
 import { showDraft } from '../screens/EditCake/opening';
 import { dropLastLetters } from '../screens/EditCake/useDraft';
-import { Deleted } from '../screens/Settings/Deleted';
-import { RestoreAgain } from '../screens/Settings/RestoreAgain';
 import { forgetRestore } from '../screens/Settings/restoring';
-import { Settings } from '../screens/Settings/Settings';
 import { eur } from '../domain/format';
 import type { ShownCake } from '../domain/types';
 import { Button, IconButton } from '../ui/Button';
 import { Nav } from '../ui/Nav';
 import { Page } from '../ui/Page';
 import { Sheet } from '../ui/Sheet';
+import { useUndoOffered } from '../ui/Toast';
 import { TopLine, useTopLinePlace } from '../ui/TopLine';
+import { useInField } from '../ui/typing';
 import styles from './App.module.css';
+import { keepCopy, returnToPlace, update, useNewVersion } from './newVersion';
+import { Cake, Deleted, EditCake, loadTheRest, Menu, Pantry, RestoreAgain, Settings } from './parts';
 import { noteReturn, takeReturn } from './returning';
 import { hasSignInError, removeSignInError } from './signInError';
 import status from './Status.module.css';
@@ -41,7 +38,7 @@ export function App({ probe, timing }: { probe?: ReactNode; timing?: Timing }) {
     if (signInError) removeSignInError();
   }, [signInError]);
 
-  if (who.kind === 'loading') return <Gate><p>Loading…</p></Gate>;
+  if (who.kind === 'loading') return <Loading />;
   if (who.kind === 'signed-out') return <SignIn returnedError={signInError} />;
   return (
     <StoreProvider who={who} timing={timing} fallback={(view) => <NotYet view={view} />}>
@@ -64,10 +61,17 @@ function Gate({ children }: { children: ReactNode }) {
   );
 }
 
+/** For a moment only the pink she comes from, so that no words flash by. */
+function Loading({ children }: { children?: ReactNode }) {
+  const slow = useAfter(true, 1000);
+  return slow ? <Gate><p>Loading…</p>{children}</Gate> : <div className={styles.start} />;
+}
+
 function SignIn({ returnedError }: { returnedError: boolean }) {
   const [problem, setProblem] = useState(returnedError ? 'Couldn’t sign you in. Try again.' : '');
   // Before Google takes her away. Afterwards the app goes on from there.
   useEffect(noteReturn, []);
+  useEffect(afterStart, []);
   const signIn = async () => {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
@@ -83,11 +87,16 @@ function SignIn({ returnedError }: { returnedError: boolean }) {
   );
 }
 
+/** What the first screen didn't need: the other screens, and then the copy for starting without a connection. */
+function afterStart() {
+  void loadTheRest().then(keepCopy);
+}
+
 /** Signed in, with nothing of hers to show. */
 function NotYet({ view }: { view: Fallback }) {
+  if (view === 'loading') return <Loading><Who /></Loading>;
   return (
     <Gate>
-      {view === 'loading' && <p>Loading…</p>}
       {view === 'private' && <p role="alert" className={styles.problem}>This Fofa is private.</p>}
       {view === 'unreachable' && (
         <div role="alert" className={styles.notice}>
@@ -119,6 +128,10 @@ function Shell() {
     const path = takeReturn();
     if (path && window.location.pathname === '/') navigate(path);
   }, [navigate]);
+  useEffect(() => {
+    returnToPlace();
+    afterStart();
+  }, []);
 
   return (
     <div className={styles.shell}>
@@ -168,6 +181,9 @@ function useOnce(on: boolean): [show: boolean, close: () => void] {
   }
   return [on && !done, () => setDone(true)];
 }
+
+/** The screens that only show: whatever she types has a screen or a panel of its own. */
+const LISTS = ['/', '/pantry', '/menu'];
 
 /** What the app has to say, for the bottom of a list or for the top bar. */
 interface Notice {
@@ -245,6 +261,17 @@ function useNotice(connection: 'offline' | 'unreachable' | null): Notice | null 
   const [report] = reports;
   const failure = useFailure(report);
   const inEditor = /^\/cakes\/(new|[^/]+\/edit)$/.test(location);
+  // Only where nothing is open, nothing is being typed, and nothing can still be undone.
+  const [inField, undoOffered] = [useInField(), useUndoOffered()];
+  const calm = LISTS.includes(location) && !inField && !undoOffered;
+  const [newVersion, closeNewVersion] = useOnce(useNewVersion());
+  const [updating, setUpdating] = useState(false);
+  useEffect(() => {
+    if (!updating) return;
+    // What she has just changed goes first. If that takes longer, she is asked again.
+    if (calm && kind === 'idle') update();
+    else if (!calm || waiting) setUpdating(false);
+  }, [updating, calm, kind, waiting]);
 
   const tryButton = (done?: () => void) => <Button kind="outline" onClick={() => { tryNow(); done?.(); }}>Try now</Button>;
   /** The panel has a Close of its own, which only closes the panel. */
@@ -342,6 +369,18 @@ function useNotice(connection: 'offline' | 'unreachable' | null): Notice | null 
     };
   }
   if (saving) return { line: 'Saving…', title: 'Saving…', text: <p>Saving…</p>, more: <p>Your change to {listed.format(names)} is on its way.</p> };
+  if (newVersion && calm) {
+    return {
+      line: 'A new version is ready', title: 'A new version is ready',
+      text: <p>A new version of Fofa is ready.</p>,
+      buttons: (done) => (
+        <div className={status.pair}>
+          <Button kind="outline" busy={updating && 'Updating…'} onClick={() => setUpdating(true)}>Update</Button>
+          {closeButton(closeNewVersion, done)}
+        </div>
+      ),
+    };
+  }
   return null;
 }
 

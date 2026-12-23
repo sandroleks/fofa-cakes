@@ -8,6 +8,9 @@ import '../ui/base.css';
 import { useAppLocation } from '../ui/history';
 import { ToastProvider } from '../ui/Toast';
 import { App } from './App';
+import { loadFor } from './parts';
+
+loadFor(window.location.pathname);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

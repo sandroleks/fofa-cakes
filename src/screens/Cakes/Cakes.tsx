@@ -31,8 +31,26 @@ const TYPES: { value: CakeType; text: string }[] = [
   { value: 'dessert', text: 'Desserts' },
 ];
 type Filter = CakeType | 'all';
-/** The filter in use stays while the app is open. */
-let kept: Filter = 'all';
+/** The filter in use stays while the app is open, also when it moves to a new version. */
+const FILTER = 'fofa-filter';
+let kept = readFilter();
+
+function readFilter(): Filter {
+  try {
+    return TYPES.find(({ value }) => value === sessionStorage.getItem(FILTER))?.value ?? 'all';
+  } catch {
+    return 'all'; // storage refused
+  }
+}
+
+function keepFilter(filter: Filter) {
+  kept = filter;
+  try {
+    sessionStorage.setItem(FILTER, filter);
+  } catch {
+    // Storage refused: it stays as long as this page does.
+  }
+}
 
 export function Cakes() {
   const { cakes } = useWorkspace();
@@ -44,7 +62,7 @@ export function Cakes() {
   const types = TYPES.filter(({ value }) => cakes.some((cake) => cake.type === value));
   const filter = types.length > 1 && types.some(({ value }) => value === chosen) ? chosen : 'all';
   const choose = (next: Filter) => {
-    kept = next;
+    keepFilter(next);
     setChosen(next);
   };
   const searching = cakes.length > FEW;

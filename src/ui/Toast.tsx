@@ -104,6 +104,7 @@ interface Places {
 const ShowContext = createContext<Show | null>(null);
 const ReadContext = createContext<() => void>(() => {});
 const PlacesContext = createContext<Places | null>(null);
+const UndoContext = createContext(false);
 let count = 0;
 
 /** `const toast = useToast(); toast({ text: 'Price saved', undo })` */
@@ -115,6 +116,9 @@ export function useToast(): Show {
 
 /** Takes away what only told her something, for a screen that begins something new. Undo stays. */
 export const useNewsRead = (): (() => void) => useContext(ReadContext);
+
+/** True while something can still be undone. A reload would take that away. */
+export const useUndoOffered = (): boolean => useContext(UndoContext);
 
 /** Shows one toast at a time, above the navigation or over the open sheet. */
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -195,7 +199,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ShowContext value={show}>
       <PlacesContext value={{ top, add, view, problem }}>
-        <ReadContext value={read}>{children}</ReadContext>
+        <UndoContext value={Boolean(item?.undo ?? queue.undo)}>
+          <ReadContext value={read}>{children}</ReadContext>
+        </UndoContext>
         <Regions here={top === null} />
       </PlacesContext>
     </ShowContext>
