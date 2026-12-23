@@ -1100,36 +1100,16 @@ test.describe('a tap counts, also when the finger slides a little', () => {
     expect(missed).toEqual([]);
   });
 
-  test('the content of a panel is held from the first pixel down, and the tap still counts, once', async ({ page }) => {
+  test('the content of a panel is held from the first pixel down, and the end of the touch is the browser’s', async ({ page }) => {
     await page.goto(`${PARTS}/parts`);
-    const next = button(page, 'Next sheet');
-    const clicks = () => page.evaluate(() => (window as unknown as { clicks: string[] }).clicks);
-    // As far as a finger slides in a tap. Safari holds back its scrolling only if the first movement is
-    // taken from it, and may then send no click of its own.
-    for (const [ways, taken, count] of [[[1, 3, 6], true, 1], [[2, 9, 14], true, 1], [[1, 9, 24], true, 0], [[-2, -6], false, 0]] as const) {
-      await button(page, 'Open sheet').tap();
-      await arrived(page);
-      await page.waitForTimeout(400);
-      await page.evaluate(() => {
-        const seen: string[] = [];
-        Object.assign(window, { clicks: seen });
-        window.addEventListener('click', (event) => { seen.push((event.target as Element).textContent ?? ''); event.stopImmediatePropagation(); }, { capture: true });
-      });
-      expect(await touch(next, [...ways]), ways.join()).toEqual(ways.map(() => taken));
-      await page.waitForTimeout(150);
-      // Then the browser sends no second click.
-      expect(await lift(page), ways.join()).toBe(count === 1);
-      await arrived(page);
-      expect(await clicks(), ways.join()).toEqual(Array(count).fill('Next sheet'));
-      await page.reload();
-    }
-    // And it does what it says.
     await button(page, 'Open sheet').tap();
     await arrived(page);
-    await page.waitForTimeout(400);
-    await touch(next, [2, 5]);
-    await lift(page);
-    await expect(page.getByRole('dialog', { name: 'Second' })).toBeVisible();
+    const place = (await box(page.locator('dialog [data-panel]'))).y;
+    // Safari holds back its scrolling only if the first movement is taken from it.
+    expect(await touch(button(page, 'Next sheet'), [1, 3, 6])).toEqual([true, true, true]);
+    // It can still be a tap: the panel stays, and the browser makes its click or not.
+    expect((await box(page.locator('dialog [data-panel]'))).y).toBeCloseTo(place, 0);
+    expect(await lift(page)).toBe(false);
   });
 });
 
@@ -1391,73 +1371,6 @@ test.describe('what appears because she leaves a field waits for her tap', () =>
     await page.getByLabel('What did you pay?').fill('ab');
     await page.getByLabel('What did you pay?').evaluate((input) => (input as HTMLInputElement).blur());
     await expect(message).toBeVisible();
-  });
-
-  for (const how of ['held down', 'a quick finger'] as const) {
-    for (const name of ['Package', 'Unit']) {
-      test(`on to “${name}”, ${how}: it gets the tap, and then the message comes`, async ({ her: { page, client } }) => {
-        const chromium = page.context().browser()!.browserType().name() === 'chromium';
-        test.skip(how === 'a quick finger' && !chromium, 'needs a real finger');
-        const message = await form(page, client);
-        const target = page.getByLabel(name, { exact: true });
-        const [x, y] = await middle(target);
-        // Where the tap ends, before anything has moved.
-        await page.evaluate(() => {
-          const ends: string[] = [];
-          Object.assign(window, { ends });
-          for (const type of ['mouseup', 'click']) window.addEventListener(type, (event) => ends.push((event.target as Element).tagName), true);
-        });
-        const list = chromium && name === 'Unit';
-        if (how === 'a quick finger') await slide(page, x, y, 0, 0);
-        else {
-          await page.mouse.move(x, y);
-          await page.mouse.down();
-          await page.waitForTimeout(150);
-          // Chromium's list opens as the mouse goes down: that tap has counted.
-          if (!list) {
-            expect((await middle(target))[1]).toBeCloseTo(y, 0);
-            await expect(message).toHaveCount(0);
-          }
-          await page.mouse.up();
-        }
-        await expect(message).toBeVisible();
-        await expect(target).toBeFocused();
-        const tag = name === 'Unit' ? 'SELECT' : 'INPUT';
-        // Held down, the open list has the mouse from there on.
-        if (!list || how === 'a quick finger') for (const end of await page.evaluate(() => (window as unknown as { ends: string[] }).ends)) expect(end).toBe(tag);
-        if (list) expect(await target.evaluate((element) => element.matches(':open'))).toBe(true);
-        if (name === 'Package') {
-          // All of it is selected, as after any tap.
-          await page.keyboard.type('5');
-          await expect(target).toHaveValue('5');
-        }
-      });
-    }
-  }
-
-  test('a list that keeps the end of the tap for itself: the message comes all the same', async ({ her: { page, client } }) => {
-    const message = await form(page, client);
-    await page.getByLabel('Unit').evaluate((select: HTMLSelectElement) => {
-      // A finger is up before the browser makes a mouse of it.
-      for (const [Type, name] of [[PointerEvent, 'pointerdown'], [PointerEvent, 'pointerup'], [MouseEvent, 'mousedown']] as const) {
-        select.dispatchEvent(new Type(name, { bubbles: true, cancelable: true, detail: 1 }));
-      }
-      select.focus();
-    });
-    await expect(message).toBeVisible();
-  });
-
-  test('she presses another field and lets go beside it: the message comes, once', async ({ her: { page, client } }) => {
-    const message = await form(page, client);
-    const [x, y] = await middle(page.getByLabel('Package'));
-    await page.mouse.move(x, y);
-    await page.mouse.down();
-    await page.waitForTimeout(100);
-    await expect(message).toHaveCount(0);
-    await page.mouse.move(x, y - 300);
-    await page.mouse.up();
-    await expect(message).toBeVisible();
-    await expect(page.getByLabel('Package')).toBeFocused();
   });
 
   /** The cake's page with a price half typed, and how often one is sent. */

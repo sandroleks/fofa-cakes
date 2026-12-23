@@ -3,10 +3,8 @@ import { arrive, time, track } from './motion';
 
 /** Faster than this it closes, also after a short way, in px per ms. */
 const FLICK = 0.4;
-/** From here on the panel follows a finger on its content, in px. */
+/** From here on the panel follows a finger on its content, in px: until then it can be a tap that slides a little. */
 const MEANT = 8;
-/** Up to here it can still be a tap, whose finger slides a little. */
-const TAP = 15;
 /** Where a finger has something else to do. */
 const FIELDS = 'input, textarea, select, label, [role="slider"]';
 
@@ -112,16 +110,9 @@ export function useDragToClose(parts: Parts, close: () => void) {
 /** A centred panel has no handle and stays put. */
 const canDrag = () => !window.matchMedia('(min-width: 700px)').matches;
 
-/** What the browser makes of a tap. */
-function press(target: Element, clientX: number, clientY: number): void {
-  const how = { bubbles: true, cancelable: true, composed: true, view: window, detail: 1, clientX, clientY };
-  for (const name of ['mousedown', 'mouseup', 'click']) target.dispatchEvent(new MouseEvent(name, how));
-}
-
 /** Returns the function that ends it. */
 function followContent(content: HTMLElement, drag: Drag): () => void {
-  /** `far`: the farthest it has been. `held`: the browser gets nothing of it any more. */
-  let touch: { id: number; x: number; y: number; target: Element; far: number; held: boolean } | null = null;
+  let touch: { id: number; x: number; y: number } | null = null;
   const find = (event: TouchEvent, id: number) => [...event.changedTouches].find(({ identifier }) => identifier === id);
 
   const start = (event: TouchEvent) => {
@@ -132,23 +123,21 @@ function followContent(content: HTMLElement, drag: Drag): () => void {
     // A panel or a large picture over this one lies in its content, and sends its touches up here too.
     if (target.closest('dialog') !== content.closest('dialog')) return;
     if (content.scrollTop > 0 || target.closest(FIELDS)) return;
-    touch = { id: finger.identifier, x: finger.clientX, y: finger.clientY, target, far: 0, held: false };
+    touch = { id: finger.identifier, x: finger.clientX, y: finger.clientY };
   };
   const move = (event: TouchEvent) => {
     const finger = touch && find(event, touch.id);
     if (!touch || !finger) return;
-    const [dx, dy] = [finger.clientX - touch.x, finger.clientY - touch.y];
-    touch.far = Math.max(touch.far, Math.hypot(dx, dy));
     if (!drag.heldBy(touch.id)) {
-      if (touch.far === 0) return;
-      // Up or sideways, or the browser scrolls already: that is no business of the panel.
+      const [dx, dy] = [finger.clientX - touch.x, finger.clientY - touch.y];
+      // Up or sideways, or the browser scrolls already: that is no business of the panel. A finger may
+      // tremble a little first.
       if (!event.cancelable || dy <= 0 || Math.abs(dx) > dy) {
-        if (!touch.held && (!event.cancelable || touch.far >= MEANT)) touch = null;
+        if (!event.cancelable || Math.hypot(dx, dy) >= MEANT) touch = null;
         return;
       }
       // From the first pixel down: Safari asks only then whether it may scroll.
       event.preventDefault();
-      touch.held = true;
       if (dy < MEANT) return;
       drag.begin(touch.id, finger.clientY, event.timeStamp);
     }
@@ -157,21 +146,14 @@ function followContent(content: HTMLElement, drag: Drag): () => void {
   };
   const end = (event: TouchEvent) => {
     if (!touch || !find(event, touch.id)) return;
-    const { id, x, y, target, far, held } = touch;
+    const { id } = touch;
     touch = null;
-    const lifted = event.type === 'touchend';
-    const tap = lifted && held && far < TAP;
-    if (drag.heldBy(id)) {
-      if (lifted && !tap) drag.letGo(event.timeStamp);
-      else drag.springBack();
-    }
-    if (!tap) return;
-    // A browser that was held back may send no click, or it may. So it gets no say in it, and there is one.
-    event.preventDefault();
-    press(target, x, y);
+    if (!drag.heldBy(id)) return;
+    if (event.type === 'touchend') drag.letGo(event.timeStamp);
+    else drag.springBack();
   };
 
   const all = [['touchstart', start], ['touchmove', move], ['touchend', end], ['touchcancel', end]] as const;
-  all.forEach(([name, listener]) => content.addEventListener(name, listener, { passive: name === 'touchstart' || name === 'touchcancel' }));
+  all.forEach(([name, listener]) => content.addEventListener(name, listener, { passive: name !== 'touchmove' }));
   return () => all.forEach(([name, listener]) => content.removeEventListener(name, listener));
 }
