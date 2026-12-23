@@ -116,8 +116,10 @@ export function RecipeRow({ line, item, missing, cost, open, next, error, amount
               onBlur={(event) => onLeave(event.relatedTarget)}
             />
             {units.length > 1 && (
-              <Segments label="Unit" className={styles.units} options={units.map((value) => ({ value, text: unitText(value) }))}
-                value={line.unit} onChange={setUnit} />
+              <div className={styles.units}>
+                <Segments label="Unit" options={units.map((value) => ({ value, text: unitText(value) }))}
+                  value={line.unit} onChange={setUnit} />
+              </div>
             )}
           </div>
           <IconButton label={`Remove ${name}`} icon={Trash2} className={styles.bin} onMouseDown={keepFocus} onClick={onRemove} />
