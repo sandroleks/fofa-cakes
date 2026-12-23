@@ -9,6 +9,7 @@ import { Route, Router, Switch, useLocation } from 'wouter';
 import '../../src/ui/tokens.css';
 import '../../src/ui/base.css';
 import { parseAmount } from '../../src/domain/format';
+import { Placeholder } from '../../src/app/Placeholder';
 import { Amount } from '../../src/ui/Amount';
 import { Button, ButtonLink, IconButton } from '../../src/ui/Button';
 import { ActionBar } from '../../src/ui/ActionBar';
@@ -370,6 +371,9 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/extras" component={Extras} />
           <Route path="/fields" component={Fields} />
           <Route path="/controls" component={Controls} />
+          <Route path="/waiting"><Placeholder known at="/" /></Route>
+          <Route path="/waiting/cake"><Placeholder known at="/cakes/1" /></Route>
+          <Route path="/waiting/unknown"><Placeholder known={false} at="/" /></Route>
           <Route path="/titled/:title">{({ title }) => <Titled title={decodeURIComponent(title!)} />}</Route>
           <Route path="/cards"><div className="inset"><Cards /></div></Route>
           <Route path="/over" component={Over} />

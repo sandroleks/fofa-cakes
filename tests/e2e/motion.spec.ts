@@ -900,3 +900,28 @@ test.describe('the picture of a closed panel looks exactly like the panel', () =
     });
   }
 });
+
+test('while her cakes are on their way, the page’s head is there, and grey cards after 400 ms', async ({ page }) => {
+  // The styles come first, so that the first frame can be looked at.
+  await page.goto(`${PARTS}/controls`);
+  const grey = page.locator('[data-grey]');
+  const visit = async (path: string) => {
+    const movement = await hold(page);
+    await page.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate')); }, path);
+    await expect(page.locator('[data-placeholder]')).toBeVisible();
+    return movement;
+  };
+  let movement = await visit('/waiting');
+  await expect(h1(page, 'Cakes')).toBeVisible();
+  await expect(page.getByRole('navigation')).toBeVisible();
+  await expect(grey).toBeHidden();
+  await expect.poll(async () => (await movement.held()).filter(({ delay }) => delay === 400)).toHaveLength(1);
+  await movement.go();
+  await expect(grey).toBeVisible();
+  await expect(page.getByRole('status').getByText('Loading…')).toHaveCount(1);
+  // Nothing that looks like a page before it is known who she is.
+  movement = await visit('/waiting/unknown');
+  await expect(page.getByRole('heading')).toHaveCount(0);
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+  await movement.go();
+});
