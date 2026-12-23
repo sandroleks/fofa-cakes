@@ -52,10 +52,10 @@ async function hold(page: Page) {
   });
   return {
     held,
-    /** Waits until something is held. */
-    begun: async () => {
-      await expect.poll(async () => (await held()).length).toBeGreaterThan(0);
-      return held();
+    /** Waits until something is held, and says what. The colour of a press can come first. */
+    begun: async (what: (one: Running) => boolean = () => true) => {
+      await expect.poll(async () => (await held()).some(what)).toBe(true);
+      return (await held()).filter(({ name }) => name !== 'filter');
     },
     go: () => page.evaluate(() => {
       const { state } = window as unknown as { state: { holding: boolean; held: Set<Animation> } };
@@ -64,6 +64,7 @@ async function hold(page: Page) {
     }),
   };
 }
+const ofScreens = ({ pseudo }: Running) => pseudo.startsWith('::view-transition');
 const running = (page: Page) => page.evaluate(() => document.getAnimations().length);
 
 test.describe('a tap while a screen changes', () => {
@@ -72,7 +73,7 @@ test.describe('a tap while a screen changes', () => {
     await expect(card(page, 'Lemon cake')).toBeVisible();
     const movement = await hold(page);
     await card(page, 'Lemon cake').tap();
-    await movement.begun();
+    await movement.begun(ofScreens);
     // Where the back button of the new screen is.
     await page.touchscreen.tap(34, 32);
     await expect(h1(page, 'Cards')).toBeVisible();
@@ -105,7 +106,7 @@ test.describe('a tap while a screen changes', () => {
     await expect.poll(() => running(page)).toBe(0);
     const movement = await hold(page);
     await button(page, 'Back').tap();
-    await movement.begun();
+    await movement.begun(ofScreens);
     await page.touchscreen.tap(...await middle(button(page, 'Back')));
     await expect(h1(page, 'Start')).toBeVisible();
   });
@@ -115,24 +116,24 @@ test.describe('going to a screen', () => {
   const direction = (page: Page) => page.evaluate(() => document.documentElement.dataset.direction);
 
   test('the browser’s forward moves forward, and finds the screen as she left it', async ({ page }) => {
-    await page.goto(PARTS);
-    await button(page, 'Go to parts').tap();
-    await expect(h1(page, 'Parts')).toBeVisible();
+    await page.goto(`${PARTS}/cards`);
+    await card(page, 'Edit something').tap();
+    await expect(h1(page, 'Edit')).toBeVisible();
     await expect.poll(async () => {
       await page.evaluate(() => window.scrollTo(0, 80));
       return page.evaluate(() => window.scrollY);
     }).toBe(80);
     await page.goBack();
-    await expect(h1(page, 'Start')).toBeVisible();
+    await expect(h1(page, 'Cards')).toBeVisible();
     expect(await direction(page)).toBe('back');
     await page.goForward();
-    await expect(h1(page, 'Parts')).toBeVisible();
+    await expect(h1(page, 'Edit')).toBeVisible();
     expect(await direction(page)).toBe('forward');
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(80);
     // Also after a reload in between.
     await page.reload();
     await page.goBack();
-    await expect(h1(page, 'Start')).toBeVisible();
+    await expect(h1(page, 'Cards')).toBeVisible();
     expect(await direction(page)).toBe('back');
   });
 
@@ -142,14 +143,14 @@ test.describe('going to a screen', () => {
     const longest = (all: Running[]) => Math.max(...all.map(({ duration, delay }) => duration + delay));
     let movement = await hold(page);
     await card(page, 'Lemon cake').tap();
-    const there = await movement.begun();
+    const there = await movement.begun(ofScreens);
     expect(longest(there)).toBe(300);
     expect(there.map(({ pseudo }) => pseudo)).toContain('::view-transition-group(bakes-picture)');
     await movement.go();
     await expect.poll(() => running(page)).toBe(0);
     movement = await hold(page);
     await button(page, 'Back').tap();
-    expect(longest(await movement.begun())).toBe(200);
+    expect(longest(await movement.begun(ofScreens))).toBe(200);
     await movement.go();
   });
 
@@ -164,7 +165,7 @@ test.describe('going to a screen', () => {
     const movement = await hold(page);
     // The card she opened last still has the names, and the next screen has no picture.
     await page.getByRole('link', { name: 'Add card' }).tap();
-    const all = await movement.begun();
+    const all = await movement.begun(ofScreens);
     const old = (part: string) => all.filter(({ pseudo }) => pseudo === `::view-transition-old(${part})`)
       .map(({ name, duration, delay }) => ({ name, duration, delay }));
     expect(old('bakes-picture').length).toBeGreaterThan(0);
@@ -178,7 +179,7 @@ test.describe('going to a screen', () => {
     await expect(card(page, 'Lemon cake')).toBeVisible();
     const movement = await hold(page);
     await card(page, 'Lemon cake').tap();
-    const all = await movement.begun();
+    const all = await movement.begun(ofScreens);
     expect(all.filter(({ moves }) => moves)).toEqual([]);
     expect(Math.max(...all.map(({ duration, delay }) => duration + delay))).toBe(100);
     expect(all.filter(({ pseudo }) => pseudo.includes('bakes'))).toEqual([]);
@@ -217,7 +218,7 @@ test.describe('messages', () => {
   test('one rises to its place in 200 ms, and only fades when it goes', async ({ page }) => {
     let movement = await hold(page);
     await button(page, 'Page plain').tap();
-    const comes = (await movement.begun()).filter(({ target }) => target.includes('toast'));
+    const comes = (await movement.begun(({ target }) => target.includes('toast'))).filter(({ target }) => target.includes('toast'));
     expect(comes.filter(({ moves }) => moves).map(({ duration }) => duration)).toEqual([200]);
     expect(comes.filter(({ moves }) => !moves).map(({ duration }) => duration)).toEqual([100]);
     await movement.go();
@@ -227,7 +228,7 @@ test.describe('messages', () => {
     await expect.poll(() => running(page)).toBe(0);
     movement = await hold(page);
     await button(page, 'Undo').tap();
-    const goes = (await movement.begun()).filter(({ target }) => target.includes('toast'));
+    const goes = (await movement.begun(({ target }) => target.includes('toast'))).filter(({ target }) => target.includes('toast'));
     expect(goes.map(({ duration, moves }) => [duration, moves])).toEqual([[100, false]]);
     // Undo has run, and nothing of the message can be used or heard any more.
     expect(await page.evaluate(() => (window as unknown as { log: string[] }).log)).toEqual(['undo']);
@@ -278,7 +279,7 @@ test.describe('messages', () => {
     const movement = await hold(page);
     await button(page, 'Open sheet').tap();
     await expect(page.getByRole('dialog').getByText('Deleted', { exact: true })).toBeVisible();
-    expect((await movement.begun()).filter(({ target }) => target.includes('toast'))).toEqual([]);
+    expect((await movement.begun(({ moves }) => moves)).filter(({ target }) => target.includes('toast'))).toEqual([]);
     await movement.go();
   });
 
@@ -286,7 +287,7 @@ test.describe('messages', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const movement = await hold(page);
     await button(page, 'Page plain').tap();
-    const all = (await movement.begun()).filter(({ target }) => target.includes('toast'));
+    const all = (await movement.begun(({ target }) => target.includes('toast'))).filter(({ target }) => target.includes('toast'));
     expect(all.filter(({ moves, duration }) => moves && duration > 0)).toEqual([]);
     expect(all.map(({ duration }) => duration)).toContain(100);
     await movement.go();
@@ -306,7 +307,7 @@ test.describe('controls', () => {
   test('the thumb of a switch slides for 200 ms', async ({ page }) => {
     const movement = await hold(page);
     await control(page, 'On the menu').tap();
-    const slides = (await movement.begun()).filter(({ moves }) => moves);
+    const slides = (await movement.begun(({ moves }) => moves)).filter(({ moves }) => moves);
     expect(slides.map(({ name, duration }) => [name, duration])).toEqual([['transform', 200]]);
     await expect(control(page, 'On the menu')).toBeChecked();
     // Again while it slides: that counts too.
@@ -354,7 +355,7 @@ test.describe('controls', () => {
     const place = (name: string) => box(button(page, name));
     expect((await box(chosen())).x).toBeCloseTo((await place('Cheesecake')).x, 0);
     await button(page, 'Dessert').tap();
-    const slides = (await movement.begun()).filter(({ moves }) => moves);
+    const slides = (await movement.begun(({ moves }) => moves)).filter(({ moves }) => moves);
     expect(slides.map(({ name, duration }) => [name, duration])).toEqual([['transform', 200]]);
     await movement.go();
     // To a pixel: the engines round the thirds differently.
