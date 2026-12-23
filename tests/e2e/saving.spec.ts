@@ -632,7 +632,7 @@ test.describe('a recipe she is entering', () => {
   /** A new cake with a name, a tin and two ingredients, the last amount still open. */
   async function enter(page: Page, home = '') {
     await page.goto(`${home}/cakes/new`);
-    const name = page.getByLabel('Cake name');
+    const name = page.getByRole('textbox', { name: 'Cake', exact: true });
     await name.fill('');
     await name.pressSequentially('Honey cake');
     const tin = page.getByLabel(/tin/i).first();
@@ -649,7 +649,7 @@ test.describe('a recipe she is entering', () => {
     }
   }
   async function hasAll(page: Page, last = '7 g') {
-    await expect(page.getByLabel('Cake name')).toHaveValue('Honey cake');
+    await expect(page.getByRole('textbox', { name: 'Cake', exact: true })).toHaveValue('Honey cake');
     await expect(page.getByLabel(/tin/i).first()).toHaveValue('23');
     const rows = page.getByRole('list', { name: 'Recipe' }).getByRole('listitem');
     await expect(rows).toHaveCount(2);
@@ -696,7 +696,7 @@ test.describe('a recipe she is entering', () => {
     let typing: Promise<unknown> = Promise.resolve();
     try {
       await first.page.goto(`${home}/cakes/new`);
-      const name = first.page.getByLabel('Cake name');
+      const name = first.page.getByRole('textbox', { name: 'Cake', exact: true });
       await name.fill('');
       // Far longer than this test: she doesn't pause once.
       typing = name.pressSequentially('honey cake with walnuts '.repeat(100), { delay: 50 }).catch(() => {});
@@ -709,7 +709,7 @@ test.describe('a recipe she is entering', () => {
     try {
       await second.page.goto(`${home}/cakes/new`);
       await second.page.getByRole('button', { name: 'Continue' }).click();
-      await expect(second.page.getByLabel('Cake name')).toHaveValue(/^honey cake with walnuts honey/);
+      await expect(second.page.getByRole('textbox', { name: 'Cake', exact: true })).toHaveValue(/^honey cake with walnuts honey/);
     } finally {
       await second.kill();
     }
@@ -727,15 +727,15 @@ test.describe('a recipe she is entering', () => {
 
     const { id } = await stored(client);
     await page.goto(`/cakes/${id}/edit`);
-    await expect(page.getByLabel('Cake name')).toHaveValue(CAKE);
-    await page.getByLabel('Cake name').fill('Basque, but better');
+    await expect(page.getByRole('textbox', { name: 'Cake', exact: true })).toHaveValue(CAKE);
+    await page.getByRole('textbox', { name: 'Cake', exact: true }).fill('Basque, but better');
     await page.getByRole('button', { name: /^Costs for this cake/ }).press('Enter');
     await hours.fill('');
     await page.goto('/');
     await expect(cards.filter({ hasText: CAKE })).toContainText('Unsaved changes');
     await page.goto(`/cakes/${id}/edit`);
     await page.getByRole('button', { name: 'Continue' }).click();
-    await expect(page.getByLabel('Cake name')).toHaveValue('Basque, but better');
+    await expect(page.getByRole('textbox', { name: 'Cake', exact: true })).toHaveValue('Basque, but better');
 
     await page.goto('/cakes/new');
     await page.getByRole('button', { name: 'Continue' }).click();

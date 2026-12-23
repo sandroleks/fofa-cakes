@@ -625,7 +625,7 @@ test.describe('the menu', () => {
     await set(client, { on_menu: false, weight_label: '', description: '' });
     const before = await stored(client);
     await page.goto(`/cakes/${before.id}/edit`);
-    await page.getByLabel('Cake name').fill('Basque cheesecake XL');
+    await page.getByRole('textbox', { name: 'Cake', exact: true }).fill('Basque cheesecake XL');
     await page.goBack();
     await page.goto('/menu');
     await toggle(page).tap();
@@ -640,7 +640,7 @@ test.describe('the menu', () => {
     await expect(page.getByRole('heading', { name: /You have unsaved changes to Basque cheesecake XL/ })).toBeVisible();
     await expect(page.getByText('The cake was changed after that')).toHaveCount(0);
     await button(page, 'Continue').tap();
-    await expect(page.getByLabel('Cake name')).toHaveValue('Basque cheesecake XL');
+    await expect(page.getByRole('textbox', { name: 'Cake', exact: true })).toHaveValue('Basque cheesecake XL');
     await button(page, 'Save').tap();
     await expect.poll(async () => (await stored(client, 'Basque cheesecake XL'))?.name).toBe('Basque cheesecake XL');
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -744,7 +744,7 @@ test.describe('on a slow connection, her other work on the same cake is never lo
     await set(client, { on_menu: false });
     const { id } = await stored(client);
     await page.goto(`/cakes/${id}/edit`);
-    await page.getByLabel('Cake name').fill('Basque XL');
+    await page.getByRole('textbox', { name: 'Cake', exact: true }).fill('Basque XL');
     const release = await hold(page, 'refused');
     await button(page, 'Save').tap();
     await button(page, 'Cancel').tap();
@@ -759,7 +759,7 @@ test.describe('on a slow connection, her other work on the same cake is never lo
     // And she is told about her recipe, and finds it.
     await expect(page.getByText(/^Couldn’t save your change to Basque XL/)).toBeVisible();
     await button(page, 'Look at it').tap();
-    await expect(page.getByLabel('Cake name')).toHaveValue('Basque XL');
+    await expect(page.getByRole('textbox', { name: 'Cake', exact: true })).toHaveValue('Basque XL');
     await button(page, 'Save').tap();
     await expect.poll(async () => (await stored(client, 'Basque XL'))?.onMenu).toBe(true);
   });
@@ -776,7 +776,7 @@ test.describe('on a slow connection, her other work on the same cake is never lo
     await tab(page, 'Cakes').tap();
     await main(page).getByRole('link').filter({ hasText: CAKE }).tap();
     await page.getByRole('link', { name: 'Edit recipe' }).tap();
-    await page.getByLabel('Cake name').fill('Basque XL');
+    await page.getByRole('textbox', { name: 'Cake', exact: true }).fill('Basque XL');
     release();
     await expect.poll(async () => { const { weightLabel, onMenu } = await stored(client); return [weightLabel, onMenu]; }).toEqual(['1,2 kg', true]);
     await button(page, 'Save').tap();

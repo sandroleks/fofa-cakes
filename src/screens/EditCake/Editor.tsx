@@ -235,7 +235,7 @@ export function Editor({ start: opened, unsaved, onOpen }: {
       >
         <div className={styles.form}>
           <Card large className={styles.about}>
-            <Field label="Cake name" error={errorOf('name')}>
+            <Field label="Cake" error={errorOf('name')}>
               {(fieldId, describedBy) => (
                 <input
                   ref={nameField} id={fieldId} type="text"

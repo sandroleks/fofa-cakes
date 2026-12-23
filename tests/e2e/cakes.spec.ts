@@ -132,7 +132,7 @@ test.describe('on every size', () => {
 
     await page.getByRole('link', { name: 'Edit recipe' }).click();
     await expect(page).toHaveURL(/\/cakes\/[\w-]+\/edit$/);
-    await expect(page.getByLabel('Cake name')).toHaveValue(CAKE);
+    await expect(page.getByRole('textbox', { name: 'Cake', exact: true })).toHaveValue(CAKE);
     await page.goBack();
     await expect(field(page)).toBeVisible();
   });
@@ -196,7 +196,7 @@ test.describe('on every size', () => {
     await checkPage(page);
     await page.getByRole('link', { name: 'Add cake' }).click();
     await expect(page).toHaveURL('/cakes/new');
-    await expect(page.getByLabel('Cake name')).toBeFocused();
+    await expect(page.getByRole('textbox', { name: 'Cake', exact: true })).toBeFocused();
     await checkPage(page);
   });
 

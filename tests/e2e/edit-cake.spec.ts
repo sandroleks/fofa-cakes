@@ -15,7 +15,7 @@ const SAVE = '**/rest/v1/rpc/save_cake';
 
 const h1 = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const nameField = (page: Page) => page.getByLabel('Cake name');
+const nameField = (page: Page) => page.getByRole('textbox', { name: 'Cake', exact: true });
 const search = (page: Page) => page.getByRole('combobox', { name: 'Add an ingredient' });
 const options = (page: Page) => page.getByRole('option');
 const rows = (page: Page) => page.getByRole('list', { name: 'Recipe' }).getByRole('listitem');
@@ -257,6 +257,24 @@ test.describe('on a phone', () => {
     test.skip(!['phone', 'iphone'].includes(info.project.name), 'behaviour, not layout');
   });
 
+  test('one she turns out to have goes into the recipe, with what she has just paid for it', async ({ her: { page, client } }) => {
+    await openNew(page, client);
+    await search(page).tap();
+    await page.keyboard.type('Farine');
+    await page.getByRole('option', { name: 'Add “Farine” to the pantry' }).tap();
+    const form = page.getByRole('dialog');
+    await form.getByRole('textbox', { name: 'Ingredient', exact: true }).fill(FLOUR);
+    await form.getByLabel('What did you pay?').fill('0,99');
+    await form.getByRole('button', { name: 'Change it' }).tap();
+    await expect(form.getByRole('heading')).toHaveText('Edit ingredient');
+    await page.waitForTimeout(400);
+    await form.getByRole('button', { name: 'Save', exact: true }).tap();
+    await expect(form).toHaveCount(0);
+    await expect(amountOf(page, FLOUR)).toBeFocused();
+    await expect(rows(page)).toHaveCount(1);
+    await expect.poll(async () => (await loadWorkspace(client)).ingredients.filter(({ name }) => name === FLOUR)).toMatchObject([{ price: 0.99, amount: 1, unit: 'kg' }]);
+  });
+
   test('something new goes into the pantry and the recipe without leaving', async ({ her: { page, client } }) => {
     await openNew(page, client);
     await nameField(page).fill('Lemon cake');
@@ -264,7 +282,7 @@ test.describe('on a phone', () => {
     await page.keyboard.type('Lemons');
     await page.getByRole('option', { name: 'Add “Lemons” to the pantry' }).tap();
     const form = page.getByRole('dialog');
-    await expect(form.getByLabel('Name')).toHaveValue('Lemons');
+    await expect(form.getByRole('textbox', { name: 'Ingredient', exact: true })).toHaveValue('Lemons');
     await form.getByLabel('What did you pay?').fill('1,99');
     await form.getByLabel('Package').fill('500');
     await form.getByRole('combobox', { name: 'Unit' }).selectOption('g');
@@ -331,7 +349,7 @@ test.describe('on a phone', () => {
     await form.getByRole('button', { name: 'Close' }).tap();
     await expect(page.getByText('Lemons wasn’t saved')).toBeVisible();
     await undo(page).tap();
-    await expect(form.getByLabel('Name')).toHaveValue('Lemons');
+    await expect(form.getByRole('textbox', { name: 'Ingredient', exact: true })).toHaveValue('Lemons');
     await expect(form.getByLabel('What did you pay?')).toHaveValue('1,99');
   });
 
@@ -798,9 +816,9 @@ test.describe('on a phone', () => {
     const form = page.getByRole('dialog', { name: 'Add ingredient' });
     await form.getByLabel('What did you pay?').fill('3');
     // The hint about the size is there as soon as the name is empty.
-    await form.getByLabel('Name').fill('');
+    await form.getByRole('textbox', { name: 'Ingredient', exact: true }).fill('');
     await expect(form.getByText('End with the size, like “Farinha 1 kg”.')).toBeVisible();
-    await form.getByLabel('Name').fill('Canela 40 g');
+    await form.getByRole('textbox', { name: 'Ingredient', exact: true }).fill('Canela 40 g');
     await form.getByLabel('Package').focus();
     await form.getByRole('button', { name: 'Save', exact: true }).tap();
     await page.keyboard.type('5');
