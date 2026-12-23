@@ -12,6 +12,21 @@ export default defineConfig({
   plugins: [
     react(),
     { name: 'where', configResolved: ({ root, build }) => { out = resolve(root, build.outDir); } },
+    {
+      name: 'oldest',
+      apply: 'build',
+      configResolved({ root, publicDir }) {
+        const version = Number(/VERSION = (\d+)/.exec(readFileSync(join(root, 'src/app/version.ts'), 'utf8'))?.[1]);
+        let oldest: unknown;
+        try {
+          ({ oldest } = JSON.parse(readFileSync(join(publicDir, 'oldest.json'), 'utf8')) as { oldest?: unknown });
+        } catch {
+          // Said below.
+        }
+        if (Number.isInteger(oldest) && Number(oldest) >= 1 && Number(oldest) <= version) return;
+        throw new Error(`public/oldest.json must hold a whole number from 1 to ${version}, the VERSION in src/app/version.ts. Anything higher asks everyone for an update that doesn’t exist.`);
+      },
+    },
     VitePWA({
       // The service worker is ours, and so is registering it: see src/app/sw.ts and newVersion.ts.
       strategies: 'injectManifest',

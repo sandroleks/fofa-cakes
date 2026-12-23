@@ -1,5 +1,5 @@
 // Her hourly rate, apart from her other costs: it changes the cost of every cake she has.
-import { useLayoutEffect, useRef, useState, type FocusEvent, type RefObject } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type RefObject } from 'react';
 import { useAccount, useConnection, useSave, useWorkspace } from '../../data/store';
 import type { Effects } from '../../domain/effects';
 import { effectsOfRate } from '../../domain/rate';
@@ -10,7 +10,7 @@ import { useToast } from '../../ui/Toast';
 import { onlyHere } from '../EditCake/RecipeRow';
 import { PriceChanges } from '../Pantry/PriceChanges';
 import { isCost } from './costs';
-import { bringBack, useBroughtBack } from './unsaved';
+import { bringBack, useBroughtBack, useFoundAgain, useKeeping } from './unsaved';
 
 /** Null is a field without a number. `from`: her costs as she saw them when she began. */
 interface Typed { rate: number | null; from: Settings }
@@ -31,17 +31,21 @@ export function useRate(saveButton: RefObject<HTMLButtonElement | null>) {
   const [resets, setResets] = useState(0);
   const [changed, setChanged] = useState<{ effects: Effects<ShownCake>; undo: () => void } | null>(null);
   useBroughtBack<Typed>('rate', setTyped);
+  useFoundAgain('rate', ({ values, from }) => setTyped((old) => old ?? { rate: values.hourlyRate ?? null, from }));
 
   // Until she types, the field follows what is stored, also when another device changes it.
   const value = typed ? typed.rate : settings.hourlyRate;
   const dirty = value !== settings.hourlyRate;
 
-  const now = useRef({ typed, dirty });
-  useLayoutEffect(() => { now.current = { typed, dirty }; });
+  const giveUp = useKeeping('rate', useMemo(() => (typed && dirty ? { values: { hourlyRate: typed.rate }, from: typed.from } : null), [typed, dirty]));
+
+  const now = useRef({ typed, dirty, giveUp });
+  useLayoutEffect(() => { now.current = { typed, dirty, giveUp }; });
   useLayoutEffect(() => () => {
-    const { typed: last, dirty: unsaved } = now.current;
+    const { typed: last, dirty: unsaved, giveUp: drop } = now.current;
     // Signing out also ends this page, but stays at its address.
     if (!unsaved || window.location.pathname === '/settings') return;
+    drop();
     toast({ text: 'Your new hourly rate wasn’t saved', undo: () => bringBack('rate', last) });
   }, [toast]);
 

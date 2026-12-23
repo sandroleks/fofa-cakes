@@ -19,6 +19,7 @@ import { dropStoredSession, forgetRefreshFailure, storedUserId, supabase } from 
 import { createDamaged, type DamagedWork } from './damaged';
 import { clearForms, readForms } from './forms';
 import { clearMenuTexts, readMenuTexts } from './menuText';
+import { clearSettingsForms, readSettingsForms } from './settingsForms';
 import { changeDrafts, dropAllDrafts, dropDraft, dropIfSame, isUnsaved, keepDraft, readDrafts } from './drafts';
 import { withLimit } from './limit';
 import { deviceOutbox } from './outbox';
@@ -354,6 +355,7 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
     await dropAllTyped(account.id);
     await clearForms(account.id);
     await clearMenuTexts(account.id);
+    await clearSettingsForms(account.id);
     await who.leave();
     // Another tab may have stored something before it heard about this.
     await saver.discard();
@@ -361,6 +363,7 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
     await dropAllTyped(account.id);
     await clearForms(account.id);
     await clearMenuTexts(account.id);
+    await clearSettingsForms(account.id);
   }, [client, saver, who, account.id]);
 
   const [typing] = useState(() => createTyping(account.id));
@@ -581,8 +584,9 @@ export function useSignOut() {
   const { account, saver, signOut } = useStore();
   /** What signing out would lose: drafts, and changes that aren't saved. */
   const unsaved = useCallback(async () => {
-    const [stored, { typed, damaged }, forms, menuTexts] = await Promise.all([
-      readDrafts(account.id), readTyped(account.id), readForms(account.id), readMenuTexts(account.id), saver.start(),
+    const [stored, { typed, damaged }, forms, menuTexts, settingsForms] = await Promise.all([
+      readDrafts(account.id), readTyped(account.id), readForms(account.id), readMenuTexts(account.id),
+      readSettingsForms(account.id), saver.start(),
     ]);
     const now = saver.view();
     const drafts = stored.drafts.filter(({ cake }) => !now || isUnsaved(cake, now.cakes, now.settings));
@@ -591,6 +595,7 @@ export function useSignOut() {
       ...[...stored.damaged, ...damaged].map(({ name }) => name?.trim() || UNREADABLE),
       ...forms.found.map(({ name }) => name),
       ...menuTexts.map(({ cake }) => cake.name),
+      ...settingsForms.map(({ form }) => (form === 'rate' ? 'your hourly rate' : 'your usual costs')),
       ...(stored.unreadable || forms.damaged > 0 ? [UNREADABLE] : []),
       ...saver.unsaved(),
     ];

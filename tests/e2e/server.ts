@@ -26,6 +26,8 @@ export interface Site {
   slow?: string;
   /** A page instead of the file, as a careless server answers. */
   wrong?: string;
+  /** The sign-in page of a hotel's Wi-Fi, with status 200. */
+  hotel?: string;
   /** Broken contents under the right name. */
   damaged?: string;
   /** The server is out of order. */
@@ -34,7 +36,7 @@ export interface Site {
   redirect?: string;
   /** What /oldest.json says. */
   oldest?: number;
-  /** The worker's storage can be made to fail: `postMessage({ storage: 'fails' | 'silent' | '' })`. */
+  /** The worker's storage can be made to fail: `postMessage({ storage: 'fails' | 'silent' | 'slow' | '' })`. */
   storage?: boolean;
 }
 type Known = Site & { asked: string[] };
@@ -88,6 +90,7 @@ for (const [type, names] of [[CacheStorage, ['open', 'match', 'keys', 'has', 'de
     const real = type.prototype[name];
     type.prototype[name] = function (...all) {
       if (trouble === 'fails') return Promise.reject(new Error('This phone refuses'));
+      if (trouble === 'slow') return new Promise((resolve) => setTimeout(resolve, 6000)).then(() => real.apply(this, all));
       return trouble === 'silent' ? new Promise(() => {}) : real.apply(this, all);
     };
   }
@@ -103,6 +106,7 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
   site.asked.push(pathname);
   if (matches(site.silent, pathname)) return;
   if (matches(site.slow, pathname)) await new Promise((resolve) => setTimeout(resolve, 2000));
+  if (matches(site.hotel, pathname)) return void response.writeHead(200, { 'content-type': 'text/html' }).end('<h1>Welcome to our Wi-Fi</h1>');
   if (matches(site.error, pathname)) return void response.writeHead(500, { 'content-type': 'text/html' }).end('<h1>Out of order</h1>');
   if (matches(site.redirect, pathname)) {
     return void response.writeHead(308, { location: pathname.replace(/(index)?\.html$/, '') || '/' }).end();

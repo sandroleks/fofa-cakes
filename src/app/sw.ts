@@ -34,7 +34,10 @@ const PREFIX = 'fofa-app-';
 const COPY = PREFIX + sumOf(FILES.map(({ url, revision }) => `${url} ${revision}`).join('\n'));
 const PAGE = '/index.html';
 const SUMS = new Map(FILES.map(({ url, revision }) => [`/${url}`, revision]));
-/** Notes in a copy: all of it is there; when it was last taken into use; and how often it was opened without a word that it started. */
+/**
+ * Notes in a copy: all of it is there, and when that was last checked; when this version last got to its
+ * start; and how often it was opened since without a word of that.
+ */
 const WHOLE = '/__whole';
 const USED = '/__used';
 const TRIED = '/__tried';
@@ -49,6 +52,8 @@ let patience = PATIENCE;
 const ANSWER = 5000;
 /** A file that takes longer than this doesn't come any more. */
 const FILE = 30_000;
+/** How often the files of the copy are looked through for damaged ones, in ms. */
+const CHECK = 7 * 24 * 60 * 60 * 1000;
 
 worker.addEventListener('install', (event) => event.waitUntil(load()));
 worker.addEventListener('activate', (event) => event.waitUntil(takeOver()));
@@ -64,8 +69,10 @@ worker.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     // A file opened by its address isn't a page of the app.
     if (!/\.\w+$/.test(pathname)) event.respondWith(page(event, searchParams.has('fresh')));
-  } else if (pathname.startsWith('/assets/') && !request.headers.has('x-fofa-renew')) {
-    // With that mark index.html wants it from the server, because the one here didn't work.
+  } else if (request.headers.has('x-fofa-renew')) {
+    // index.html wants it from the server, because the one here didn't work.
+    event.respondWith(renew(request, pathname));
+  } else if (pathname.startsWith('/assets/')) {
     event.respondWith(file(event, pathname));
   }
 });
@@ -81,8 +88,16 @@ async function fill(): Promise<void> {
   const there = new Set((await copy.keys()).map(({ url }) => new URL(url).pathname));
   // Browsers refuse a page that was sent on from another address.
   if ((await copy.match(PAGE))?.redirected) there.delete(PAGE);
+  const checked = Number(await (await copy.match(WHOLE))?.text() ?? 0);
+  const due = there.has(WHOLE) && Date.now() - checked > CHECK && navigator.onLine;
+  if (due) {
+    for (const path of SUMS.keys()) {
+      const file = await copy.match(path);
+      if (file && !(await isRight(path, file))) there.delete(path);
+    }
+  }
   const left = [...SUMS.keys()].filter((path) => !there.has(path));
-  if (left.length === 0 && there.has(WHOLE)) return;
+  if (left.length === 0 && there.has(WHOLE) && !due) return;
   try {
     // Chrome doesn't tell how much room there is, whatever `estimate` says. So this tries it.
     await copy.put('/__room', new Response(new Uint8Array(ROOM)));
@@ -90,8 +105,8 @@ async function fill(): Promise<void> {
     const next = async () => {
       for (let path = left.shift(); path; path = left.shift()) {
         // An earlier version may have the same file. A damaged one isn't taken along.
-        const known = await kept(path);
-        const answer = path !== PAGE && known && await isRight(path, known) ? known : await download(path);
+        const known = path === PAGE ? undefined : await kept(path);
+        const answer = known && await isRight(path, known) ? known : await download(path);
         if (!answer) throw new Error(`Couldn’t load ${path}`);
         await copy.put(path, answer);
       }
@@ -107,18 +122,14 @@ async function fill(): Promise<void> {
 }
 
 async function takeOver(): Promise<void> {
-  const settle = async () => {
-    await (await caches.open(COPY)).put(USED, new Response(String(Date.now())));
-    await tidy();
-  };
-  await within(ANSWER, settle().catch(() => {}));
+  await within(ANSWER, tidy().catch(() => {}));
   // Also the page of the first visit, so that posters work when the signal goes right after it.
   await worker.clients.claim();
 }
 
 /**
- * Removes the copies nobody needs. Three can stay: this one, the one used before it (another tab may
- * have it open), and the newest one that waits. Beside them, one may be loading right now.
+ * Removes the copies nobody needs. Three can stay: this one, the last other one that worked (another
+ * tab may have it open), and the newest one that waits. Beside them, one may be loading right now.
  */
 async function tidy(): Promise<void> {
   const [names, [before]] = await Promise.all([copies(), usedBefore()]);
@@ -134,7 +145,7 @@ const copies = async () => (await caches.keys()).filter((name) => name.startsWit
 /** Not by opening the copy: that would bring one back that was removed in this moment. */
 const noteIn = (name: string, note: string) => caches.match(note, { cacheName: name });
 const usedAt = async (name: string) => Number(await (await noteIn(name, USED))?.text() ?? 0);
-/** The other copies that were in use, the last one first. */
+/** The other versions that got to their start here, the last one first. */
 async function usedBefore(): Promise<string[]> {
   const found = await Promise.all((await copies()).map(async (name) => ({ name, used: await usedAt(name) })));
   return found.filter(({ name, used }) => name !== COPY && used > 0).sort((a, b) => b.used - a.used).map(({ name }) => name);
@@ -154,10 +165,10 @@ async function started(script: string, answer: MessagePort | undefined): Promise
 }
 
 let counting: Promise<unknown> = Promise.resolve();
-/** Notes how many starts have come to nothing. */
+/** Notes how many starts have come to nothing. None: this one has worked. */
 const count = (tries: number) => counting = counting.then(async () => {
   const copy = await caches.open(COPY);
-  if (tries === 0) await copy.delete(TRIED);
+  if (tries === 0) await Promise.all([copy.delete(TRIED), copy.put(USED, new Response(String(Date.now())))]);
   else await copy.put(TRIED, new Response(String(tries)));
 }).catch(() => {});
 
@@ -174,19 +185,19 @@ async function page(event: FetchEvent, fresh: boolean): Promise<Response> {
     return copy;
   }
   const asking = fetch(event.request);
+  const answer = asking.then(async (found) => (await isFofa(found) ? found : undefined));
   if (copy) {
-    const answer = await within(ANSWER, asking.catch(() => undefined));
-    if (answer?.ok) return answer;
-    // No connection, and this version doesn't start: the one before it did.
-    return (tries >= TRIES && await soon(pageBefore().catch(() => undefined))) || copy;
+    const found = await within(ANSWER, answer.catch(() => undefined));
+    // No connection, and this version doesn't start here: the last one that did.
+    return found ?? (tries >= TRIES ? await soon(pageBefore().catch(() => undefined)) : undefined) ?? copy;
   }
-  // No storage, or a slow one that is needed after all.
-  const answer = await asking.catch(() => undefined);
-  if (answer && (answer.ok || answer.type === 'opaqueredirect')) return answer;
-  return (await within(FILE, looking))?.copy ?? answer ?? Response.error();
+  // No storage, or a slow one that is needed after all. At last whatever came: perhaps a hotel's sign-in page.
+  return await first(answer, looking.then((found) => found?.copy)) ?? await within(ANSWER, asking.catch(() => undefined)) ?? Response.error();
 }
 
 async function pageBefore(): Promise<Response | undefined> {
+  // This version has worked here. An older one could stumble over what it has kept.
+  if (await noteIn(COPY, USED)) return undefined;
   const [name] = await usedBefore();
   return name === undefined ? undefined : caches.match(PAGE, { cacheName: name });
 }
@@ -195,17 +206,33 @@ async function file(event: FetchEvent, path: string): Promise<Response> {
   const looking = kept(path).catch(() => undefined);
   const copy = await soon(looking);
   if (copy) return copy;
-  const answer = await download(path).catch(() => undefined);
-  if (!answer) return await within(FILE, looking) ?? Response.error();
-  if (SUMS.has(path)) {
+  const downloading = download(path).then((answer) => {
     // It went missing from the copy.
-    const again = answer.clone();
-    event.waitUntil(caches.open(COPY).then((cache) => cache.put(path, again)).catch(() => {}));
-  }
+    if (answer && SUMS.has(path)) event.waitUntil(put(path, answer.clone()));
+    return answer;
+  });
+  return await first(downloading, looking) ?? Response.error();
+}
+
+/** From the server, and into the copy in the place of what is there. */
+async function renew(request: Request, path: string): Promise<Response> {
+  const answer = await fetch(request);
+  if (SUMS.has(path) && await isRight(path, answer)) await within(ANSWER, put(path, answer.clone()));
   return answer;
 }
 
-const kept = async (path: string) => caches.match(path, { ignoreVary: true });
+const put = (path: string, answer: Response) => caches.open(COPY).then((copy) => copy.put(path, answer)).catch(() => {});
+
+/** From this version's copy, or else from another one: a file with the same name there may be damaged. */
+const kept = async (path: string) => await caches.match(path, { ignoreVary: true, cacheName: COPY })
+  ?? caches.match(path, { ignoreVary: true });
+
+/** What comes first and is something. Nothing waits for ever. */
+const first = (...works: Promise<Response | null | undefined>[]) => within(FILE, Promise.any(works.map(async (work) => {
+  const found = await work;
+  if (!found) throw new Error('Nothing there');
+  return found;
+})).catch(() => undefined));
 
 /** From the phone's storage, as long as that answers in time. */
 async function soon<T>(work: Promise<T>): Promise<T | undefined> {
@@ -234,9 +261,8 @@ async function isRight(path: string, answer: Response): Promise<boolean> {
   if (!answer.ok || answer.redirected) return false;
   if (path === PAGE) {
     // Not by its sum: Vercel adds a line of its own on test links.
-    const text = await answer.clone().text();
-    const needed = text.match(/\/assets\/[^"']+/g) ?? [];
-    return text.includes('id="root"') && needed.length > 0 && needed.every((name) => SUMS.has(name));
+    const needed = (await answer.clone().text()).match(/\/assets\/[^"']+/g) ?? [];
+    return needed.length > 0 && needed.every((name) => SUMS.has(name)) && isFofa(answer);
   }
   const sum = SUMS.get(path);
   // Of another version, for a page that came from the network.
@@ -244,6 +270,9 @@ async function isRight(path: string, answer: Response): Promise<boolean> {
   const found = await crypto.subtle.digest('SHA-256', await answer.clone().arrayBuffer());
   return [...new Uint8Array(found)].map((byte) => byte.toString(16).padStart(2, '0')).join('') === sum;
 }
+
+/** A page of Fofa, of whichever version. */
+const isFofa = async (answer: Response) => answer.ok && (await answer.clone().text()).includes('id="root"');
 
 /** A short name for a text (FNV-1a). */
 function sumOf(text: string): string {

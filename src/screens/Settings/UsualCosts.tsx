@@ -1,6 +1,6 @@
 // The costs that are filled in for a new cake: one line, and a panel to change them.
 import { ChevronRight } from 'lucide-react';
-import { useRef, useState, type RefObject } from 'react';
+import { useMemo, useRef, useState, type RefObject } from 'react';
 import { useAccount, useConnection, useSave, useWorkspace } from '../../data/store';
 import { eur, numberText } from '../../domain/format';
 import type { Settings } from '../../domain/types';
@@ -12,7 +12,7 @@ import { useToast } from '../../ui/Toast';
 import { onlyHere } from '../EditCake/RecipeRow';
 import { isCost } from './costs';
 import styles from './Settings.module.css';
-import { bringBack, useBroughtBack } from './unsaved';
+import { bringBack, useBroughtBack, useFoundAgain, useKeeping } from './unsaved';
 
 const COSTS = ['box', 'energy', 'delivery', 'markup'] as const;
 type CostName = (typeof COSTS)[number];
@@ -32,6 +32,7 @@ export function UsualCosts() {
   const toast = useToast();
   const [open, setOpen] = useState<Typed | null>(null);
   useBroughtBack<Typed>('costs', setOpen);
+  useFoundAgain('costs', (kept) => setOpen((old) => old ?? kept));
   return (
     <>
       <CardButton className={styles.line} onClick={() => setOpen({ values: {}, from: settings })}>
@@ -72,6 +73,7 @@ function CostsPanel({ start, onClose }: { start: Typed; onClose: (unsaved?: Type
   const valueOf = (name: CostName) => (name in values ? values[name]! : from[name]);
   const dirty = COSTS.some((name) => valueOf(name) !== from[name]);
   const readOnly = !canSave && notice !== null && !dirty;
+  const giveUp = useKeeping('costs', useMemo(() => (dirty ? { values, from } : null), [dirty, values, from]));
 
   const submit = async () => {
     const wrong = COSTS.filter((name) => !isCost(valueOf(name)));
@@ -80,17 +82,20 @@ function CostsPanel({ start, onClose }: { start: Typed; onClose: (unsaved?: Type
       fields[wrong[0]!].current?.focus();
       return;
     }
-    onClose();
-    if (!dirty) return;
+    if (!dirty) return onClose();
     const mine = { ...from, ...values } as Settings;
-    const { kind } = await save.settings(mine, from);
+    const outcome = save.settings(mine, from);
+    // Only now: the change itself is safe on the phone.
+    giveUp();
+    onClose();
+    const { kind } = await outcome;
     // About anything else the app speaks itself.
     if (kind === 'refused' || kind === 'changed-elsewhere') return;
     toast({ text: kind === 'waiting' ? 'Kept on this phone' : 'Usual costs saved', undo: () => void save.settings(from, mine) });
   };
 
   return (
-    <Sheet title="Your usual costs" open onClose={() => onClose(dirty ? { values, from } : undefined)}>
+    <Sheet title="Your usual costs" open onClose={() => { giveUp(); onClose(dirty ? { values, from } : undefined); }}>
       <p className={styles.hint}>Used for new cakes. The ones you have keep theirs.</p>
       <div className={styles.fields}>
         {COSTS.map((name, index) => {

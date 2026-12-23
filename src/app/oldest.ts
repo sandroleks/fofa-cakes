@@ -3,7 +3,9 @@
 // works, in a small file that nobody keeps (public/oldest.json).
 //
 // Until it has answered, nothing is sent; she sees her cakes and can type meanwhile. Without an answer,
-// as without a connection, nothing is blocked.
+// as without a connection, nothing is blocked. Nor is a page that has just come from the network: there
+// is nothing newer, so the number is a mistake, and she would never get out of it. (The build refuses
+// such a number, see vite.config.ts.)
 import { useEffect, useState } from 'react';
 import { VERSION } from './version';
 
@@ -16,18 +18,22 @@ declare global {
   interface Window {
     /** Asked for in index.html, beside the app itself. */
     oldest?: Promise<unknown>;
+    /** This page came from the network, not from the copy on the phone (index.html). */
+    fromNetwork?: boolean;
   }
 }
 
 const ask = () => fetch('/oldest.json', { cache: 'no-store' }).then((answer): unknown => answer.json()).catch(() => null);
-const isTooOld = (answer: unknown) =>
-  typeof answer === 'object' && answer !== null && 'oldest' in answer && Number(answer.oldest) > VERSION;
+const numberIn = (answer: unknown) =>
+  (typeof answer === 'object' && answer !== null && 'oldest' in answer ? Number(answer.oldest) || 0 : 0);
 
 /** `asking`: not known yet, so nothing may be sent. */
 export function useOldest(): { asking: boolean; tooOld: boolean } {
   const [state, setState] = useState({ asking: true, tooOld: false });
   useEffect(() => {
     let asked = 0;
+    let limit = VERSION;
+    let isFirst = true;
     const look = (answer: Promise<unknown>) => {
       asked = Date.now();
       setState((old) => (old.asking ? old : { ...old, asking: true }));
@@ -36,7 +42,10 @@ export function useOldest(): { asking: boolean; tooOld: boolean } {
       // Also when it comes late.
       void answer.then((found) => {
         window.clearTimeout(timer);
-        if (isTooOld(found)) setState({ asking: false, tooOld: true });
+        const oldest = numberIn(found);
+        if (isFirst && window.fromNetwork) limit = Math.max(limit, oldest);
+        isFirst = false;
+        if (oldest > limit) setState({ asking: false, tooOld: true });
         else settle();
       });
     };

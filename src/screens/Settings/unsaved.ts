@@ -1,5 +1,8 @@
-// What she typed in Settings and left unsaved. Undo brings it back, also from another screen.
+// What she typed in Settings and hasn't saved. Undo brings it back after she left it, also from another
+// screen. When the page itself went away, it is there again as soon as she opens Settings.
 import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { dropSettingsForm, keepSettingsForm, readSettingsForms, type KeptSettings } from '../../data/settingsForms';
+import { useAccount } from '../../data/store';
 import { navigate } from '../../ui/history';
 
 /** Kept here until the form it belongs to takes it. */
@@ -27,4 +30,42 @@ export function useBroughtBack<T>(form: 'rate' | 'costs', take: (typed: T) => vo
     waiting.delete(form);
     latest.current(typed);
   }, [form, typed]);
+}
+
+/** What is in a form: `values` are the ones she changed. */
+type Typed = Pick<KeptSettings, 'values' | 'from'>;
+
+/** `take` gets what was in the form when the page went away, unless she has begun anew meanwhile. */
+export function useFoundAgain(form: 'rate' | 'costs', take: (typed: Typed) => void): void {
+  const { account } = useAccount();
+  const latest = useRef(take);
+  useEffect(() => { latest.current = take; });
+  useEffect(() => {
+    let left = false;
+    void readSettingsForms(account.id).then((all) => {
+      const kept = all.find((one) => one.form === form);
+      if (kept && !left) latest.current(kept);
+    });
+    return () => { left = true; };
+  }, [account.id, form]);
+}
+
+/**
+ * Keeps on the phone what isn't saved, with every digit. Null: there is nothing to keep any more. When
+ * the form only disappears it stays kept; whoever gives it up calls the function that is returned.
+ */
+export function useKeeping(form: 'rate' | 'costs', typed: Typed | null): () => void {
+  const { account } = useAccount();
+  const kept = useRef(false);
+  const drop = () => {
+    if (kept.current) void dropSettingsForm(account.id, form);
+    kept.current = false;
+  };
+  useEffect(() => {
+    if (typed) {
+      kept.current = true;
+      keepSettingsForm(account.id, { form, values: typed.values, from: typed.from });
+    } else drop();
+  }, [account.id, form, typed]);
+  return drop;
 }

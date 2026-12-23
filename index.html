@@ -32,6 +32,8 @@
         var NOTE = 'fofa-fresh';
         var asking = false;
         var url = new URL(location.href);
+        // Just now, and not from the copy: there is nothing newer (src/app/oldest.ts).
+        window.fromNetwork = url.searchParams.has('fresh') || !(navigator.serviceWorker && navigator.serviceWorker.controller);
         if (url.searchParams.has('fresh')) {
           url.searchParams.delete('fresh');
           history.replaceState(history.state, '', url);
@@ -57,7 +59,8 @@
           };
         }
         function wait(time) { return new Promise(function (resolve) { setTimeout(resolve, time); }); }
-        // From the server, whatever this phone has kept of it. The browser then keeps the new one. The mark is for sw.ts.
+        // From the server, whatever this phone has kept of it. The browser then keeps the new one, and by
+        // this mark sw.ts does so too, in the place of a damaged one.
         function renew(path) {
           return fetch(path, { cache: 'reload', headers: { 'x-fofa-renew': '1' } }).then(function (answer) {
             if (!answer.ok) throw new Error(path);
@@ -67,8 +70,8 @@
         function names(text, files) { return Array.from(new Set(text.match(files) || [])); }
         // The app from the network, past the copy on the phone (sw.ts knows this mark), with every file
         // it starts with asked for anew: one of them may be damaged. `all`: those of the screens, too.
-        // The copy goes only once the rest is there, and is made again after the start. Without a
-        // connection nothing happens: the promise says false, and what is on the screen stays.
+        // Nothing is removed for it. Without a connection nothing happens: the promise says false, and
+        // what is on the screen stays.
         window.startFresh = function (all) {
           return renew('/index.html').then(function (page) {
             if (page.indexOf('id="root"') < 0) return false; // the sign-in page of a hotel, for example
@@ -78,11 +81,6 @@
                 return renew('/' + name).catch(function () {});
               });
               return Promise.race([Promise.all(others), wait(15000)]);
-            }).then(function () {
-              if (!window.caches) return;
-              return Promise.race([wait(3000), caches.keys().then(function (copies) {
-                return Promise.all(copies.map(function (name) { return name.indexOf('fofa-app-') === 0 && caches.delete(name); }));
-              }).catch(function () {})]);
             }).then(function () {
               note(Date.now());
               var fresh = new URL(location.href);

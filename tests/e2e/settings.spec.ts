@@ -11,7 +11,8 @@ import { parseLegacy } from '../../src/import/legacy';
 import { SAMPLE } from '../../src/import/sample';
 import { createAccount } from '../helpers/accounts';
 import { api, cutOff, keepADraft, kept, onDevice, reconnect } from './device';
-import { expect, seed, test } from './session';
+import { inDatabase, killable } from './browser';
+import { expect, needsChromium, seed, test } from './session';
 
 const CAKE = 'Basque cheesecake';
 const CONTENT = 'Cakes, ingredients and costs. Nothing deleted or unfinished.';
@@ -353,6 +354,74 @@ test.describe('her usual costs', () => {
     await settle(page);
     await button(page, 'Save').tap();
     await expect.poll(async () => (await settingsOf(client)).delivery).toBe(4);
+  });
+
+  test('a rate she is typing is still there after a reload, until she saves it or leaves', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await page.goto('/');
+    await button(page, 'Settings').tap();
+    await rate(page).fill('14');
+    await page.reload();
+    await expect(rate(page)).toHaveValue('14,00');
+    await button(page, 'Save').tap();
+    await expect.poll(async () => (await settingsOf(client)).hourlyRate).toBe(14);
+    await settle(page);
+    await button(page, 'Done').tap();
+    await page.reload();
+    await expect(rate(page)).toHaveValue('14,00');
+    await expect(button(page, 'Save')).toHaveCount(0);
+
+    // Leaving gives it up, and says so. Afterwards it doesn't come back by itself.
+    await rate(page).fill('15');
+    await button(page, 'Back').tap();
+    await expect(page.getByText('Your new hourly rate wasn’t saved')).toBeVisible();
+    await page.goto('/settings');
+    await page.waitForTimeout(500);
+    await expect(rate(page)).toHaveValue('14,00');
+  });
+
+  test('costs she is typing are still there when the browser was killed, and go when she closes the panel', async ({ her: { page, client } }, info) => {
+    needsChromium(page);
+    await seed(client, 'sample');
+    await page.goto('/settings');
+    const start = await killable(page, info.outputPath('browser'));
+    const first = await start();
+    try {
+      await first.page.goto(`${info.project.use.baseURL}/settings`);
+      await costsRow(first.page).click();
+      await costs(first.page).getByLabel('Delivery').fill('4');
+      await costs(first.page).getByLabel('Box').fill('');
+      await expect.poll(() => inDatabase(first.page, 'fofa-settings-forms', 'forms')).toMatch(/"delivery":4.*"box":null|"box":null.*"delivery":4/);
+    } finally {
+      await first.kill();
+    }
+    const second = await start();
+    try {
+      const own = second.page;
+      await own.goto(`${info.project.use.baseURL}/settings`);
+      await expect(costs(own).getByLabel('Delivery')).toHaveValue('4,00');
+      await expect(costs(own).getByLabel('Box')).toHaveValue('');
+      await costs(own).getByRole('button', { name: 'Close' }).click();
+      await expect(own.getByText('Your new costs weren’t saved')).toBeVisible();
+      await settle(own);
+      await own.reload();
+      await own.waitForTimeout(500);
+      await expect(own.getByRole('dialog')).toHaveCount(0);
+    } finally {
+      await second.kill();
+    }
+  });
+
+  test('signing out names a rate she is typing, and leaves nothing of it', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await page.goto('/settings');
+    await rate(page).fill('14');
+    await button(page, 'Sign out').tap();
+    await expect(page.getByRole('dialog', { name: 'Unsaved changes' })).toContainText('You have unsaved changes to your hourly rate.');
+    await page.getByRole('dialog').getByRole('button', { name: 'Sign out' }).tap();
+    await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
+    expect(await inDatabase(page, 'fofa-settings-forms', 'forms')).not.toContain('14');
+    expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain('"hourlyRate":14');
   });
 
   test('a tap on the € opens the field too', async ({ her: { page, client } }) => {

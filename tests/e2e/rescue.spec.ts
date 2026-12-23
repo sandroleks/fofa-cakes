@@ -1,6 +1,8 @@
 // What could leave her stuck for good, with Fofa not starting again whatever she does. Each test is an
 // attack first: storage that fails, a page the browser refuses, a release that should never have come out.
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
 import { ownBrowser } from './browser';
 import { kept, onDevice } from './device';
@@ -28,6 +30,17 @@ const spoil = (page: Page, files: string, how: 'delete' | 'damage' | 'redirect')
     }
   }
 }, { files, how });
+
+/** Opens Fofa twice, and closes it before it could say that it had started. */
+async function closeAtOnce(context: BrowserContext, site: MySite): Promise<void> {
+  for (const _ of [1, 2]) {
+    const own = await context.newPage();
+    await own.addInitScript(() => { ServiceWorker.prototype.postMessage = () => {}; });
+    await own.goto(site.url, { waitUntil: 'commit' });
+    await own.waitForTimeout(200);
+    await own.close();
+  }
+}
 
 /** Opens Fofa from closed until it has come to nothing twice. The first time it may still be the version before. */
 async function openInVain(context: BrowserContext, site: MySite): Promise<void> {
@@ -65,6 +78,19 @@ test.describe('the phone’s storage', () => {
       await expect(page.getByRole('main')).toContainText('White sugar 1 kg', { timeout: 15_000 });
     });
   }
+});
+
+test('slow storage and a dead connection: Fofa starts as soon as one of them answers', async ({ her: { page, client }, site }) => {
+  test.slow();
+  await seed(client, 'sample');
+  await site.set({ storage: true });
+  await page.goto(site.url);
+  await kept(page, CAKE);
+  await copied(page);
+  await page.evaluate(() => navigator.serviceWorker.controller!.postMessage({ storage: 'slow' }));
+  await site.set({ silent: '.' });
+  await page.goto(site.url, { waitUntil: 'commit', timeout: 40_000 });
+  await expect(card(page)).toBeVisible({ timeout: 30_000 });
 });
 
 test.describe('a page that was sent on from another address', () => {
@@ -172,24 +198,15 @@ test.describe('a release that never gets to its start', () => {
     }
   });
 
-  test('two starts she closed at once cost her nothing, offline, on a dead connection, or with the server out of order', async ({ her: { page, client }, site, context }) => {
+  test('two starts she closed at once cost her nothing, offline, on a dead connection, with the server out of order, or in a hotel', async ({ her: { page, client }, site, context }) => {
     await visit(page, client, site);
-    const quick = async () => {
-      for (const _ of [1, 2]) {
-        const own = await context.newPage();
-        // Closed before Fofa could say that it had started.
-        await own.addInitScript(() => { ServiceWorker.prototype.postMessage = () => {}; });
-        await own.goto(site.url, { waitUntil: 'commit' });
-        await own.waitForTimeout(200);
-        await own.close();
-      }
-    };
+    const quick = () => closeAtOnce(context, site);
     await quick();
     await context.setOffline(true);
     await page.goto(site.url);
     await expect(card(page)).toBeVisible();
     await context.setOffline(false);
-    for (const trouble of [{ silent: '^/$' }, { error: '^/$' }]) {
+    for (const trouble of [{ silent: '^/$' }, { error: '^/$' }, { hotel: '^/$' }]) {
       await page.waitForTimeout(300);
       await quick();
       await site.set(trouble);
@@ -197,6 +214,47 @@ test.describe('a release that never gets to its start', () => {
       await expect(card(page)).toBeVisible({ timeout: 15_000 });
       expect(await site.asked()).toContain('/');
     }
+  });
+
+  test('a version that has started once is never given up for an older one', async ({ her: { page, client }, site, context }) => {
+    await visit(page, client, site);
+    await release(page, site);
+    await button(page, 'Update').tap();
+    await expect.poll(() => isNew(page).catch(() => false)).toBe(true);
+    await expect(card(page)).toBeVisible();
+    await page.waitForTimeout(500);
+    await page.close();
+    await closeAtOnce(context, site);
+    await context.setOffline(true);
+    const again = await context.newPage();
+    await again.goto(site.url);
+    await expect(card(again)).toBeVisible();
+    expect(await isNew(again)).toBe(true);
+  });
+
+  test('two bad releases in a row: offline the last one that worked is still there', async ({ her: { page, client }, site, context }) => {
+    test.slow();
+    await visit(page, client, site);
+    await release(page, site, 'waits');
+    await page.close();
+    await openInVain(context, site);
+    await site.set({ release: 'throws' });
+    const had = await copiesOf(context, site);
+    const third = await context.newPage();
+    await third.goto(site.url);
+    await expect(third.getByRole('alert')).toContainText(BROKEN);
+    await expect.poll(async () => (await copies(third)).some((name) => !had.includes(name))).toBe(true);
+    await third.close();
+    await context.setOffline(true);
+    // Whichever of the two it tries first: after a few starts she has her cakes.
+    await expect.poll(async () => {
+      const own = await context.newPage();
+      await own.goto(site.url, { waitUntil: 'commit' });
+      await own.waitForTimeout(1500);
+      const there = await card(own).count() > 0;
+      await own.close();
+      return there;
+    }, { timeout: 25_000 }).toBe(true);
   });
 
   test('and throws instead: she is told soon, and gets the next one', async ({ her: { page, client }, site }) => {
@@ -232,6 +290,47 @@ test.describe('a damaged file', () => {
     await context.setOffline(true);
     await page.goto(site.url);
     await expect(card(page)).toBeVisible();
+  });
+
+  test('and the connection breaks right after “Try again” has got the files: Fofa still starts', async ({ her: { page, client }, site }) => {
+    await visit(page, client, site);
+    await spoil(page, '/assets/index-.*js', 'damage');
+    await site.set({ error: '^/$' });
+    await page.goto(site.url);
+    await expect(card(page)).toBeVisible({ timeout: 15_000 });
+    expect(await copies(page)).toHaveLength(1);
+  });
+
+  /** How long each file is, as the page gets it. */
+  const lengths = (page: Page, files: readonly string[]) => page.evaluate((files) =>
+    Promise.all(files.map(async (path) => (await (await fetch(path)).arrayBuffer()).byteLength)), files);
+  const filesOf = (page: Page, pattern: string) => page.evaluate(async (pattern) =>
+    (await (await caches.open((await caches.keys())[0]!)).keys()).map(({ url }) => new URL(url).pathname).filter((path) => new RegExp(pattern).test(path)), pattern);
+
+  test('of the version before never gets into the new one', async ({ her: { page, client }, site }) => {
+    await visit(page, client, site);
+    const fonts = await filesOf(page, 'woff2$');
+    const right = await lengths(page, fonts);
+    await spoil(page, 'woff2$', 'damage');
+    await release(page, site);
+    await button(page, 'Update').tap();
+    await expect.poll(() => isNew(page).catch(() => false)).toBe(true);
+    // The one before is still there, with its damaged files.
+    expect(await copies(page)).toHaveLength(2);
+    expect(await lengths(page, fonts)).toEqual(right);
+  });
+
+  test('that nobody notices is replaced within a week', async ({ her: { page, client }, site }) => {
+    await visit(page, client, site);
+    const styles = await filesOf(page, 'css$');
+    const right = await lengths(page, styles);
+    await spoil(page, 'css$', 'damage');
+    await page.evaluate(async () => {
+      const copy = await caches.open((await caches.keys())[0]!);
+      await copy.put('/__whole', new Response(String(Date.now() - 8 * 24 * 60 * 60 * 1000)));
+    });
+    await page.goto(site.url);
+    await expect.poll(() => lengths(page, styles)).toEqual(right);
   });
 
   test('that the browser itself has kept: “Try again” asks for it anew', async ({ her: { page: first, client }, site, browser }, info) => {
@@ -492,6 +591,61 @@ test.describe('a version that is too old for the database', () => {
     await expect(page.getByRole('alert').filter({ hasText: TOO_OLD })).toBeVisible();
     await page.waitForTimeout(1500);
     expect(await priceOf(client)).toBe(null);
+  });
+
+  test('a number that is too high by mistake locks nobody out', async ({ her: { page, client }, site }) => {
+    // The first visit comes from the network: there is nothing newer.
+    await seed(client, 'sample');
+    await site.set({ oldest: 5000 });
+    await page.goto(site.url);
+    await expect(card(page)).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(page.getByText(TOO_OLD)).toHaveCount(0);
+    await copied(page);
+    // A start from the copy can't know that, so it asks for the update once.
+    await page.goto(site.url);
+    await expect(page.getByRole('alert')).toContainText(TOO_OLD);
+    await button(page, 'Update').tap();
+    await card(page).tap();
+    await price(page).fill('48');
+    await price(page).press('Enter');
+    await expect.poll(() => priceOf(client), { timeout: 8000 }).toBe(48);
+    // A number that rises meanwhile is another matter.
+    await site.set({ oldest: 5001 });
+    await page.evaluate(() => { window.dispatchEvent(new Event('online')); });
+    await expect(page.getByRole('alert').filter({ hasText: TOO_OLD })).toBeVisible();
+  });
+
+  test('a number that is too high never gets out: the build refuses it', async ({}, info) => {
+    test.skip(info.project.name !== 'phone', 'no browser in it');
+    const folder = info.outputPath('public');
+    mkdirSync(folder, { recursive: true });
+    const build = (oldest: string) => {
+      writeFileSync(`${folder}/oldest.json`, oldest);
+      writeFileSync(`${folder}/config.ts`, `import { mergeConfig } from ${JSON.stringify(resolve('node_modules/vite/dist/node/index.js'))};
+import config from ${JSON.stringify(resolve('vite.config.ts'))};
+export default mergeConfig(config, { root: ${JSON.stringify(resolve('.'))}, publicDir: ${JSON.stringify(folder)}, build: { outDir: ${JSON.stringify(info.outputPath('dist'))} } });`);
+      return spawnSync('npx', ['vite', 'build', '--bypass-lock', '--config', `${folder}/config.ts`], { encoding: 'utf8' });
+    };
+    expect(build('{ "oldest": 1 }').status).toBe(0);
+    for (const wrong of ['{ "oldest": 2 }', '{ "oldest": "1" }', '{}', '']) {
+      const { status, stderr } = build(wrong);
+      expect(status, wrong).not.toBe(0);
+      expect(stderr).toContain('oldest.json');
+    }
+  });
+
+  test('keeps the hourly rate and the costs she was typing, over the update', async ({ her: { page, client }, site }) => {
+    await visit(page, client, site, '/settings');
+    await page.getByLabel('Your hourly rate').fill('14');
+    await site.set({ release: 'next', oldest: 50 });
+    await page.evaluate(() => { window.dispatchEvent(new Event('online')); });
+    await expect(page.getByRole('alert')).toContainText(TOO_OLD);
+    await button(page, 'Update').tap();
+    await expect.poll(() => isNew(page).catch(() => false)).toBe(true);
+    await expect(page.getByLabel('Your hourly rate')).toHaveValue('14,00');
+    await button(page, 'Save').tap();
+    await expect.poll(async () => (await client.from('settings').select('hourly_rate').single()).data?.hourly_rate).toBe(14);
   });
 
   test('is never this one, by mistake', () => {
