@@ -21,7 +21,7 @@ export function MenuQuestions({ wait }: { wait: boolean }) {
   return key !== null && asking === key ? <Question key={key} question={question!} /> : null;
 }
 
-function Question({ question: { mine, theirs, fields } }: { question: MenuQuestion }) {
+function Question({ question: { mine, theirs, fields, byHer } }: { question: MenuQuestion }) {
   const save = useSave();
   const toast = useToast();
   const keepMine = () => void save.keepMine(mine, theirs);
@@ -39,7 +39,10 @@ function Question({ question: { mine, theirs, fields } }: { question: MenuQuesti
   );
   if (!theirs) {
     return (
-      <Sheet title={`${mine.name} was deleted on another device`} open onClose={giveUp} footer={buttons('Leave it deleted', 'Bring it back')}>
+      <Sheet
+        title={byHer ? `You deleted ${mine.name}` : `${mine.name} was deleted on another device`} open onClose={giveUp}
+        footer={buttons('Leave it deleted', 'Bring it back')}
+      >
         <p>You can bring it back with your change.</p>
         {yours}
       </Sheet>

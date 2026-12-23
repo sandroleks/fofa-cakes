@@ -873,6 +873,34 @@ test.describe('on a slow connection, her other work on the same cake is never lo
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
 
+  test('a cake she deleted herself, and then Undo of its weight: nobody else is blamed', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await set(client, { weight_label: '900 g' });
+    await open(page);
+    const release = await hold(page);
+    await card(page).tap();
+    await page.getByLabel('Weight').fill('1,2 kg');
+    await button(page, 'Save').tap();
+    await tab(page, 'Cakes').tap();
+    await main(page).getByRole('link').filter({ hasText: CAKE }).tap();
+    await button(page, 'More actions').tap();
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).tap();
+    await expect(page.getByText('No cakes yet')).toBeVisible();
+    await tab(page, 'Menu').tap();
+    // Her weight arrives only now, and its message takes the place of the one about deleting.
+    release();
+    await expect(page.getByText(`${CAKE} saved`)).toBeVisible();
+    await button(page, 'Undo').tap();
+    const question = page.getByRole('dialog', { name: 'You deleted Basque cheesecake', exact: true });
+    await expect(question).toContainText('900 g');
+    await expect(question).not.toContainText('another device');
+    await checkPage(page);
+    await page.waitForTimeout(400);
+    await button(page, 'Bring it back').tap();
+    await expect(card(page)).toContainText('900 g');
+    await expect.poll(async () => (await stored(client))?.weightLabel).toBe('900 g');
+  });
+
   test('two texts changed on both devices: one question after the other, and none overwrites the other', async ({ her: { page, client } }) => {
     await seed(client, 'sample');
     await add(client, SIX.slice(0, 1));
