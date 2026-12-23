@@ -3,7 +3,7 @@
   position: fixed;
   z-index: 2;
   right: 12px;
-  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom) + 12px);
+  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom) + 12px + var(--under));
   left: 12px;
   display: flex;
   /* One above the other: the two live regions, of which only one has anything. */
@@ -17,7 +17,7 @@
  * the back button and over the drawing: in the bar's own 64 px, so that it covers nothing else.
  */
 body:has([data-cover]) .place:not(.inSheet) {
-  top: calc(6px + env(safe-area-inset-top));
+  top: calc(6px + env(safe-area-inset-top) + var(--above));
   right: 12px;
   bottom: auto;
   left: 64px;
@@ -51,7 +51,7 @@ body:has([data-cover]) .place:not(.inSheet) .text {
 }
 @media (max-width: 260px) {
   /* There is no free place beside a button with words. */
-  body:has([data-cover='beside'][data-width]) .place:not(.inSheet) { top: calc(68px + env(safe-area-inset-top)); right: 12px; left: 12px; }
+  body:has([data-cover='beside'][data-width]) .place:not(.inSheet) { top: calc(68px + env(safe-area-inset-top) + var(--above)); right: 12px; left: 12px; }
 }
 .place > * { width: 100%; max-width: 480px; }
 .toast {

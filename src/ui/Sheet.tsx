@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { IconButton } from './Button';
 import { ignoreDoubleTap } from './doubleTap';
 import { holdStep } from './history';
+import './seen';
 import { useDragToClose } from './useDragToClose';
 import styles from './Sheet.module.css';
 import { ToastSlot } from './Toast';

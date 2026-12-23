@@ -5,7 +5,7 @@ html {
   /* The pressed state answers a tap; the browser's grey flash isn't needed. */
   -webkit-tap-highlight-color: transparent;
   /* What gets the focus stays clear of the top bar and the navigation. */
-  scroll-padding: 74px 0 calc(var(--nav-height) + env(safe-area-inset-bottom) + 12px);
+  scroll-padding: calc(74px + var(--above)) 0 calc(var(--nav-height) + env(safe-area-inset-bottom) + 12px + var(--under));
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }

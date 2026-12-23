@@ -39,7 +39,21 @@
   --field-height: 56px;
 
   --nav-height: 87px;     /* the bottom navigation, without the safe area */
+  /* What the keyboard leaves out of sight, where the page doesn't get smaller by itself: seen.ts. */
+  --above: 0px;
+  --below: 0px;
+  --pill: 0px;            /* Safari's address, just above the keyboard */
+  --low: 0;               /* 1: little is left. See below. */
+  --lowest: 0;
+  --under: calc(var(--below) + var(--pill));
   --side: 200px;          /* the navigation column from 1024 px */
   --column: 720px;        /* the widest a page's content gets */
   --wide: 960px;          /* the same for a page of cards */
 }
+
+/*
+ * Little of the screen is left, as on a small phone with its keyboard open: more compact styles, by
+ * `@container style(--low: 1)`. Where the keyboard lies over the page seen.ts says so.
+ */
+@media (max-height: 460px) { :root { --low: 1; } }
+@media (max-height: 400px) { :root { --lowest: 1; } }

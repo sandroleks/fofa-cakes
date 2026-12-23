@@ -50,7 +50,7 @@
 .newName .bare { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
 
 /* Small phones: the amounts need the room, and both buttons one row. */
-@media (max-height: 700px) {
+@container (max-height: 700px) {
   .newName { display: none; }
   .price { min-height: 30px; line-height: 30px; }
   .amounts { margin-top: -4px; }
