@@ -83,8 +83,3 @@
   .field input.beside { padding-right: 0; }
   .units { position: static; margin-top: 6px; transform: none; }
 }
-
-/* Whichever of the two files comes first, the unit lies inside its field. */
-@media (min-width: 700px) {
-  .field .units { position: absolute; }
-}
