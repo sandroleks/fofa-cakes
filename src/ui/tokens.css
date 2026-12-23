@@ -44,7 +44,8 @@
   --radius-card: 22px;    /* a card in a list */
   --radius-large: 28px;   /* a card that fills the width of a page */
   --gutter: 20px;
-  --tap: 44px;
+  --tap: 44px;            /* how large the smallest buttons look */
+  --reach: 48px;          /* how large they are for a finger */
   --button: 52px;
   --field-height: 56px;
 

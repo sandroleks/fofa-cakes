@@ -29,6 +29,8 @@ button:disabled { cursor: default; }
 input[type='file']:not(:disabled)::file-selector-button:active { background: var(--pink); }
 a:not([class]):active { background: var(--line); }
 a { color: var(--accent); }
+/* A finger that rests on something to press brings up no preview of a page and selects no words. */
+:where(button, a[href], summary) { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
 /*

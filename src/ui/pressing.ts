@@ -22,3 +22,10 @@ function focusPressed(event: MouseEvent) {
 
 // Last of all, once everything on the page has heard of it.
 if (typeof window !== 'undefined' && navigator.vendor.startsWith('Apple')) window.addEventListener('mousedown', focusPressed);
+
+/** Android's menu for a link would offer to open a screen of Fofa in the browser. Safari's is off in base.css. */
+function noLinkMenu(event: MouseEvent) {
+  if ((event as PointerEvent).pointerType !== 'touch' || !(event.target instanceof Element)) return;
+  if (event.target.closest<HTMLAnchorElement>('a[href]')?.origin === window.location.origin) event.preventDefault();
+}
+if (typeof window !== 'undefined') window.addEventListener('contextmenu', noLinkMenu);

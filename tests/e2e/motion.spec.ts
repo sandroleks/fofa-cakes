@@ -447,3 +447,60 @@ test('an amount follows her typing at once, and moves after a tap', async ({ pag
   await expect.poll(async () => (await texts()).at(-1)).toBe('40,00 €');
   expect((await texts()).length).toBeGreaterThan(4);
 });
+
+test('a finger has 48 px to meet, and 8 px between two buttons', async ({ page }) => {
+  await page.goto(`${PARTS}/cards`);
+  await expect(card(page, 'Lemon cake')).toBeVisible();
+  /** How far from its middle a button is still the one that is met: left, right, up, down. */
+  const reach = (target: Locator) => target.evaluate((element) => {
+    const { left, top, width, height } = element.getBoundingClientRect();
+    const [x, y] = [left + width / 2, top + height / 2];
+    return ([[-1, 0], [1, 0], [0, -1], [0, 1]] as const).map(([dx, dy]) => {
+      let far = 0;
+      while (far < 200 && element.contains(document.elementFromPoint(x + dx * (far + 0.5), y + dy * (far + 0.5)))) far += 0.5;
+      return far;
+    });
+  });
+  const size = async (target: Locator) => {
+    const [left, right, up, down] = await reach(target);
+    return [left! + right!, up! + down!] as const;
+  };
+  for (const target of [button(page, 'Settings'), button(page, 'All'), button(page, 'Round ones')]) {
+    const [width, height] = await size(target);
+    expect(width, `${await target.textContent()} wide`).toBeGreaterThanOrEqual(47);
+    expect(height, `${await target.textContent()} high`).toBeGreaterThanOrEqual(47);
+  }
+  // It looks as before.
+  expect((await box(button(page, 'Settings'))).height).toBe(44);
+  await page.goto(`${PARTS}/main`);
+  await expect.poll(async () => {
+    await page.evaluate(() => window.scrollTo(0, 600));
+    return page.locator('[data-bar][data-collapsed]').count();
+  }).toBe(1);
+  const [add, settings] = [button(page, 'Add item'), button(page, 'Settings')];
+  const free = await page.evaluate(([from, to, y]) => {
+    let count = 0;
+    for (let x = from!; x < to!; x += 0.5) if (!document.elementFromPoint(x, y!)?.closest('button')) count += 0.5;
+    return count;
+  }, [(await middle(add))[0], (await middle(settings))[0], (await middle(settings))[1]]);
+  expect(free).toBeGreaterThanOrEqual(8);
+});
+
+test('a long press on a card selects nothing and opens no preview', async ({ page }) => {
+  await page.goto(`${PARTS}/cards`);
+  for (const target of [card(page, 'Lemon cake'), button(page, 'Settings'), page.getByRole('navigation').getByRole('link').first()]) {
+    expect(await target.evaluate((element) => getComputedStyle(element).getPropertyValue('user-select')
+      || getComputedStyle(element).getPropertyValue('-webkit-user-select'))).toBe('none');
+  }
+  // Android's menu. What isn't a link keeps its own.
+  const stopped = (target: Locator) => target.evaluate((element) => {
+    const event = new PointerEvent('contextmenu', { bubbles: true, cancelable: true, pointerType: 'touch' });
+    element.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(await stopped(card(page, 'Lemon cake'))).toBe(true);
+  expect(await stopped(h1(page, 'Cards'))).toBe(false);
+  // Only Safari on a phone has this one, so here it is read from the style sheet.
+  const rules = await page.evaluate(() => [...document.querySelectorAll('style')].map(({ textContent }) => textContent).join(''));
+  expect(rules).toMatch(/button, a\[href\], summary\) \{[^}]*-webkit-touch-callout: none/);
+});
