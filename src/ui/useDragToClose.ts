@@ -3,7 +3,7 @@ import { arrive, time, track } from './motion';
 
 /** Faster than this it closes, also after a short way, in px per ms. */
 const FLICK = 0.4;
-/** Down by more than this in the content it is meant for the panel, and no tap, in px. Safari begins to scroll at about 10. */
+/** From here on the panel follows a finger on its content, in px: until then it can be a tap that slides a little. */
 const MEANT = 8;
 /** Where a finger has something else to do. */
 const FIELDS = 'input, textarea, select, label, [role="slider"]';
@@ -130,10 +130,15 @@ function followContent(content: HTMLElement, drag: Drag): () => void {
     if (!touch || !finger) return;
     if (!drag.heldBy(touch.id)) {
       const [dx, dy] = [finger.clientX - touch.x, finger.clientY - touch.y];
-      // Still a tap, whose finger slides a little.
-      if (Math.hypot(dx, dy) < MEANT) return;
-      // Up or sideways, or the browser scrolls already: that is no business of the panel.
-      if (!event.cancelable || dy < 0 || Math.abs(dx) > dy) { touch = null; return; }
+      // Up or sideways, or the browser scrolls already: that is no business of the panel. A finger may
+      // tremble a little first.
+      if (!event.cancelable || dy <= 0 || Math.abs(dx) > dy) {
+        if (!event.cancelable || Math.hypot(dx, dy) >= MEANT) touch = null;
+        return;
+      }
+      // From the first pixel down: Safari asks only then whether it may scroll.
+      event.preventDefault();
+      if (dy < MEANT) return;
       drag.begin(touch.id, finger.clientY, event.timeStamp);
     }
     event.preventDefault();
