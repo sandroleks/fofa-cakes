@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Ingredient } from '../../src/domain/types';
 import {
-  begin, begunFrom, change, chooseUnit, errorsOf, isOddPrice, isUnsaved, typeAmount, valuesOf, withPackage, type FormStart, type Typed,
+  asChangeOf, begin, begunFrom, change, chooseUnit, errorsOf, isOddPrice, isUnsaved, see, typeAmount, valuesOf, withPackage, type FormStart, type Typed,
 } from '../../src/screens/Pantry/rules';
 
 const TODAY = '2026-12-22';
@@ -155,5 +155,31 @@ describe('an ingredient she has', () => {
     expect(isUnsaved(start, flour)).toBe(false);
     expect(isUnsaved(change(start, flour, { price: 1 }), flour)).toBe(true);
     expect(isUnsaved(change(change(start, flour, { price: 1 }), flour, { price: 0.89 }), flour)).toBe(false);
+  });
+});
+
+describe('one she turns out to have', () => {
+  const adding = (start: FormStart) => typed(start);
+  it('gets what she has typed as her changes', () => {
+    const now = asChangeOf(adding({ name: 'flour', price: 0.99, amount: 500, unit: 'g', note: 'Lidl' }), flour);
+    expect(values(now, flour)).toEqual({ name: 'Flour', price: 0.99, amount: 500, unit: 'g', note: 'Continente', checkedOn: TODAY });
+    expect(isUnsaved(now, flour)).toBe(true);
+    expect(begunFrom(now, flour)).toEqual(flour);
+  });
+  it('stays as it is while she has typed nothing but the name', () => {
+    const now = asChangeOf(adding({ name: 'flour' }), flour);
+    expect(isUnsaved(now, flour)).toBe(false);
+    expect(values(now, flour).checkedOn).toBe('2026-07-18');
+  });
+  it('gets a package from the name only once she has seen it', () => {
+    const now = adding({ name: 'flour 500 g', price: 0.99 });
+    expect(values(asChangeOf(now, flour), flour)).toMatchObject({ price: 0.99, amount: 1, unit: 'kg' });
+    expect(values(asChangeOf(see(now), flour), flour)).toMatchObject({ amount: 500, unit: 'g' });
+  });
+  it('reads “1.000” by the unit it has', () => {
+    const grams = { ...flour, amount: 500, unit: 'g' as const };
+    const now = typeAmount(adding({ name: 'flour' }), undefined, 1, true, '1.000');
+    expect(values(asChangeOf(now, grams), grams).amount).toBe(1000);
+    expect(values(asChangeOf(now, flour), flour).amount).toBe(1);
   });
 });

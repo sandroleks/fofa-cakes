@@ -10,7 +10,7 @@ import { DEFAULT_SETTINGS, type Ingredient, type ShownCake } from '../../src/dom
 import { inDatabase, killable } from './browser';
 import { api, cutOff, onDevice, reconnect, sessionFor } from './device';
 import type {} from './harness/main';
-import { expect, seed, test } from './session';
+import { expect, seed, needsChromium, test } from './session';
 
 const HARNESS = `http://localhost:${Number(process.env.E2E_PORT ?? 5174) + 10}`;
 const CAKE = 'Basque cheesecake';
@@ -109,6 +109,7 @@ test('a change shows at once, and a refused one goes back', async ({ her: { page
 test('a price and a tap on a switch straight after are both saved, on a slow phone', async ({ her: { page, client } }) => {
   await open(page, client, `?cake=${encodeURIComponent(CAKE)}`);
   const before = await stored(client);
+  needsChromium(page);
   const cpu = await page.context().newCDPSession(page);
   await cpu.send('Emulation.setCPUThrottlingRate', { rate: 6 });
   const gate = await hold(page, SAVE);
@@ -414,7 +415,7 @@ test('a request that hangs is given up on, and sent again', async ({ her: { page
   const cancelled = page.waitForEvent('requestfailed', (request) => request.url().includes('save_cake'));
   await change(page, { myPrice: 48 });
   expect(await outcome(page)).toBe('waiting');
-  expect((await cancelled).failure()?.errorText).toContain('ABORTED');
+  expect((await cancelled).failure()?.errorText).toMatch(/ABORTED|cancelled/);
   await expect(row(page)).toContainText('48');
   await page.getByRole('button', { name: 'Try now' }).click();
   await expect(notice(page, WAITING)).toHaveCount(0);
@@ -631,7 +632,7 @@ test.describe('a recipe she is entering', () => {
   /** A new cake with a name, a tin and two ingredients, the last amount still open. */
   async function enter(page: Page, home = '') {
     await page.goto(`${home}/cakes/new`);
-    const name = page.getByLabel('Cake name');
+    const name = page.getByRole('textbox', { name: 'Cake', exact: true });
     await name.fill('');
     await name.pressSequentially('Honey cake');
     const tin = page.getByLabel(/tin/i).first();
@@ -648,7 +649,7 @@ test.describe('a recipe she is entering', () => {
     }
   }
   async function hasAll(page: Page, last = '7 g') {
-    await expect(page.getByLabel('Cake name')).toHaveValue('Honey cake');
+    await expect(page.getByRole('textbox', { name: 'Cake', exact: true })).toHaveValue('Honey cake');
     await expect(page.getByLabel(/tin/i).first()).toHaveValue('23');
     const rows = page.getByRole('list', { name: 'Recipe' }).getByRole('listitem');
     await expect(rows).toHaveCount(2);
@@ -695,7 +696,7 @@ test.describe('a recipe she is entering', () => {
     let typing: Promise<unknown> = Promise.resolve();
     try {
       await first.page.goto(`${home}/cakes/new`);
-      const name = first.page.getByLabel('Cake name');
+      const name = first.page.getByRole('textbox', { name: 'Cake', exact: true });
       await name.fill('');
       // Far longer than this test: she doesn't pause once.
       typing = name.pressSequentially('honey cake with walnuts '.repeat(100), { delay: 50 }).catch(() => {});
@@ -708,7 +709,7 @@ test.describe('a recipe she is entering', () => {
     try {
       await second.page.goto(`${home}/cakes/new`);
       await second.page.getByRole('button', { name: 'Continue' }).click();
-      await expect(second.page.getByLabel('Cake name')).toHaveValue(/^honey cake with walnuts honey/);
+      await expect(second.page.getByRole('textbox', { name: 'Cake', exact: true })).toHaveValue(/^honey cake with walnuts honey/);
     } finally {
       await second.kill();
     }
@@ -726,15 +727,15 @@ test.describe('a recipe she is entering', () => {
 
     const { id } = await stored(client);
     await page.goto(`/cakes/${id}/edit`);
-    await expect(page.getByLabel('Cake name')).toHaveValue(CAKE);
-    await page.getByLabel('Cake name').fill('Basque, but better');
+    await expect(page.getByRole('textbox', { name: 'Cake', exact: true })).toHaveValue(CAKE);
+    await page.getByRole('textbox', { name: 'Cake', exact: true }).fill('Basque, but better');
     await page.getByRole('button', { name: /^Costs for this cake/ }).press('Enter');
     await hours.fill('');
     await page.goto('/');
     await expect(cards.filter({ hasText: CAKE })).toContainText('Unsaved changes');
     await page.goto(`/cakes/${id}/edit`);
     await page.getByRole('button', { name: 'Continue' }).click();
-    await expect(page.getByLabel('Cake name')).toHaveValue('Basque, but better');
+    await expect(page.getByRole('textbox', { name: 'Cake', exact: true })).toHaveValue('Basque, but better');
 
     await page.goto('/cakes/new');
     await page.getByRole('button', { name: 'Continue' }).click();
@@ -904,7 +905,7 @@ test.describe('a price', () => {
 
   test('on a phone that refuses all storage, typing says to keep Fofa open', async ({ her: { page, client } }) => {
     await page.addInitScript(() => {
-      indexedDB.open = () => { throw new Error('No storage here.'); };
+      IDBFactory.prototype.open = () => { throw new Error('No storage here.'); };
       const { setItem } = Storage.prototype;
       Storage.prototype.setItem = function (key, value) {
         if (key.startsWith('fofa-') && this === localStorage) throw new Error('No storage here.');
@@ -1056,7 +1057,7 @@ test('a waiting change is never sent as whoever signed in next', async ({ her: {
 test('when the phone refuses storage, it says to keep the app open', async ({ her: { page, client } }) => {
   await seed(client, 'sample');
   await page.addInitScript(() => {
-    indexedDB.open = () => { throw new Error('No storage here.'); };
+    IDBFactory.prototype.open = () => { throw new Error('No storage here.'); };
     const { setItem } = Storage.prototype;
     Storage.prototype.setItem = function (key, value) {
       if (key.startsWith('fofa-') && this === localStorage) throw new Error('No storage here.');

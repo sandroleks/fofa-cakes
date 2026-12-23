@@ -122,7 +122,8 @@ test.describe('a panel follows the part of the screen that is left', () => {
     expect(bottom - buttons.bottom).toBeLessThan(20);
   });
 
-  test('where the page itself gets smaller, as on Android, nothing is added', async ({ her: { page } }) => {
+  test('where the page itself gets smaller, as on Android, nothing is added', async ({ her: { page } }, info) => {
+    test.skip(info.project.name !== 'phone', 'an Android phone');
     await open(page);
     await page.setViewportSize({ width: 440, height: 485 });
     await page.waitForTimeout(250);
@@ -158,6 +159,57 @@ test.describe('the page follows it too', () => {
       await keyboard(page, 0, 0);
     }
     expect((await page.locator('[data-totals]').boundingBox())!.y).toBeGreaterThan(700);
+  });
+});
+
+test.describe('what Safari can’t do', () => {
+  test('without showPicker the unit is one tap away, and the form goes on', async ({ her: { page } }) => {
+    await imitateSafari(page);
+    const errors: Error[] = [];
+    page.on('pageerror', (error) => errors.push(error));
+    await page.goto('/pantry');
+    await button(page, 'Add ingredient').first().tap();
+    await page.getByRole('textbox', { name: 'Ingredient', exact: true }).fill('Fermento');
+    await page.getByLabel('What did you pay?').fill('0,45');
+    await page.getByLabel('Package').fill('5');
+    await page.getByLabel('Package').press('Enter');
+    const unit = page.getByRole('combobox', { name: 'Unit' });
+    await expect(unit).toBeFocused();
+    await expect(page.getByText('Choose a unit for the package.')).toBeVisible();
+    // It has turned dark.
+    await expect(unit.locator('+ span')).toHaveCSS('background-color', 'rgb(58, 15, 34)');
+    await unit.selectOption('g');
+    await expect(page.getByLabel('Shop or brand')).toBeFocused();
+    expect(errors).toEqual([]);
+  });
+
+  test('without field-sizing long texts still grow', async ({ her: { page, client } }) => {
+    await imitateSafari(page);
+    await seed(client, 'sample');
+    await page.goto('/pantry');
+    await button(page, 'Add ingredient').first().tap();
+    const name = page.getByRole('textbox', { name: 'Ingredient', exact: true });
+    const height = async () => (await name.boundingBox())!.height;
+    const one = await height();
+    await name.fill('Extra long imported Madagascan vanilla bean paste with seeds, organic');
+    expect(await height()).toBeGreaterThan(one + 20);
+    expect(await name.evaluate((field) => field.scrollHeight - field.clientHeight)).toBeLessThanOrEqual(0);
+    await name.fill('Mel');
+    expect(await height()).toBeCloseTo(one, 1);
+  });
+
+  test('an iPhone finds no field that asks for her own name', async ({ her: { page } }) => {
+    await imitateSafari(page);
+    for (const path of ['/pantry', '/cakes/new']) {
+      await page.goto(path);
+      if (path === '/pantry') await button(page, 'Add ingredient').first().tap();
+      await page.getByRole('textbox').first().waitFor();
+      const about = await page.locator('input, textarea').evaluateAll((fields) => fields.map((field) => [
+        ...[...(field as HTMLInputElement).labels ?? []].map((label) => label.textContent),
+        ...['id', 'name', 'aria-label', 'placeholder', 'class', 'autocomplete'].map((one) => field.getAttribute(one)),
+      ].join(' ')));
+      expect(about.filter((text) => /name/i.test(text))).toEqual([]);
+    }
   });
 });
 

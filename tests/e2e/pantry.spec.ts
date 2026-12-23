@@ -9,7 +9,7 @@ import { shownKeep } from '../../src/domain/price';
 import type { Ingredient } from '../../src/domain/types';
 import { inDatabase, killable } from './browser';
 import { kept } from './device';
-import { expect, seed, test } from './session';
+import { arrived, expect, seed, test } from './session';
 
 const CAKE = 'Basque cheesecake';
 const CHEESE = 'Cream cheese Philadelphia 300 g';
@@ -51,7 +51,7 @@ async function costWith(client: SupabaseClient, change: Partial<Ingredient>, nam
 async function checkPage(page: Page) {
   const widths = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
   expect(widths[0]).toBeLessThanOrEqual(widths[1]!);
-  await page.evaluate(() => Promise.allSettled(document.getAnimations().map((animation) => animation.finished)));
+  await arrived(page);
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(violations).toEqual([]);
 }
@@ -74,7 +74,7 @@ test.describe('on every size', () => {
     await expect(button(page, 'Add ingredient')).toHaveCount(1);
     await checkPage(page);
     await button(page, 'Add ingredient').click();
-    await expect(field(page, 'Name')).toBeFocused();
+    await expect(field(page, 'Ingredient')).toBeFocused();
   });
 
   test('forty with long names stay in line, those without a package first', async ({ her: { page, client } }) => {
@@ -111,6 +111,8 @@ async function tapTwice(page: Page, x: number, y: number, pause = 120) {
   await page.touchscreen.tap(x, y);
 }
 async function middle(target: ReturnType<Page['locator']>): Promise<[number, number]> {
+  await target.waitFor();
+  await arrived(target.page());
   const { x, y, width, height } = (await target.boundingBox())!;
   return [x + width / 2, y + height / 2];
 }
@@ -122,7 +124,7 @@ test.describe('the pantry', () => {
     await open(page, client, 'nothing');
     await button(page, 'Add ingredient').tap();
     for (const [name, price] of [['Flour T55 1 kg', '0,89'], ['Butter 250 g', '2,49'], ['Eggs 12 un', '2,39'], ['Sugar 1 kg', '1,09'], ['Cream 500 ml', '2,19']]) {
-      await expect(field(page, 'Name')).toBeFocused();
+      await expect(field(page, 'Ingredient')).toBeFocused();
       await page.keyboard.type(name!);
       await page.keyboard.press('Enter');
       await page.keyboard.type(price!);
@@ -132,7 +134,7 @@ test.describe('the pantry', () => {
       // A form that was only just emptied has no mistakes.
       await expect(form(page).getByText(/^Enter /)).toHaveCount(0);
     }
-    await expect(field(page, 'Name')).toHaveValue('');
+    await expect(field(page, 'Ingredient')).toHaveValue('');
     await page.goBack();
     await expect(rows(page)).toHaveCount(5);
     await expect(rows(page).locator('[data-name]')).toHaveText(['Butter 250 g', 'Cream 500 ml', 'Eggs 12 un', 'Flour T55 1 kg', 'Sugar 1 kg']);
@@ -155,7 +157,7 @@ test.describe('the pantry', () => {
     await find(page).fill('Baunilha');
     await expect(main(page)).toContainText('No ingredient matches “Baunilha”.');
     await button(page, 'Add “Baunilha”').tap();
-    await expect(field(page, 'Name')).toHaveValue('Baunilha');
+    await expect(field(page, 'Ingredient')).toHaveValue('Baunilha');
     await page.goBack();
     await button(page, 'Show all').tap();
     await expect(rows(page)).toHaveCount(9);
@@ -312,7 +314,7 @@ test.describe('the pantry', () => {
     await add(client, [{ name: 'Flour', note: 'Continente' }]);
     await open(page, client, 'nothing');
     await button(page, 'Add ingredient').tap();
-    await field(page, 'Name').fill('Flour');
+    await field(page, 'Ingredient').fill('Flour');
     await field(page, 'What did you pay?').fill('0,79');
     await field(page, 'Package').fill('1');
     await form(page).getByRole('combobox', { name: 'Unit' }).selectOption('kg');
@@ -326,7 +328,7 @@ test.describe('the pantry', () => {
   test('what she typed comes back with Undo', async ({ her: { page, client } }) => {
     await open(page, client, 'nothing');
     await button(page, 'Add ingredient').tap();
-    await field(page, 'Name').fill('Cocoa 200 g');
+    await field(page, 'Ingredient').fill('Cocoa 200 g');
     await field(page, 'What did you pay?').fill('3,99');
     await page.goBack();
     await expect(page.getByText('Cocoa 200 g wasn’t saved')).toBeVisible();
@@ -384,14 +386,14 @@ test.describe('the pantry', () => {
   test('a double tap on “Save and add another” saves one, and complains about nothing', async ({ her: { page, client } }) => {
     await open(page, client, 'nothing');
     await button(page, 'Add ingredient').tap();
-    await field(page, 'Name').fill('Mel 500 g');
+    await field(page, 'Ingredient').fill('Mel 500 g');
     await field(page, 'What did you pay?').fill('4');
     await page.keyboard.press('Enter');
     await tapTwice(page, ...await middle(button(page, 'Save and add another')));
-    await expect(field(page, 'Name')).toHaveValue('');
+    await expect(field(page, 'Ingredient')).toHaveValue('');
     await page.waitForTimeout(300);
     await expect(form(page).getByText(/^Enter /)).toHaveCount(0);
-    await expect(field(page, 'Name')).toBeFocused();
+    await expect(field(page, 'Ingredient')).toBeFocused();
     // With nothing typed since, "Save" only means that she is done.
     await button(page, 'Save').tap();
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -409,17 +411,17 @@ test.describe('the pantry', () => {
     await page.touchscreen.tap(...add);
     await expect(page.getByRole('dialog', { name: 'Add ingredient' })).toBeVisible();
     await page.keyboard.type('Mel');
-    await expect(field(page, 'Name')).toHaveValue('Mel');
+    await expect(field(page, 'Ingredient')).toHaveValue('Mel');
   });
 
   test('an open form survives a reload and a closed tab', async ({ her: { page, client } }) => {
     await open(page, client);
     await button(page, 'Add ingredient').tap();
-    await field(page, 'Name').fill('Cocoa 200 g');
+    await field(page, 'Ingredient').fill('Cocoa 200 g');
     await field(page, 'What did you pay?').fill('3,99');
     await page.reload();
     await expect(page.getByText('You were adding Cocoa 200 g.')).toBeVisible();
-    await expect(field(page, 'Name')).toHaveValue('Cocoa 200 g');
+    await expect(field(page, 'Ingredient')).toHaveValue('Cocoa 200 g');
     await expect(field(page, 'What did you pay?')).toHaveValue('3,99');
     await expect(field(page, 'Package')).toHaveValue('200');
 
@@ -429,7 +431,7 @@ test.describe('the pantry', () => {
     await expect(field(next, 'What did you pay?')).toHaveValue('3,99');
     await field(next, 'Package').focus();
     await button(next, 'Save and add another').tap();
-    await expect(field(next, 'Name')).toHaveValue('');
+    await expect(field(next, 'Ingredient')).toHaveValue('');
     // Saved: nothing is left of it.
     await next.reload();
     await expect(row(next, 'Cocoa')).toBeVisible();
@@ -459,7 +461,7 @@ test.describe('the pantry', () => {
     try {
       await first.page.goto(`${home}/pantry`);
       await button(first.page, 'Add ingredient').click();
-      await field(first.page, 'Name').fill('Cocoa 200 g');
+      await field(first.page, 'Ingredient').fill('Cocoa 200 g');
       // Nothing may depend on a pause after the last letter.
       await first.page.evaluate(() => { Object.assign(window, { setTimeout: () => 0 }); });
       await field(first.page, 'What did you pay?').pressSequentially('3,99');
@@ -471,7 +473,7 @@ test.describe('the pantry', () => {
     try {
       await second.page.goto(`${home}/pantry`);
       await expect(second.page.getByText('You were adding Cocoa 200 g.')).toBeVisible();
-      await expect(field(second.page, 'Name')).toHaveValue('Cocoa 200 g');
+      await expect(field(second.page, 'Ingredient')).toHaveValue('Cocoa 200 g');
       await expect(field(second.page, 'What did you pay?')).toHaveValue('3,99');
       await field(second.page, 'Package').focus();
       await button(second.page, 'Save').click();
@@ -485,7 +487,7 @@ test.describe('the pantry', () => {
   test('nothing on the page moves when the form comes back, and it never replaces one she has just opened', async ({ her: { page, client } }) => {
     await open(page, client);
     await button(page, 'Add ingredient').tap();
-    await field(page, 'Name').fill('Cocoa');
+    await field(page, 'Ingredient').fill('Cocoa');
     // Every place of every card and of the page, at each drawing from the start.
     await page.addInitScript(() => {
       const seen = new Set<string>();
@@ -501,7 +503,7 @@ test.describe('the pantry', () => {
       look();
     });
     await page.reload();
-    await expect(field(page, 'Name')).toHaveValue('Cocoa');
+    await expect(field(page, 'Ingredient')).toHaveValue('Cocoa');
     await page.waitForTimeout(400);
     const seen = await page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen].map((places) => places.split(/[ ,]+/).map(Number)));
     // A font that arrives may shift it by a fraction, which rounds to 1 px.
@@ -526,34 +528,34 @@ test.describe('the pantry', () => {
     });
     await page.reload();
     await row(page, BUTTER).tap();
-    await expect(field(page, 'Name')).toHaveValue(BUTTER);
+    await expect(field(page, 'Ingredient')).toHaveValue(BUTTER);
     await page.waitForTimeout(2500);
-    await expect(field(page, 'Name')).toHaveValue(BUTTER);
+    await expect(field(page, 'Ingredient')).toHaveValue(BUTTER);
     await expect(page.getByText(/^You were/)).toHaveCount(0);
     // The other one waits for her next visit.
     await page.goBack();
     await page.getByRole('link', { name: 'Menu' }).tap();
     await page.getByRole('link', { name: 'Pantry' }).tap();
-    await expect(field(page, 'Name')).toHaveValue('Cocoa');
+    await expect(field(page, 'Ingredient')).toHaveValue('Cocoa');
   });
 
   test('an open form is offered after every reload, until she saves or closes it', async ({ her: { page, client } }) => {
     await open(page, client);
     await button(page, 'Add ingredient').tap();
-    await field(page, 'Name').fill('Canela');
+    await field(page, 'Ingredient').fill('Canela');
     await page.reload();
     await expect(page.getByText('You were adding Canela.')).toBeVisible();
-    await expect(field(page, 'Name')).toHaveValue('Canela');
+    await expect(field(page, 'Ingredient')).toHaveValue('Canela');
     // Also when she has typed nothing since.
     for (let again = 0; again < 3; again += 1) {
       await page.reload();
-      await expect(field(page, 'Name')).toHaveValue('Canela');
+      await expect(field(page, 'Ingredient')).toHaveValue('Canela');
     }
     // And in the next start.
     const next = await page.context().newPage();
     await page.close();
     await next.goto('/pantry');
-    await expect(field(next, 'Name')).toHaveValue('Canela');
+    await expect(field(next, 'Ingredient')).toHaveValue('Canela');
     await field(next, 'What did you pay?').fill('2');
     await next.reload();
     await expect(field(next, 'What did you pay?')).toHaveValue('2,00');
@@ -571,13 +573,13 @@ test.describe('the pantry', () => {
   test('a reopened form reads the name as it is now', async ({ her: { page, client } }) => {
     await open(page, client);
     await button(page, 'Add ingredient').tap();
-    await field(page, 'Name').fill('Canela 200 g');
+    await field(page, 'Ingredient').fill('Canela 200 g');
     await field(page, 'What did you pay?').fill('2');
     await expect(field(page, 'Package')).toHaveValue('200');
     // The app goes away before she has left the name.
-    await field(page, 'Name').fill('Canela 50 g');
+    await field(page, 'Ingredient').fill('Canela 50 g');
     await page.reload();
-    await expect(field(page, 'Name')).toHaveValue('Canela 50 g');
+    await expect(field(page, 'Ingredient')).toHaveValue('Canela 50 g');
     await expect(field(page, 'Package')).toHaveValue('50');
     await expect(form(page)).toContainText('40,00 € per kg');
   });
@@ -585,7 +587,7 @@ test.describe('the pantry', () => {
   test('a form she is typing in is not offered in a second tab', async ({ her: { page, client } }) => {
     await open(page, client);
     await button(page, 'Add ingredient').tap();
-    await field(page, 'Name').fill('Canela');
+    await field(page, 'Ingredient').fill('Canela');
     const second = await page.context().newPage();
     await second.goto('/pantry');
     await expect(row(second, BUTTER)).toBeVisible();
@@ -594,7 +596,7 @@ test.describe('the pantry', () => {
     // Closed without a word, the first one leaves it to the next.
     await page.close();
     await second.reload();
-    await expect(field(second, 'Name')).toHaveValue('Canela');
+    await expect(field(second, 'Ingredient')).toHaveValue('Canela');
   });
 
   test('an ingredient from a recipe still goes there when the pantry reopens it', async ({ her: { page, client } }) => {
@@ -643,7 +645,7 @@ test.describe('the pantry', () => {
     await open(page, client, 'nothing');
     await button(page, 'Add ingredient').tap();
     await expect(page.getByText('This phone can’t keep what you type.')).toHaveCount(0);
-    await field(page, 'Name').fill('Cocoa');
+    await field(page, 'Ingredient').fill('Cocoa');
     await expect(form(page)).toContainText('This phone can’t keep what you type. Save before you close Fofa.');
   });
 
@@ -663,7 +665,7 @@ test.describe('the pantry', () => {
   test('signing out names an unfinished ingredient, and forgets it', async ({ her: { page, client } }) => {
     await open(page, client);
     await button(page, 'Add ingredient').tap();
-    await field(page, 'Name').fill('Cocoa');
+    await field(page, 'Ingredient').fill('Cocoa');
     await page.goto('/settings');
     await button(page, 'Sign out').tap();
     const question = sheet(page, 'Unsaved changes');
@@ -677,7 +679,7 @@ test.describe('the pantry', () => {
     await open(page, client);
     const { id } = (await stored(client, BUTTER))!;
     await row(page, BUTTER).tap();
-    await field(page, 'Name').fill('Butter');
+    await field(page, 'Ingredient').fill('Butter');
     await page.goBack();
     await expect(page.getByText(`Your change to ${BUTTER} wasn’t saved`)).toBeVisible();
     await button(page, 'Undo').tap();
