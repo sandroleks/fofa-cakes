@@ -30,8 +30,8 @@ export function keyboardOpen(): boolean {
   return most - height(view) > KEYBOARD && window.matchMedia('(pointer: coarse)').matches;
 }
 
-/** The address with its air, less the air that is under the buttons anyway, in px. */
-const PILL = 34;
+/** The address with its air, with the air under it less than the buttons have anyway, in px. */
+const PILL = 40;
 const LOW = 460;
 const LOWEST = 400;
 

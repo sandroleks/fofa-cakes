@@ -1,6 +1,6 @@
 // How the shared parts feel under a thumb: dragging, pressing, scrolling, typing, moving.
 import type { Locator, Page } from '@playwright/test';
-import { expect, test } from './session';
+import { expect, needsChromium, test } from './session';
 
 const PARTS = `http://localhost:${Number(process.env.E2E_PORT ?? 5174) + 1}`;
 
@@ -36,6 +36,7 @@ async function drag(page: Page, target: Locator, distance: number, { steps, paus
   const from = await box(target);
   const x = from.x + from.width / 2;
   const y = from.y + from.height / 2;
+  needsChromium(page);
   const touch = await page.context().newCDPSession(page);
   const send = (type: string, at?: number) => touch.send('Input.dispatchTouchEvent', {
     type: type as 'touchStart', touchPoints: at === undefined ? [] : [{ x, y: at }],
@@ -90,6 +91,7 @@ test.describe('a sheet and the thumb', () => {
     const y = grip.y + grip.height / 2;
     const first = (dy: number) => ({ x, y: y + dy, id: 1 });
     const second = (dy: number) => ({ x: x + 30, y: y + dy, id: 2 });
+    needsChromium(page);
     const touch = await page.context().newCDPSession(page);
     const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: { x: number; y: number; id: number }[]) =>
       touch.send('Input.dispatchTouchEvent', { type, touchPoints });
@@ -460,6 +462,7 @@ test.describe('the navigation while she types', () => {
 
   /** A finger, down and up as two events, so that something can happen between them. */
   async function finger(page: Page, x: number, y: number) {
+    needsChromium(page);
     const touch = await page.context().newCDPSession(page);
     await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
     return async (type: 'touchEnd' | 'touchCancel' = 'touchEnd') => {

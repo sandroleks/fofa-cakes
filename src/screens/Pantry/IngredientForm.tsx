@@ -21,12 +21,13 @@ import { compatible } from '../../domain/units';
 import { Button } from '../../ui/Button';
 import { ignoreDoubleTap } from '../../ui/doubleTap';
 import { Field } from '../../ui/Field';
+import { useGrowing } from '../../ui/growing';
 import { NumberField } from '../../ui/NumberField';
 import { Sheet } from '../../ui/Sheet';
 import { UnitPicker } from '../../ui/UnitPicker';
 import styles from './IngredientForm.module.css';
 import {
-  begin, begunFrom, change, chooseUnit, errorsOf, isOddPrice, isUnsaved, isUnseen, KEYS, NOTHING, see, todayHere, typeAmount, valuesOf,
+  asChangeOf, begin, begunFrom, change, chooseUnit, errorsOf, isOddPrice, isUnsaved, isUnseen, KEYS, NOTHING, see, todayHere, typeAmount, valuesOf,
   withPackage, type Content, type Errors, type FormStart, type Typed,
 } from './rules';
 import { holdForm } from './unfinished';
@@ -89,16 +90,19 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
   const picker = useRef<HTMLSelectElement>(null);
   /** The list was opened for her, because the unit was missing. Once she has chosen she goes on. */
   const asking = useRef(false);
+  /** She has gone on to change the one she has. */
+  const [instead, setInstead] = useState(false);
   /** The amount as she typed it: "1.000" can be a thousand. */
   const amountTyped = useRef('');
 
   const content = valuesOf(typed, stored);
   const { name, price, amount, unit, note } = content;
   const errors = errorsOf(content);
+  useGrowing(refs.name, name);
   const shown = (field: keyof Errors) => (left[field] ? errors[field] : undefined);
   const unsaved = isUnsaved(typed, stored);
   /** Emptied for the next one, and she has typed nothing yet. */
-  const untouched = round > 0 && !unsaved;
+  const untouched = round > 0 && !unsaved && !stored;
   const deleted = stored !== undefined && stored.deletedAt !== null;
 
   // With every letter, before the page can go away.
@@ -145,12 +149,31 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
     if (typed.mine[field] !== undefined || typed.wrong[field as 'price']) setLeft((now) => ({ ...now, [field]: true }));
   };
 
+  /** Adding many: not when she has gone on to change one she has. */
+  const adding = Boolean(another) && !stored;
   const close = () => {
     if (locked) return onClose();
     void dropForm(account.id, id);
     if (!unsaved) return onClose();
     const kept = Object.fromEntries(Object.entries(typed.mine).filter(([, value]) => value !== null));
     onClose({ ...kept, ...(stored && { id }), fromName: typed.fromName } as FormStart);
+  };
+
+  /** She has this one already: on with that, and with what she paid. */
+  const changeInstead = (item: Ingredient) => {
+    void dropForm(account.id, id);
+    // First, because leaving a field marks it as left.
+    refs.price.current?.focus();
+    flushSync(() => {
+      setId(item.id);
+      setInstead(true);
+      setTyped(asChangeOf(typed, item));
+      setLeft({});
+      setReopened(null);
+      // The numbers are written anew.
+      setRound(round + 1);
+    });
+    refs.price.current?.select();
   };
 
   /** Checks, and saves. `more`: on to the next one. `sure`: she knows what a new unit does. */
@@ -189,8 +212,9 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
       legacyId: stored?.legacyId ?? null, deletedAt: null,
     };
     const from = begunFrom(now, stored);
-    // If another device changed the same thing meanwhile, the app asks.
-    if (!from || KEYS.some((key) => item[key] !== from[key])) onSaved(item, save.ingredient(item, from));
+    // If another device changed the same thing meanwhile, the app asks. One that was meant to be new
+    // still goes where it was wanted, such as into a recipe, also when nothing about it has changed.
+    if (!from || instead || KEYS.some((key) => item[key] !== from[key])) onSaved(item, save.ingredient(item, from));
     // Only now: the change itself is safe on the phone.
     void dropForm(account.id, id);
     if (!more) {
@@ -245,7 +269,7 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
     // The name may fill in the package, which is then not empty.
     const next = following(field);
     if (next) refs[next].current?.focus();
-    else submit(Boolean(another));
+    else submit(adding);
   };
   const keys = (field: Fields) => ({
     readOnly: Boolean(locked),
@@ -265,7 +289,6 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
     ? ` to ${workspace.cakes.find((cake) => cake.id === recipe)?.name ?? 'a new cake'}` : '';
   const perUnit = unit && unitPriceText({ price: price ?? NaN, amount, unit })?.split('/')[0];
   const twin = (left.name || start.name !== undefined) && name.trim() !== '' && inPantry(workspace.ingredients).find((item) => item.id !== id && plain(item.name) === plain(name));
-  /** It keeps its room when it goes. */
   const hinting = !stored && name === '' && !shown('name');
   const uses = unit ? usesInOtherUnits(id, unit) : { cakes: 0, units: [] };
 
@@ -274,10 +297,10 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
       title={stored ? 'Edit ingredient' : 'Add ingredient'} open onClose={close}
       footer={locked ? <p className={styles.locked}>{locked}</p> : (
         <>
-          <Button kind={another ? 'quiet' : 'primary'} onMouseDown={(event) => event.preventDefault()} onClick={() => submit(false)}>
+          <Button kind={adding ? 'quiet' : 'primary'} onMouseDown={(event) => event.preventDefault()} onClick={() => submit(false)}>
             Save
           </Button>
-          {another && (
+          {adding && (
             <Button onMouseDown={(event) => event.preventDefault()} onClick={() => submit(true)}>Save and add another</Button>
           )}
         </>
@@ -290,12 +313,13 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
           {deleted && <p>{wasDeleted ? 'Not in your pantry.' : 'Deleted on another device.'} Save brings it back.</p>}
         </div>
         <div className={styles.named}>
-          <Field label="Name" error={shown('name')} hint={twin && `You already have ${twin.name}${twin.amount === null ? '' : `, ${unitPriceText(twin)}`}.`}>
+          {/* Not "Name": an iPhone would offer her own. */}
+          <Field label="Ingredient" error={shown('name')}>
             {(fieldId, describedBy) => (
               // Grows with a long name. A line break is the "next" key of a keyboard that doesn't say so.
               <textarea
-                {...keys('name')} ref={refs.name} id={fieldId} rows={1} className={styles.name}
-                aria-describedby={[describedBy, hinting && `${labels}-hint`].filter(Boolean).join(' ') || undefined} aria-invalid={shown('name') ? true : undefined}
+                {...keys('name')} ref={refs.name} id={fieldId} rows={1} className={styles.what}
+                aria-describedby={[describedBy, (hinting || twin) && `${labels}-hint`].filter(Boolean).join(' ') || undefined} aria-invalid={shown('name') ? true : undefined}
                 autoComplete="off" autoCapitalize="sentences" spellCheck={false}
                 value={name}
                 onChange={(event) => {
@@ -309,7 +333,17 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
               />
             )}
           </Field>
-          {!stored && <p id={`${labels}-hint`} className={hinting ? styles.hint : `${styles.hint} ${styles.gone}`}>End with the size, like “Farinha 1 kg”.</p>}
+          {/* For a new one it has its place all the time, so that nothing moves. */}
+          {(twin || (!stored && !shown('name'))) && (
+            <div id={`${labels}-hint`} className={styles.below}>
+              {twin ? (
+                <p>
+                  You already have {together(twin.name)}{twin.amount === null ? '' : `, ${unitPriceText(twin)}`}.{' '}
+                  {!stored && !locked && <button type="button" className={styles.instead} onClick={() => changeInstead(twin)}>Change it</button>}
+                </p>
+              ) : <p className={hinting ? styles.hint : `${styles.hint} ${styles.gone}`}>End with the size, like “Farinha 1 kg”.</p>}
+            </div>
+          )}
         </div>
         <div className={styles.pair}>
           <NumberField

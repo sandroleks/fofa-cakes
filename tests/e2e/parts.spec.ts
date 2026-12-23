@@ -361,14 +361,15 @@ test.describe('toasts', () => {
   });
 
   test('it is as wide as the screen allows, with or without a sheet', async ({ page }) => {
-    // The toast is the box around its text; 390 px less 12 px on each side.
+    // The toast is the box around its text; the screen less 12 px on each side.
+    const all = page.viewportSize()!.width - 24;
     const width = async (text: string) => (await shown(page, text).locator('..').boundingBox())!.width;
     await button(page, 'Page plain').click();
-    expect(await width('Saved')).toBe(366);
+    expect(await width('Saved')).toBe(all);
     await open(page);
-    expect(await width('Saved')).toBe(366);
+    expect(await width('Saved')).toBe(all);
     await button(page, 'Sheet problem').click();
-    expect(await width('Not saved')).toBe(366);
+    expect(await width('Not saved')).toBe(all);
   });
 
   test('in a sheet it covers no button, and follows her out', async ({ page }) => {
@@ -520,14 +521,15 @@ test.describe('cards, filters and covers', () => {
     await page.goto(`${PARTS}/cards`);
     const filters = page.getByRole('group', { name: 'Show' });
     await expect(filters.getByRole('button', { pressed: true })).toHaveText(['All']);
+    const { width } = page.viewportSize()!;
     const last = filters.getByRole('button', { name: 'Tall ones' });
-    expect((await last.boundingBox())!.x).toBeGreaterThan(390);
+    expect((await last.boundingBox())!.x).toBeGreaterThan(width);
     await last.press('Enter');
     await expect(filters.getByRole('button', { pressed: true })).toHaveText(['Tall ones']);
     await expect.poll(async () => {
       const box = (await last.boundingBox())!;
       return box.x + box.width;
-    }).toBeLessThanOrEqual(390);
+    }).toBeLessThanOrEqual(width);
     await expect(page.getByText('Showing Tall ones')).toBeVisible();
   });
 

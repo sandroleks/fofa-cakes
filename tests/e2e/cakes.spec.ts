@@ -132,7 +132,7 @@ test.describe('on every size', () => {
 
     await page.getByRole('link', { name: 'Edit recipe' }).click();
     await expect(page).toHaveURL(/\/cakes\/[\w-]+\/edit$/);
-    await expect(page.getByLabel('Cake name')).toHaveValue(CAKE);
+    await expect(page.getByRole('textbox', { name: 'Cake', exact: true })).toHaveValue(CAKE);
     await page.goBack();
     await expect(field(page)).toBeVisible();
   });
@@ -196,7 +196,7 @@ test.describe('on every size', () => {
     await checkPage(page);
     await page.getByRole('link', { name: 'Add cake' }).click();
     await expect(page).toHaveURL('/cakes/new');
-    await expect(page.getByLabel('Cake name')).toBeFocused();
+    await expect(page.getByRole('textbox', { name: 'Cake', exact: true })).toBeFocused();
     await checkPage(page);
   });
 
@@ -436,13 +436,15 @@ test.describe('the price', () => {
     expect(count.saves).toBe(1);
   });
 
-  test('by keyboard, the focus stays on the chip she used', async ({ her: { page, client } }) => {
+  test('by keyboard, the focus stays on the chip she used', async ({ her: { page, client }, browserName }) => {
+    // Safari's Tab leaves out buttons, unless she holds Option (or has chosen otherwise).
+    const option = browserName === 'webkit' ? 'Alt+' : '';
     await open(page, client);
     await chip(page, '65 €').focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => price(client)).toBe(65);
     await expect(chip(page, '65 €')).toBeFocused();
-    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press(`${option}Shift+Tab`);
     await expect(chip(page, '64,89 €')).toBeFocused();
     await page.keyboard.press('Space');
     await expect.poll(() => price(client)).toBeNull();

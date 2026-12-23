@@ -237,7 +237,7 @@ test.describe('what she can do with a cake', () => {
     await open(page, client);
     await choose(page, 'Duplicate');
     await expect(h1(page, 'New cake')).toBeVisible();
-    await expect(page.getByLabel('Cake name')).toHaveValue(`${CAKE} (copy)`);
+    await expect(page.getByRole('textbox', { name: 'Cake', exact: true })).toHaveValue(`${CAKE} (copy)`);
     await page.waitForTimeout(300);
     expect(await cakes(client)).toHaveLength(1);
     await button(page, 'Save').tap();

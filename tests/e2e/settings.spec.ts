@@ -31,6 +31,10 @@ const dialog = (page: Page) => page.getByRole('dialog');
 const rate = (page: Page) => page.getByLabel('Your hourly rate');
 const saveCopy = (page: Page) => main(page).getByRole('button', { name: /^Save a copy/ });
 const file = (page: Page) => page.getByLabel('Restore from a copy');
+// Only what `android` says can be shared. Safari's engine can on a computer too, and then nothing is downloaded.
+test.beforeEach(({ context }) => context.addInitScript(() => {
+  for (const name of ['share', 'canShare'] as const) delete (Navigator.prototype as Partial<Navigator>)[name];
+}));
 const settle = (page: Page) => page.waitForTimeout(400);
 const settingsOf = async (client: SupabaseClient) => (await loadWorkspace(client)).settings;
 

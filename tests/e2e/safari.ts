@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test';
 /**
  * Before the page loads.
  * - The page keeps its height when the keyboard opens. Only `visualViewport` gets smaller, and moves.
- * - No `showPicker`, no Web Locks, no Navigation API, no view transitions.
+ * - No `showPicker`, no `field-sizing`, no Web Locks, no Navigation API, no view transitions.
  * - A date field counts its padding on top of its width, and centres the date, for as long as it
  *   has the browser's own look (WebKit bug 290080).
  * - The styles meant for iOS alone, `@supports (-webkit-touch-callout: none)`, count.
@@ -15,7 +15,8 @@ export async function imitateSafari(page: Page, { standalone = false } = {}): Pr
   await page.route('**/*.css', async (route) => {
     const response = await route.fetch();
     const body = (await response.text()).replaceAll(/\(-webkit-touch-callout:\s*none\)/g, '(color: red)');
-    await route.fulfill({ response, body });
+    // An older Safari, too: it leaves out what it doesn't know.
+    await route.fulfill({ response, body: body.replaceAll(/field-sizing:\s*content;?/g, '') });
   });
   await page.addInitScript(({ standalone }) => {
     const real = window.visualViewport!;
@@ -40,6 +41,8 @@ export async function imitateSafari(page: Page, { standalone = false } = {}): Pr
     real.addEventListener('resize', () => fake.dispatchEvent(new Event('resize')));
     Object.defineProperty(window, 'visualViewport', { value: fake });
     Object.defineProperty(navigator, 'standalone', { value: standalone });
+    const { supports } = CSS;
+    CSS.supports = (...what: string[]) => what[0] !== 'field-sizing' && (supports as (...all: string[]) => boolean).apply(CSS, what);
     // On the prototype, so that it looks as if it had never been there.
     delete (HTMLSelectElement.prototype as { showPicker?: unknown }).showPicker;
     delete (HTMLInputElement.prototype as { showPicker?: unknown }).showPicker;

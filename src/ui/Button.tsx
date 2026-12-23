@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import { useEffect, useState, type ButtonHTMLAttributes, type Ref } from 'react';
 import { Link } from 'wouter';
 import styles from './Button.module.css';
+import './pressing';
 
 type NativeProps = ButtonHTMLAttributes<HTMLButtonElement> & { ref?: Ref<HTMLButtonElement> };
 
