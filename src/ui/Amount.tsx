@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { eur } from '../domain/format';
 import styles from './Amount.module.css';
+import { time } from './motion';
+import { takesText } from './typing';
 
-const DURATION = 200;
+/** The last thing she did was typing, and no tap. */
+let typed = false;
+window.addEventListener('input', () => { typed = true; }, true);
+window.addEventListener('click', () => { typed = false; }, true);
 
 export interface AmountProps {
   value: number;
@@ -10,8 +15,8 @@ export interface AmountProps {
 }
 
 /**
- * Euros that move to a new value instead of blinking. Screen readers only get
- * the value itself. It takes the font of the text around it.
+ * Euros that move to a new value after a tap instead of blinking: after a suggested price, or Undo.
+ * While she types they follow each digit at once. Screen readers only get the value itself. It takes the font of the text around it.
  */
 export function Amount({ value, className }: AmountProps) {
   const [{ shown, from }, setState] = useState({ shown: value, from: value });
@@ -24,14 +29,15 @@ export function Amount({ value, className }: AmountProps) {
       latest.current = next;
       setState({ shown: next, from: origin });
     };
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const duration = time('small');
+    if (duration === 0 || (typed && takesText(document.activeElement))) {
       show(value, value);
       return;
     }
     let began: number | undefined;
-    let frame = requestAnimationFrame(function step(time) {
-      began ??= time;
-      const done = Math.min(1, (time - began) / DURATION);
+    let frame = requestAnimationFrame(function step(now) {
+      began ??= now;
+      const done = Math.min(1, (now - began) / duration);
       if (done === 1) return show(value, value);
       show(start + (value - start) * (1 - (1 - done) ** 3), start);
       frame = requestAnimationFrame(step);

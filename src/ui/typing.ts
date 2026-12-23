@@ -23,7 +23,7 @@ const NO_KEYBOARD = new Set([
 const WAIT = 1000;
 /** After a finger lifts, the browser still has its click to deliver, in ms. */
 const TAP = 300;
-function takesText(element: Element | null): boolean {
+export function takesText(element: Element | null): boolean {
   if (element instanceof HTMLTextAreaElement) return true;
   if (element instanceof HTMLInputElement) return !NO_KEYBOARD.has(element.type);
   return element instanceof HTMLElement && element.isContentEditable;

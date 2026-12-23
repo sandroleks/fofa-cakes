@@ -421,3 +421,28 @@ test('with reduced motion, “Loading…” still waits 400 ms', async ({ her: {
   await expect(page.getByText('Loading…')).toBeVisible();
   answer();
 });
+
+test('an amount follows her typing at once, and moves after a tap', async ({ page }) => {
+  await page.goto(`${PARTS}/controls`);
+  const field = page.getByLabel('Charge', { exact: true });
+  await field.tap();
+  // Every text it shows from now on.
+  const shown = await page.evaluateHandle(() => {
+    const seen: string[] = [];
+    const look = () => {
+      const text = document.querySelector<HTMLElement>('[data-text]')!.dataset.text!;
+      if (seen.at(-1) !== text) seen.push(text);
+      requestAnimationFrame(look);
+    };
+    look();
+    return seen;
+  });
+  const texts = async () => (await shown.jsonValue()).map((text) => text.replace('\u00a0', ' '));
+  await page.keyboard.type('72', { delay: 60 });
+  await expect.poll(async () => (await texts()).at(-1)).toBe('32,00 €');
+  expect(await texts()).toEqual(['10,00 €', '-33,00 €', '32,00 €']);
+  // Though the field still has the focus.
+  await button(page, 'Charge 80').tap();
+  await expect.poll(async () => (await texts()).at(-1)).toBe('40,00 €');
+  expect((await texts()).length).toBeGreaterThan(4);
+});

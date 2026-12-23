@@ -302,6 +302,7 @@ function Extras() {
 function Controls() {
   const [on, setOn] = useState(false);
   const [type, setType] = useState('Cheesecake');
+  const [charge, setCharge] = useState<number | null>(50);
   const types = ['Cheesecake', 'Cake', 'Dessert'].map((text) => ({ value: text, text }));
   return (
     <Page title="Controls" pink edge>
@@ -310,6 +311,11 @@ function Controls() {
         <OnOff label="On the menu" on={on} onChange={(next) => { log.push(`${next}`); setOn(next); }} />
         <OnOff label="Refused" on={false} onChange={() => { log.push('refused'); }} />
         <OnOff label="Locked" on={false} disabled onChange={() => { log.push('locked'); }} />
+        <NumberField label="Charge" value={charge} onChange={setCharge} />
+        {/* As the suggested prices: a tap leaves the focus in the field. */}
+        <Button kind="outline" onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}
+          onClick={() => setCharge(80)}>Charge 80</Button>
+        <p>You keep <Amount value={(charge ?? 0) - 40} /></p>
       </Card>
     </Page>
   );
