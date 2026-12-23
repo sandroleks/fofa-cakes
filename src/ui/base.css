@@ -39,6 +39,12 @@ button:disabled { cursor: default; }
 input[type='file']:not(:disabled)::file-selector-button:active { background: var(--pink); }
 a:not([class]):active { background: var(--line); }
 a { color: var(--accent); }
+/* With a finger only what she types can be selected: a long press on a label would leave the phone's blue handles about. */
+@media (pointer: coarse) {
+  /* Browsers make an open dialog selectable again. */
+  body, dialog { -webkit-user-select: none; user-select: none; }
+  input, textarea { -webkit-user-select: text; user-select: text; }
+}
 /* A finger that rests on something to press brings up no preview of a page and selects no words. */
 :where(button, a[href], summary) { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }

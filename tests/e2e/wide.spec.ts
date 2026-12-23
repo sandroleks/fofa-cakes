@@ -1076,3 +1076,14 @@ onSite.describe('a new version', () => {
     expect(await priceOf(client, 'Cake number 22')).toBe(51);
   });
 });
+
+test('with a mouse the words of a page can be marked', async ({ her: { page, client } }) => {
+  await seed(client, 'sample');
+  await page.goto('/settings');
+  const words = await box(page.getByText('Signed in as'));
+  await page.mouse.move(words.x + 2, words.y + words.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(words.x + words.width / 2, words.y + words.height / 2, { steps: 5 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => String(getSelection()).length)).toBeGreaterThan(5);
+});
