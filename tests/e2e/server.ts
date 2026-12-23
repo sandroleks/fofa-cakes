@@ -39,6 +39,12 @@ export interface Site {
   error?: string;
   /** Sent on to the address without its ending, as `cleanUrls` does. */
   redirect?: string;
+  /**
+   * Someone else's script is in the page, from another address: Vercel adds one to test links, after the end
+   * of the page, and a browser's add-on could do the same. It is 'gone' (404), 'silent', it 'throws', or it
+   * comes 'first', before Fofa's own, as a module that is gone.
+   */
+  foreign?: 'gone' | 'silent' | 'throws' | 'first';
   /** What /oldest.json says. */
   oldest?: number;
   /** The worker's storage can be made to fail: `postMessage({ storage: 'fails' | 'silent' | 'slow' | '' })`. */
@@ -101,10 +107,21 @@ for (const [type, names] of [[CacheStorage, ['open', 'match', 'keys', 'has', 'de
   }
 }
 `;
+/** The page as someone else has changed it. */
+function withForeign(page: string, how: NonNullable<Site['foreign']>): string {
+  const script = `<script async data-explicit-opt-in="true"${how === 'first' ? ' type="module" crossorigin' : ''} src="http://foreign-${how}.localhost:${port}/_next-live/assets/feedback.js"></script>`;
+  return how === 'first' ? page.replace('<head>', `<head>${script}`) : `${page}\n${script}`;
+}
 const BROKEN: Record<string, string> = { '.js': 'throw new Error("damaged")', '.css': '}', '.woff2': 'damaged' };
 
 async function answer(request: IncomingMessage, response: ServerResponse) {
   const { hostname, pathname } = new URL(request.url ?? '/', `http://${request.headers.host}`);
+  if (hostname.startsWith('foreign-')) {
+    if (hostname.includes('silent')) return;
+    const throws = hostname.includes('throws');
+    return void response.writeHead(throws ? 200 : 404, { 'content-type': 'text/javascript', 'access-control-allow-origin': '*', 'cache-control': 'no-store' })
+      .end(throws ? 'throw new Error("not one of Fofa’s");' : '');
+  }
   let site = sites.get(hostname);
   if (!site) sites.set(hostname, site = { asked: [] });
   if (pathname === '/__site') return void tell(site, request, response);
@@ -139,7 +156,8 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
   const zip = TEXT.test(String(response.getHeader('content-type'))) && /\bbr\b/.test(String(request.headers['accept-encoding']));
   let body = zip ? pack(file) : readFileSync(file);
   const extra = pathname === '/sw.js' && site.storage ? TROUBLE + readFileSync(file, 'utf8')
-    : matches(site.damaged, pathname) ? BROKEN[extname(file)] : undefined;
+    : matches(site.damaged, pathname) ? BROKEN[extname(file)]
+      : site.foreign && file.endsWith('.html') ? withForeign(readFileSync(file, 'utf8'), site.foreign) : undefined;
   if (extra !== undefined) body = zip ? brotliCompressSync(extra) : Buffer.from(extra);
   if (zip) response.setHeader('content-encoding', 'br');
   response.setHeader('content-length', body.length);

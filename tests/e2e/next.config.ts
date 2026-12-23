@@ -25,6 +25,8 @@ export default defineConfig(mergeConfig(config, {
       const file = relative(process.cwd(), id);
       // It knows the changed database.
       if (file === 'src/app/version.ts') return code.replace(/VERSION = \d+/, 'VERSION = 100');
+      // A test can make React give up, by `window.fofaFalls`, at the next screen.
+      if (file === 'src/app/App.tsx') return code.replace('function Shell() {', "function Shell() { if ('fofaFalls' in globalThis) throw new Error('It falls');");
       if (!/^src\/(app\/main|artwork\/.*|screens\/.*)\.tsx?$/.test(file)) return;
       const first = file === 'src/app/main.tsx' ? BAD[release] ?? '' : '';
       return `${first}${code}\n;(globalThis.fofaNext ??= []).push(${JSON.stringify(`${release} ${file}`)});`;

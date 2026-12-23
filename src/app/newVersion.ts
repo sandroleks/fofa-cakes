@@ -3,6 +3,7 @@
 // A new version never interrupts her: it is loaded quietly and then waits. The shell says so in one
 // line, and only "Update" there loads the page again. Otherwise the next start from closed has it.
 import { useSyncExternalStore } from 'react';
+import { runningScript } from './running';
 
 /** How often to look for a new version when she comes back to Fofa, in ms. */
 const LOOK = 30 * 60 * 1000;
@@ -26,12 +27,12 @@ function offer(there: boolean) {
  * moves in without a word, because nothing changes for her. Undefined without an answer.
  */
 function tell(worker: ServiceWorker): Promise<boolean | undefined> {
-  const script = document.querySelector<HTMLScriptElement>('script[type=module][src]');
+  const script = runningScript();
   if (!script) return Promise.resolve(undefined);
   return new Promise((resolve) => {
     const { port1, port2 } = new MessageChannel();
     port1.onmessage = ({ data }) => resolve(data === true);
-    worker.postMessage({ started: new URL(script.src).pathname }, [port2]);
+    worker.postMessage({ started: script }, [port2]);
     window.setTimeout(resolve, 5000);
   });
 }
