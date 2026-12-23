@@ -79,6 +79,11 @@
 
 .content { padding: 8px var(--gutter) 24px; }
 
+/* On a tablet: from edge to edge, so that a message fits between Cancel and Save. */
+@media (min-width: 700px) and (max-width: 1023.98px) {
+  .bar[data-cover] .column { max-width: none; }
+}
+
 /* A small phone with the keyboard open: the bar is only as high as its buttons. */
 @media (max-width: 1023.98px) {
   @container style(--low: 1) {

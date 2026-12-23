@@ -38,10 +38,12 @@ export interface PageProps {
   edge?: ReactNode;
   /** A page of cards: wider on a computer. */
   wide?: boolean;
+  /** It stands beside another page, and that is the one she looks at. */
+  aside?: boolean;
   children?: ReactNode;
 }
 
-export function Page({ title, back: arrow, cancel, onCancel, actions, pink, main, tools, edge, wide, children }: PageProps) {
+export function Page({ title, back: arrow, cancel, onCancel, actions, pink, main, tools, edge, wide, aside, children }: PageProps) {
   const back = arrow ?? cancel;
   const heading = useRef<HTMLHeadingElement>(null);
   const hasBar = Boolean(back || main);
@@ -89,7 +91,7 @@ export function Page({ title, back: arrow, cancel, onCancel, actions, pink, main
       )}
       <header className={[styles.header, tone, hasBar && styles.below, edge && styles.edged].filter(Boolean).join(' ')}>
         <div className={`${styles.column} ${styles.titleRow}`}>
-          <h1 ref={heading} className={styles.title}>{title}</h1>
+          <h1 ref={heading} className={styles.title} aria-level={aside ? 2 : undefined}>{title}</h1>
           {/* Keeps its room while the bar has the buttons, so nothing moves. */}
           {!back && actions && (
             <div ref={inHeader} className={collapsed ? styles.away : styles.actions}>{actions}</div>
@@ -97,7 +99,8 @@ export function Page({ title, back: arrow, cancel, onCancel, actions, pink, main
         </div>
         {tools && <div className={`${styles.column} ${styles.tools}`}>{tools}</div>}
       </header>
-      <main className={wide ? styles.wide : undefined}>
+      {/* The same element either way: with another one, everything in it would begin anew. */}
+      <main className={wide ? styles.wide : undefined} {...(aside && { role: 'region', 'aria-label': title })}>
         {edge && edge !== true && <div className={`${styles.column} ${styles.edge}`}>{edge}</div>}
         <div className={[styles.column, styles.content, edge === true && styles.over].filter(Boolean).join(' ')}>{children}</div>
       </main>

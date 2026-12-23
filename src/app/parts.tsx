@@ -5,8 +5,9 @@ import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { useWorkspace } from '../data/store';
 import { Button } from '../ui/Button';
 import { Page, type PageProps } from '../ui/Page';
+import { useWide } from '../ui/wide';
 import styles from './App.module.css';
-import { HEADS } from './Placeholder';
+import { useHead } from './Placeholder';
 
 interface Part<Props> {
   (props: Props): ReactNode;
@@ -75,12 +76,12 @@ export const Cake = part(() => import('../screens/Cake/Cake').then((file) => fil
 }));
 export const EditCake = part(() => import('../screens/EditCake/EditCake').then((file) => file.EditCake), ({ id }) => ({
   title: id === undefined ? 'New cake' : 'Edit recipe', cancel: id === undefined ? '/' : `/cakes/${id}`,
-  edge: true, actions: <Button disabled>Save</Button>,
+  edge: true, wide: useWide(), actions: <Button disabled>Save</Button>,
 }));
 export const Pantry = part(() => import('../screens/Pantry/Pantry').then((file) => file.Pantry),
-  () => ({ ...HEADS['/pantry']!, main: true, wide: true, edge: true }));
+  () => ({ ...useHead('/pantry')!, main: true, wide: true, edge: true }));
 export const Menu = part(() => import('../screens/Menu/Menu').then((file) => file.Menu),
-  () => ({ ...HEADS['/menu']!, main: true, wide: true, edge: true }));
+  () => ({ ...useHead('/menu')!, main: true, wide: true, edge: true }));
 export const Settings = part(() => import('../screens/Settings/Settings').then((file) => file.Settings),
   () => ({ title: 'Settings', back: '/', edge: true }));
 export const Deleted = part(() => import('../screens/Settings/Deleted').then((file) => file.Deleted),

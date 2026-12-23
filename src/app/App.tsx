@@ -8,7 +8,6 @@ import {
 } from '../data/store';
 import { PriceQuestions } from '../screens/Cake/PriceQuestions';
 import { PricesProvider, usePrices } from '../screens/Cake/prices';
-import { Cakes } from '../screens/Cakes/Cakes';
 import { SignIn } from '../screens/SignIn/SignIn';
 import { showDraft } from '../screens/EditCake/opening';
 import { dropLastLetters, readUnfinished } from '../screens/EditCake/useDraft';
@@ -22,10 +21,12 @@ import { Sheet } from '../ui/Sheet';
 import { useUndoOffered } from '../ui/Toast';
 import { TopLine, useTopLinePlace } from '../ui/TopLine';
 import { useInField } from '../ui/typing';
+import { isCakePage, useWide } from '../ui/wide';
 import styles from './App.module.css';
 import { haveFonts, keepCopy, returnToPlace, started, update, useNewVersion } from './newVersion';
+import { ListAndCake } from './ListAndCake';
 import { useOldest } from './oldest';
-import { Cake, Deleted, EditCake, loadTheRest, Menu, Pantry, RestoreAgain, Settings } from './parts';
+import { Deleted, EditCake, loadTheRest, Menu, Pantry, RestoreAgain, Settings } from './parts';
 import { Placeholder } from './Placeholder';
 import { takeReturn } from './returning';
 import { hasSignInError, removeSignInError } from './signInError';
@@ -155,10 +156,10 @@ function Shell() {
       {/* Inside a cake, phones show that screen's own buttons there instead. */}
       <div className={location.startsWith('/cakes/') ? styles.inside : undefined}><Nav /></div>
       <Switch>
-        <Route path="/"><Cakes /></Route>
         <Route path="/cakes/new"><EditCake key="new" /></Route>
         <Route path="/cakes/:id/edit">{({ id }) => <EditCake key={id} id={id!} />}</Route>
-        <Route path="/cakes/:id">{({ id }) => <Cake id={id!} />}</Route>
+        {/* One route for both, so that the list stays when a cake opens beside it. */}
+        <Route path={/^\/(?:cakes\/(?<id>[^/]+)\/?)?$/}>{({ id }) => <ListAndCake id={id} />}</Route>
         <Route path="/pantry"><Pantry /></Route>
         <Route path="/menu"><Menu /></Route>
         <Route path="/settings"><Settings><Who /></Settings></Route>
@@ -286,7 +287,10 @@ function useNotice(connection: 'offline' | 'unreachable' | null): Notice | null 
   const inEditor = /^\/cakes\/(new|[^/]+\/edit)$/.test(location);
   // Only where nothing is open, nothing is being typed, and nothing can still be undone.
   const [inField, undoOffered] = [useInField(), useUndoOffered()];
-  const calm = LISTS.includes(location) && !inField && !undoOffered;
+  // On a wide screen a list also stands beside the open cake.
+  const wide = useWide();
+  const showsList = LISTS.includes(location) || (wide && isCakePage(location));
+  const calm = showsList && !inField && !undoOffered;
   const [newVersion, closeNewVersion] = useOnce(useNewVersion());
   const [updating, setUpdating] = useState(false);
   useEffect(() => {

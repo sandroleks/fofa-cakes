@@ -46,5 +46,5 @@
 .room { height: 200px; }
 
 @media (min-width: 1024px) {
-  .notices { bottom: 24px; left: calc(var(--side) + 12px); }
+  .notices { bottom: 24px; left: calc(var(--side) + var(--pane) + 12px); }
 }

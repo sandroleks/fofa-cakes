@@ -58,6 +58,8 @@
   --lowest: 0;
   --under: calc(var(--below) + var(--pill));
   --side: 200px;          /* the navigation column from 1024 px */
+  --list: clamp(360px, 27vw, 420px); /* the cakes beside the open cake, also from there */
+  --pane: 0px;            /* the room they take, for what is fixed to the screen */
   --column: 720px;        /* the widest a page's content gets */
   --wide: 960px;          /* the same for a page of cards */
 }
@@ -68,6 +70,10 @@
  */
 @media (max-height: 460px) { :root { --low: 1; } }
 @media (max-height: 400px) { :root { --lowest: 1; } }
+
+@media (min-width: 1024px) {
+  :root:has([data-both]) { --pane: var(--list); }
+}
 
 /* She has asked her phone for less movement: nothing travels. Colours and fades stay. */
 @media (prefers-reduced-motion: reduce) {

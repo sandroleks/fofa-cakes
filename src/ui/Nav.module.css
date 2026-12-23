@@ -46,6 +46,11 @@
   .nav[data-away] { visibility: hidden; }
 }
 
+/* On a tablet the three stand together, not each at an edge. */
+@media (min-width: 700px) and (max-width: 1023.98px) {
+  .nav { padding-inline: max(12px, 50% - 300px); }
+}
+
 @media (min-width: 1024px) {
   .nav {
     top: 0;

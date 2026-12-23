@@ -1,0 +1,36 @@
+/* On a phone these are no boxes at all. */
+.one, .one > * { display: contents; }
+
+/* What is open scrolls with the page, as everywhere. The list stays where it is, and scrolls by itself. */
+.both > .list {
+  --gutter: 16px;
+  --cards-across: 1;
+  position: fixed;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  left: var(--side);
+  width: var(--list);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-padding: 74px 0 16px;
+  scrollbar-width: thin;
+  border-right: 1px solid var(--line);
+  background: var(--ground);
+}
+.both > .open { min-height: 100vh; margin-left: var(--list); }
+
+.nothing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: 100vh;
+  padding: 24px;
+  color: var(--muted);
+  font-size: 18px;
+  font-weight: 500;
+  text-align: center;
+  text-wrap: balance;
+}

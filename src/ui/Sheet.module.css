@@ -133,6 +133,7 @@
   .body { padding-bottom: var(--gutter); }
   /* A centred panel isn't dragged. */
   .handle { visibility: hidden; }
+  .grip { cursor: auto; }
   .panel { animation: appear var(--time-small) var(--ease); }
   .shade { animation-duration: var(--time-small); }
 }

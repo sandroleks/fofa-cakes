@@ -106,7 +106,8 @@ html[data-direction]::view-transition-old(leaving-panel):only-child { animation:
 @keyframes leave-right { to { transform: translateX(32px); } }
 
 @media (min-width: 1024px) {
-  html { scroll-padding-bottom: 16px; }
+  /* The scroll bar stays, so that nothing moves to the side between a short cake and a longer one. */
+  html { scroll-padding-bottom: 16px; overflow-y: scroll; }
 }
 
 /* The times are nothing then (tokens.css), and one screen only fades into the other, as a whole. */

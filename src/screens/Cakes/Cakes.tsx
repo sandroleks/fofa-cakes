@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useWorkspace } from '../../data/store';
 import { eur } from '../../domain/format';
 import { isLoss, keptShare, shownKeep } from '../../domain/price';
@@ -16,12 +16,14 @@ import { Name } from '../../ui/Name';
 import { Page } from '../../ui/Page';
 import { useRows } from '../../ui/rows';
 import { SearchField } from '../../ui/SearchField';
+import { ListSide } from '../../ui/Sides';
 import { useKeptText } from '../../ui/useKeptText';
 import { Keep } from '../Cake/Keep';
 import { useUnfinished } from '../EditCake/useDraft';
 import { MISSING } from '../missing';
 import { CopyReminder } from '../Settings/CopyReminder';
 import styles from './Cakes.module.css';
+import { useListPlace } from './place';
 
 /** With more cakes than this the list can be searched. */
 const FEW = 8;
@@ -53,7 +55,8 @@ function keepFilter(filter: Filter) {
   }
 }
 
-export function Cakes() {
+/** `beside`: on a wide screen the cake `open` stands beside it, or an empty place. */
+export function Cakes({ open: opened, beside }: { open?: string; beside: boolean }) {
   const { cakes } = useWorkspace();
   const [query, setQuery] = useKeptText('find');
   const [chosen, setChosen] = useState(kept);
@@ -73,6 +76,11 @@ export function Cakes() {
 
   const rows = useRows<HTMLUListElement>([...unfinished.fresh, ...found].map(({ id }) => id));
 
+  const pane = useRef<HTMLDivElement>(null);
+  useListPlace(pane, { beside, ready: unfinished.ready, open: opened });
+  // What she looks for goes along to the next cake, as the list does.
+  useLayoutEffect(() => { if (beside) setQuery(query); }, [opened]);
+
   const empty = cakes.length === 0 && unfinished.fresh.length === 0;
   const search = searching && <SearchField label="Find a cake" value={query} onChange={setQuery} />;
   const filters = types.length > 1 && (
@@ -82,38 +90,42 @@ export function Cakes() {
     : `No ${filter} matches “${text}”.`;
 
   return (
-    <Page
-      title="Cakes" pink main wide
-      actions={!empty && <ButtonLink href="/cakes/new" icon={Plus}>Add cake</ButtonLink>}
-      tools={filters && search}
-      edge={filters || (search && <div className={styles.search}>{search}</div>) || true}
-    >
-      {unfinished.ready && empty && <Empty />}
-      {unfinished.ready && !empty && (
-        <CardList ref={rows}>
-          {/* Never saved: first, whatever she looks for. */}
-          {unfinished.fresh.map((cake) => (
-            <CardRow
-              key={cake.id} href={`/cakes/${cake.id}/edit`} name={cake.name.trim() || 'New cake'} tint={cakeTint(cake)}
-              picture={<CakePicture cake={cake} size={88} />} note={<span className={styles.unsaved}>Unsaved changes</span>}
-            />
-          ))}
-          {found.map((cake) => (
-            <Row key={cake.id} cake={cake} query={text} unsaved={unfinished.has(cake.id)} moves={moves(cake.id)} onOpen={() => open(cake.id)} />
-          ))}
-        </CardList>
-      )}
-      <div role="status">
-        {cakes.length > 0 && found.length === 0 && (
-          <div className={styles.none}>
-            <CakePicture cake={{ name: '', type: filter === 'all' ? 'cake' : filter }} size={132} />
-            <p>{none}</p>
-            <Button kind="outline" onClick={() => { choose('all'); setQuery(''); }}>Show all</Button>
-          </div>
+    <ListSide ref={pane} both={beside}>
+      <Page
+        title="Cakes" pink main wide aside={beside && opened !== undefined}
+        actions={!empty && <ButtonLink href="/cakes/new" icon={Plus}>Add cake</ButtonLink>}
+        tools={filters && search}
+        edge={filters || (search && <div className={styles.search}>{search}</div>) || true}
+      >
+        {unfinished.ready && empty && <Empty />}
+        {unfinished.ready && !empty && (
+          <CardList ref={rows}>
+            {/* Never saved: first, whatever she looks for. */}
+            {unfinished.fresh.map((cake) => (
+              <CardRow
+                key={cake.id} href={`/cakes/${cake.id}/edit`} name={cake.name.trim() || 'New cake'} tint={cakeTint(cake)}
+                picture={<CakePicture cake={cake} size={88} />} note={<span className={styles.unsaved}>Unsaved changes</span>}
+              />
+            ))}
+            {found.map((cake) => (
+              <Row key={cake.id} cake={cake} query={text} unsaved={unfinished.has(cake.id)}
+                // Beside its card the cake's page is simply there.
+                moves={beside ? undefined : moves(cake.id)} current={cake.id === opened} onOpen={() => open(cake.id)} />
+            ))}
+          </CardList>
         )}
-      </div>
-      <CopyReminder />
-    </Page>
+        <div role="status">
+          {cakes.length > 0 && found.length === 0 && (
+            <div className={styles.none}>
+              <CakePicture cake={{ name: '', type: filter === 'all' ? 'cake' : filter }} size={132} />
+              <p>{none}</p>
+              <Button kind="outline" onClick={() => { choose('all'); setQuery(''); }}>Show all</Button>
+            </div>
+          )}
+        </div>
+        <CopyReminder />
+      </Page>
+    </ListSide>
   );
 }
 
@@ -128,12 +140,14 @@ function Empty() {
   );
 }
 
-function Row({ cake, query, unsaved, moves, onOpen }: {
+function Row({ cake, query, unsaved, moves, current, onOpen }: {
   cake: ShownCake;
   query: string;
   /** She has begun to change it, and hasn't saved that. */
   unsaved: boolean;
   moves?: Moves;
+  /** It is open beside the list. */
+  current: boolean;
   onOpen: () => void;
 }) {
   const cost = useWorkspace().costOf(cake);
@@ -144,6 +158,7 @@ function Row({ cake, query, unsaved, moves, onOpen }: {
       href={`/cakes/${cake.id}`}
       onOpen={onOpen}
       moves={moves}
+      current={current}
       name={cake.name}
       shownName={<Name name={cake.name} query={query} />}
       tint={cakeTint(cake)}

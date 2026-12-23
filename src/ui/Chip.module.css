@@ -28,3 +28,6 @@
   scrollbar-width: none;
 }
 .row::-webkit-scrollbar { display: none; }
+/* Beside an open cake the list is narrow, and nobody looks for a filter behind its edge: all of them fit. */
+[data-both] .row { flex-wrap: wrap; }
+[data-both] .row .chip { padding-inline: 10px; font-size: 15px; }

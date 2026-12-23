@@ -5,6 +5,8 @@ import { useLocation } from 'wouter';
 import { Button } from '../ui/Button';
 import { Nav } from '../ui/Nav';
 import { Page, type PageProps } from '../ui/Page';
+import { ListSide, NothingOpen, OpenSide, Sides } from '../ui/Sides';
+import { isCakePage, useWide } from '../ui/wide';
 import app from './App.module.css';
 import styles from './Placeholder.module.css';
 
@@ -12,11 +14,13 @@ import styles from './Placeholder.module.css';
 const room = (icon: typeof Plus, text: string) => <span className={styles.room} aria-hidden="true"><Button icon={icon} disabled>{text}</Button></span>;
 
 /** The heads of the three lists, as high as they will be. */
-export const HEADS: Record<string, PageProps> = {
+const HEADS: Record<string, PageProps> = {
   '/': { title: 'Cakes', actions: room(Plus, 'Add cake') },
   '/pantry': { title: 'Pantry', actions: room(Plus, 'Add ingredient') },
   '/menu': { title: 'Menu', actions: room(Image, 'Make posters'), tools: <p className={`${styles.room} ${styles.count}`}>0 of 0 cakes on the menu</p> },
 };
+/** On a wide screen the menu has its button and its count beside the cakes. */
+export const useHead = (path: string): PageProps | undefined => (useWide() && path === '/menu' ? { title: 'Menu' } : HEADS[path]);
 
 /**
  * `known`: it is sure that she is signed in. Until then it may be the sign-in page that comes, which is pink at the top as well.
@@ -24,16 +28,28 @@ export const HEADS: Record<string, PageProps> = {
  */
 export function Placeholder({ known, at }: { known: boolean; at?: string }) {
   const [location] = useLocation();
-  const head = HEADS[at ?? location];
+  const path = at ?? location;
+  const wide = useWide();
+  const head = useHead(path);
+  const cake = isCakePage(path);
   return (
     <div className={app.shell} data-placeholder>
-      {known && head ? (
+      {known && wide && (path === '/' || cake) ? (
         <>
           <Nav />
-          <Page {...head} pink main wide edge><Cards count={5} /></Page>
+          <Sides both>
+            <ListSide both><Page {...HEADS['/']!} pink main wide edge aside={cake}><Cards count={5} /></Page></ListSide>
+            {cake ? <OpenSide><div className={styles.head} /><div className={styles.one}><Cards count={1} /></div></OpenSide> : <NothingOpen />}
+          </Sides>
+        </>
+      ) : known && head ? (
+        <>
+          <Nav />
+          <Page {...head} pink main wide edge><div className={path === '/menu' ? styles.beside : undefined}><Cards count={5} /></div></Page>
         </>
       ) : (
         <>
+          {known && wide && <Nav />}
           <div className={styles.head} />
           {known && <main className={styles.one}><Cards count={1} /></main>}
         </>

@@ -100,7 +100,7 @@ body:has([data-cover]) .place:not(.inSheet) > .leaving { justify-content: flex-s
 .toast :focus-visible { outline-color: var(--page); outline-offset: 0; }
 
 @media (min-width: 1024px) {
-  .place { bottom: 24px; left: calc(var(--side) + 12px); }
+  .place { bottom: 24px; left: calc(var(--side) + var(--pane) + 12px); }
   /* Above buttons that stay at the bottom. */
   body:has([data-actions='bottom']) .place:not(.inSheet) { bottom: calc(var(--nav-height) + 12px); }
   body:has([data-cover][data-width='column']) .place { --wide: var(--column); }
@@ -110,6 +110,9 @@ body:has([data-cover]) .place:not(.inSheet) > .leaving { justify-content: flex-s
     left: calc(var(--side) + max(0px, (100vw - var(--side) - var(--wide)) / 2) + 76px);
     width: 340px;
   }
+  /* Beside the list there is no back button: over the drawing, from the edge of the cake's side. */
+  body:has([data-both]):has(.place:not(.inSheet) .toast) [data-cover] [data-title] { visibility: hidden; }
+  body:has([data-both] [data-cover]) .place:not(.inSheet) { bottom: auto; left: calc(var(--side) + var(--pane) + 16px); }
 }
 
 /*

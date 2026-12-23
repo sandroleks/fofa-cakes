@@ -19,11 +19,17 @@
 @media (max-width: 1023.98px) {
   .bar[data-away] { visibility: hidden; }
 }
+/* On a tablet the keyboard is on the screen at every width. */
+.bottom[data-away] { visibility: hidden; }
+/* With a page's icon button at the top, so under a CoverPage: as wide as that is on a tablet. */
+@media (min-width: 700px) {
+  .buttons.beside { max-width: calc(560px - 2 * 16px); }
+}
 /* On a computer. On phones the app keeps the room of the navigation free already. */
 .room { display: none; }
 
 @media (min-width: 1024px) {
-  .bar { left: var(--side); view-transition-name: actions; }
+  .bar { left: calc(var(--side) + var(--pane)); view-transition-name: actions; }
   .bar:not(.bottom) {
     top: 10px;
     bottom: auto;
@@ -38,6 +44,12 @@
   .beside { padding-right: calc(var(--tap) + 10px); }
 
   .bottom .buttons { justify-content: flex-end; max-width: calc(var(--column) - 2 * var(--gutter)); }
+  .bottom .buttons.beside { max-width: calc(560px - 2 * 16px); padding-right: 0; }
   .bottom .buttons > * { flex: 0 1 220px; }
+  .bottom .buttons.beside > * { flex: 1; }
   .room { display: block; height: var(--nav-height); }
+}
+@media (min-width: 1240px) {
+  .bottom .buttons.beside { max-width: calc(var(--wide) - 2 * var(--gutter)); }
+  .bottom .buttons.beside > * { flex: 0 1 200px; }
 }

@@ -8,6 +8,7 @@ import type { ShownCake } from '../../domain/types';
 import { navigate, useBack } from '../../ui/history';
 import { rowMoves } from '../../ui/rows';
 import { useToast } from '../../ui/Toast';
+import { isWide } from '../../ui/wide';
 import { cameFrom } from '../EditCake/opening';
 import { comeBack, draftsBack, goneWith } from '../EditCake/unfinished';
 import { dropUnfinished } from '../EditCake/useDraft';
@@ -36,6 +37,7 @@ export function useDeleteCake(text: (cake: ShownCake) => ReactNode): (cake: Show
     let gone: Draft[] = [];
     leaving.add(id);
     const at = now();
+    rowMoves(id);
     const deleted = save.remove('cakes', id);
     // The list takes the place of this page, so that Back never leads to a cake that isn't there.
     if (cameFrom('/')) back();
@@ -73,6 +75,8 @@ export function useDeleteCake(text: (cake: ShownCake) => ReactNode): (cake: Show
             void keepDraft(account.id, draft.cake, draft.source, undefined, draft.base);
           }
         });
+        // Beside the list its place is still empty: there it opens again.
+        if (isWide() && window.location.pathname === '/') navigate(`/cakes/${id}`);
       },
     });
   }, [account.id, save, toast, back, text]);

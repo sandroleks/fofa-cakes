@@ -13,6 +13,7 @@ import { flushSync } from 'react-dom';
 import { useLocation } from 'wouter';
 import { forgetTap, ignoreDoubleTap, pressedWhileMoving, screenComes, screenKnown } from './doubleTap';
 import { dropPictures } from './leaving';
+import { isCakePage, isWide } from './wide';
 
 interface Entry {
   /** There is an earlier screen of this app to go back to. */
@@ -70,6 +71,9 @@ const TABS = ['/', '/pantry', '/menu'];
 /** Where each of them was scrolled to, however she comes back to it. */
 const tabScrolled = new Map<string, number>();
 
+/** On a wide screen a cake opens beside the list, and only that side changes. */
+const besideList = (path: string) => path === '/' || isCakePage(path);
+
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 type Direction = 'forward' | 'back' | 'none';
@@ -91,6 +95,7 @@ window.addEventListener('pointerdown', (event) => {
 function draw(direction: Direction, { moved = false, again = false } = {}) {
   const next = { path: window.location.pathname, screen: screenKey(), at: place() };
   if (next.path === current.path && next.screen === current.screen) return;
+  const still = isWide() && besideList(next.path) && besideList(current.path);
   const sideways = TABS.includes(next.path) && TABS.includes(current.path);
   scrolled.set(current.screen, window.scrollY);
   if (TABS.includes(current.path)) tabScrolled.set(current.path, window.scrollY);
@@ -106,7 +111,7 @@ function draw(direction: Direction, { moved = false, again = false } = {}) {
     if (opens) screenComes(true);
   };
 
-  if (direction !== 'none' && !moved && typeof document.startViewTransition === 'function') {
+  if (direction !== 'none' && !moved && !still && typeof document.startViewTransition === 'function') {
     document.documentElement.dataset.direction = sideways ? 'sideways' : direction;
     const transition = document.startViewTransition(() => {
       dropPictures();
@@ -150,7 +155,9 @@ export interface NavigateOptions {
 function toTop() {
   const sheets = depth();
   closeSheets(0);
-  const scroll = () => window.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' });
+  // A list beside something else scrolls by itself.
+  const list = TABS.includes(current.path) ? document.querySelector('[data-scrolls]') : null;
+  const scroll = () => (list ?? window).scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' });
   if (sheets > 0) {
     waiting.unshift(scroll);
     travelBack(sheets);

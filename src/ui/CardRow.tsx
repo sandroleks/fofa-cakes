@@ -35,6 +35,8 @@ export type CardRowProps = {
   describe?: string;
   /** From `useOpened`, when the card opens a CoverPage. */
   moves?: Moves;
+  /** What it opens is open now, beside the list. */
+  current?: boolean;
 } & (
   /** Opens a screen. `onOpen` runs first: `open(id)` of `useOpened`. */
   | { href: string; onOpen?: () => void; onClick?: undefined }
@@ -43,7 +45,7 @@ export type CardRowProps = {
 );
 
 export function CardRow({
-  name, shownName, tint, picture, note, value, footer, side, describe, moves, href, onOpen, onClick,
+  name, shownName, tint, picture, note, value, footer, side, describe, moves, current, href, onOpen, onClick,
 }: CardRowProps) {
   const content = (
     <>
@@ -68,7 +70,7 @@ export function CardRow({
     <li className={styles.item}>
       <div className={styles.card}>
         {href !== undefined
-          ? <Link href={href} onClick={onOpen} className={styles.main} aria-description={describe}>{content}</Link>
+          ? <Link href={href} onClick={onOpen} className={styles.main} aria-description={describe} aria-current={current || undefined}>{content}</Link>
           : <button type="button" onClick={onClick} className={styles.main} aria-description={describe}>{content}</button>}
         {side && <div className={styles.side}>{side}</div>}
       </div>

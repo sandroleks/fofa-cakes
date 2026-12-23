@@ -113,6 +113,8 @@ function Priced({ cake }: { cake: ShownCake }) {
       return;
     }
     const { from, number } = typed;
+    // At once: the click that takes her out of the field may take her to the next cake as well.
+    now.current.typed = null;
     setTyped(null);
     setKeepOpen(false);
     const same = number === null ? from.myPrice === null : samePrice(number, from.myPrice ?? suggested);

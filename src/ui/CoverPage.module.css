@@ -63,12 +63,19 @@
   .picture > span { width: 160px; margin-bottom: 10px; }
 }
 
+/*
+ * On a tablet, and beside the list on a small computer: the phone's page, no wider than is easy to
+ * read. Its bar goes from edge to edge, so that a message fits between the two buttons.
+ */
+@media (min-width: 700px) {
+  .content { max-width: 560px; }
+  .bar .column { max-width: none; }
+}
+
 /* On a computer the card stands beside the picture, and the rest under the picture. */
-@media (min-width: 1024px) {
-  .column { max-width: var(--wide); }
-  .bar { padding-inline: var(--gutter); }
-  .bar .column { max-width: calc(var(--wide) - 2 * var(--gutter)); }
+@media (min-width: 1240px) {
   .content {
+    max-width: var(--wide);
     display: grid;
     grid-template: 'card picture' 258px 'card rest' auto / minmax(0, 1fr) minmax(0, 1fr);
     column-gap: 24px;
