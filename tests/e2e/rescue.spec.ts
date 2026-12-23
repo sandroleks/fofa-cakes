@@ -535,6 +535,7 @@ test.describe('a version that is too old for the database', () => {
     await context.setOffline(true);
     await price(page).press('Enter');
     await expect.poll(() => onDevice(page)).toContain('"myPrice":55');
+    await page.evaluate(() => localStorage.removeItem('fofa-fine'));
     await page.goto('about:blank');
     // The answer comes after her sign-in is known: until then nothing may go out.
     await site.set({ release: 'next', oldest: 50, slow: '/oldest' });
@@ -559,26 +560,79 @@ test.describe('a version that is too old for the database', () => {
     await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: 'Lemon cake' })).toContainText('Unsaved changes');
   });
 
-  /** She has finished a price without a connection, and Fofa is closed. Another release has come, and the database with it. */
-  const comesBack = async (page: Page, client: SupabaseClient, site: MySite, context: BrowserContext, state: Site) => {
+  /** When this phone last heard that the version is fine, and for which one. */
+  const heard = (page: Page, hoursAgo: number, other: { version?: number; script?: string } = {}) => page.evaluate(({ hoursAgo, other }) => {
+    const note = JSON.parse(localStorage.getItem('fofa-fine') ?? '{}') as object;
+    localStorage.setItem('fofa-fine', JSON.stringify({ ...note, at: Date.now() - hoursAgo * 60 * 60 * 1000, ...other }));
+  }, { hoursAgo, other });
+
+  /** She has finished a price without a connection, and Fofa is closed. Then she comes back. */
+  const comesBack = async (page: Page, client: SupabaseClient, site: MySite, context: BrowserContext, state: Site, note?: number | [number, Parameters<typeof heard>[2]]) => {
     await visit(page, client, site);
     await card(page).tap();
     await price(page).fill('55');
     await context.setOffline(true);
     await price(page).press('Enter');
     await expect.poll(() => onDevice(page)).toContain('"myPrice":55');
+    if (Array.isArray(note)) await heard(page, ...note);
+    else if (note !== undefined) await heard(page, note);
     await page.goto('about:blank');
-    await site.set({ release: 'next', oldest: 50, ...state });
+    await site.set(state);
     await context.setOffline(false);
     await page.goto(site.url);
   };
+  /** Another release has come, and the database with it. */
+  const CHANGED = { release: 'next', oldest: 50 };
+
+  for (const [what, trouble] of [['never comes', { silent: '/oldest' }], ['is an error', { error: '/oldest' }]] as const) {
+    test(`yesterday’s yes is enough for today: she saves, also when the answer ${what}`, async ({ her: { page, client }, site, context }) => {
+      test.slow();
+      await comesBack(page, client, site, context, trouble, 23);
+      await expect.poll(() => priceOf(client), { timeout: 4000 }).toBe(55);
+      await card(page).tap();
+      await price(page).fill('56');
+      await price(page).press('Enter');
+      await expect.poll(() => priceOf(client), { timeout: 4000 }).toBe(56);
+      // Not a word about it, however long it takes.
+      for (let times = 0; times < 16; times++) {
+        await expect(page.getByText(/Can’t reach Fofa/)).toHaveCount(0);
+        await page.waitForTimeout(500);
+      }
+      await price(page).fill('57');
+      await price(page).press('Enter');
+      await expect.poll(() => priceOf(client), { timeout: 4000 }).toBe(57);
+    });
+  }
+
+  for (const [what, note] of [
+    ['of 25 hours ago', 25], ['from the future', -2], ['for another version', [1, { version: 0 }]], ['for other files', [1, { script: '/assets/index-other.js' }]],
+  ] as [string, number | [number, Parameters<typeof heard>[2]]][]) {
+    test(`a yes ${what} doesn’t count: nothing is sent`, async ({ her: { page, client }, site, context }) => {
+      await comesBack(page, client, site, context, { silent: '/oldest' }, note);
+      await expect(card(page)).toBeVisible();
+      await page.waitForTimeout(6000);
+      expect(await priceOf(client)).toBe(null);
+      expect(await onDevice(page)).toContain('"myPrice":55');
+    });
+  }
+
+  test('is stopped within the day, too, and what waits stays kept', async ({ her: { page, client }, site, context }) => {
+    await comesBack(page, client, site, context, CHANGED, 1);
+    await expect(page.getByRole('alert')).toContainText(TOO_OLD);
+    await page.waitForTimeout(1500);
+    expect(await priceOf(client)).toBe(null);
+    expect(await onDevice(page)).toContain('"myPrice":55');
+    await button(page, 'Update').tap();
+    await expect.poll(() => isNew(page).catch(() => false)).toBe(true);
+    await expect.poll(() => priceOf(client)).toBe(55);
+  });
 
   for (const [what, trouble] of [['hangs', { silent: '^/$' }], ['is out of order', { error: '^/$' }]] as const) {
     test(`never saves, also when the server ${what} right after “Update”`, async ({ her: { page, client }, site, context }) => {
       test.slow();
-      await comesBack(page, client, site, context, {});
+      await comesBack(page, client, site, context, CHANGED);
       await expect(page.getByRole('alert')).toContainText(TOO_OLD);
-      await site.set({ release: 'next', oldest: 50, ...trouble });
+      await site.set({ ...CHANGED, ...trouble });
       await button(page, 'Update').tap();
       // The page hangs, so the worker helps out with the copy: the old version again.
       await expect.poll(() => site.asked(), { timeout: 15_000 }).toContain('/');
@@ -599,7 +653,7 @@ test.describe('a version that is too old for the database', () => {
   ] as const) {
     test(`never saves while the answer ${what}, and Fofa asks again by itself`, async ({ her: { page, client }, site, context }) => {
       test.slow();
-      await comesBack(page, client, site, context, trouble);
+      await comesBack(page, client, site, context, { ...CHANGED, ...trouble }, 25);
       // She can look, and type.
       await expect(card(page)).toBeVisible();
       await page.waitForTimeout(8000);
@@ -614,6 +668,7 @@ test.describe('a version that is too old for the database', () => {
     test.slow();
     await visit(page, client, site);
     for (const [trouble, sum] of [[{ missing: '/oldest' }, 48], [{ silent: '/oldest' }, 49]] as const) {
+      await heard(page, 25);
       await site.set(trouble);
       await page.goto(site.url);
       await card(page).tap();
@@ -648,6 +703,7 @@ test.describe('a version that is too old for the database', () => {
     await context.setOffline(true);
     await price(page).press('Enter');
     await expect.poll(() => onDevice(page)).toContain('"myPrice":48');
+    await heard(page, 25);
     await site.set({ release: 'next', oldest: 50 });
     await context.setOffline(false);
     await expect(page.getByRole('alert').filter({ hasText: TOO_OLD })).toBeVisible();

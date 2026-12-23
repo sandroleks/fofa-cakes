@@ -5,6 +5,11 @@
 // Until the server has said yes, nothing is sent, however slow or broken the connection is. She sees her
 // cakes and can type meanwhile; it waits on the phone like anything she does without a connection.
 //
+// A yes holds for a day, for this version only. This is for a phone that comes back after weeks, and an
+// evening of entering cakes shouldn't stop because of a server that has nothing to do with her data.
+// What is left: the database changes within that day, and just then no answer comes. That is accepted,
+// because a change of the database has to work with the version before it (see version.ts).
+//
 // A number above this version isn't enough to stop her. It may be a mistake, and then she would never
 // get out of it. So this version is too old only if the server's page is another one than the page that
 // is running: then there is something to update to.
@@ -13,10 +18,15 @@ import { VERSION } from './version';
 
 /** After this long without an answer the app says that it can't be reached, in ms. */
 const LATE = 5000;
+/** With a yes of today she only waits this long for a new one, and hears nothing of it, in ms. */
+const MOMENT = 1000;
+const DAY = 24 * 60 * 60 * 1000;
+const NOTE = 'fofa-fine';
 /** An answer that takes longer than this doesn't come any more, in ms. */
 const LIMIT = 10_000;
-/** Then it asks again, after this pause, in ms. */
+/** Then it asks again, after this pause, in ms; with a yes of today there is no hurry. */
 const AGAIN = 10_000;
+const NO_HURRY = 5 * 60 * 1000;
 /** When she comes back to Fofa after this long, it asks once more, in ms. */
 const BACK = 60 * 1000;
 
@@ -32,6 +42,32 @@ type Verdict = 'fine' | 'too old' | undefined;
 
 const get = (path: string) => fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(LIMIT) }).catch(() => undefined);
 const isFofa = (page: string) => page.includes('id="root"');
+
+/** The script that is running, as the page names it. Every version has another one. */
+const running = () => {
+  const script = document.querySelector<HTMLScriptElement>('script[type=module][src]');
+  return script && new URL(script.src).pathname;
+};
+
+/** Whether this very version has had a yes within the last day. Not from the future: then the clock was wrong. */
+function saidToday(): boolean {
+  try {
+    const { version, script, at } = JSON.parse(localStorage.getItem(NOTE) ?? '{}') as { version?: unknown; script?: unknown; at?: unknown };
+    const age = Date.now() - Number(at);
+    return version === VERSION && script === running() && age >= 0 && age < DAY;
+  } catch {
+    return false;
+  }
+}
+
+function noteVerdict(verdict: 'fine' | 'too old'): void {
+  try {
+    if (verdict === 'fine') localStorage.setItem(NOTE, JSON.stringify({ version: VERSION, script: running(), at: Date.now() }));
+    else localStorage.removeItem(NOTE);
+  } catch {
+    // Storage refused: it is asked each time.
+  }
+}
 
 async function ask(asked: Promise<Response | undefined>): Promise<Verdict> {
   const answer = await Promise.race([asked, new Promise<undefined>((resolve) => { window.setTimeout(resolve, LIMIT); })]);
@@ -50,8 +86,7 @@ async function ask(asked: Promise<Response | undefined>): Promise<Verdict> {
   const newest = await get('/index.html');
   const page = newest?.ok ? await newest.text().catch(() => '') : '';
   if (!isFofa(page)) return undefined;
-  const script = document.querySelector<HTMLScriptElement>('script[type=module][src]');
-  return script && page.includes(`"${new URL(script.src).pathname}"`) ? 'fine' : 'too old';
+  return page.includes(`"${running()}"`) ? 'fine' : 'too old';
 }
 
 export interface Oldest {
@@ -66,27 +101,32 @@ export interface Oldest {
 
 export function useOldest(): Oldest {
   const [state, setState] = useState({ asking: true, late: false, tooOld: false });
-  const look = useRef<(first?: Promise<Response | undefined>) => void>(() => {});
+  const look = useRef<(by?: 'itself', first?: Promise<Response | undefined>) => void>(() => {});
   useEffect(() => {
     let turn = 0;
     let since = 0;
     let timer: number | undefined;
-    look.current = async (first) => {
+    look.current = async (by, first) => {
       const mine = ++turn;
       since = Date.now();
       window.clearTimeout(timer);
-      setState((old) => ({ ...old, asking: true }));
-      timer = window.setTimeout(() => setState((old) => ({ ...old, late: true })), LATE);
+      const today = saidToday();
+      // Not in the middle of what she does, when it only asks once more by itself.
+      if (!(today && by)) setState((old) => ({ ...old, asking: true }));
+      const goOn = () => setState((old) => ({ ...old, ...(today ? { asking: false, late: false } : { late: true }) }));
+      timer = window.setTimeout(goOn, today ? MOMENT : LATE);
       const verdict = await ask(first ?? get('/oldest.json'));
       if (mine !== turn) return;
       window.clearTimeout(timer);
-      if (verdict) setState({ asking: false, late: false, tooOld: verdict === 'too old' });
-      else {
-        setState((old) => ({ ...old, late: true }));
-        timer = window.setTimeout(() => look.current(), AGAIN);
+      if (verdict) {
+        noteVerdict(verdict);
+        setState({ asking: false, late: false, tooOld: verdict === 'too old' });
+      } else {
+        goOn();
+        timer = window.setTimeout(() => look.current('itself'), today ? NO_HURRY : AGAIN);
       }
     };
-    look.current(window.oldest);
+    look.current(undefined, window.oldest);
     const back = () => { if (document.visibilityState === 'visible' && Date.now() - since > BACK) look.current(); };
     // What she did without a connection goes out now, however long that was.
     const online = () => {
