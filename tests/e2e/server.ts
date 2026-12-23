@@ -18,6 +18,10 @@ export interface Site {
   nextPage?: boolean;
   /** Files that don't exist. Like the rest below: a regular expression for the address. */
   missing?: string;
+  /** 404, also where the start page would stand in for a file that doesn't exist. */
+  gone?: string;
+  /** These stop in the middle, and the connection stays open. */
+  stall?: string;
   /** The connection breaks in the middle of these. */
   cut?: string;
   /** These never answer. */
@@ -107,6 +111,8 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
   site.asked.push(pathname);
   if (matches(site.silent, pathname)) return;
   if (matches(site.slow, pathname)) await new Promise((resolve) => setTimeout(resolve, site.slowBy ?? 2000));
+  if (matches(site.gone, pathname)) return void response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('The page could not be found');
+  if (matches(site.stall, pathname)) return void response.writeHead(200, { 'content-type': 'application/json' }).write('{ "old');
   if (matches(site.hotel, pathname)) return void response.writeHead(200, { 'content-type': 'text/html' }).end('<h1>Welcome to our Wi-Fi</h1>');
   if (matches(site.error, pathname)) return void response.writeHead(500, { 'content-type': 'text/html' }).end('<h1>Out of order</h1>');
   if (matches(site.redirect, pathname)) {

@@ -41,6 +41,11 @@ declare global {
 type Verdict = 'fine' | 'too old' | undefined;
 
 const get = (path: string) => fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(LIMIT) }).catch(() => undefined);
+/** The whole text of a good answer, or undefined. One can also stop halfway, so the limit counts to its end. */
+const read = (asked: Promise<Response | undefined>): Promise<string | undefined> => Promise.race([
+  asked.then((answer) => (answer?.ok ? answer.text() : undefined)).catch(() => undefined),
+  new Promise<undefined>((resolve) => { window.setTimeout(resolve, LIMIT); }),
+]);
 const isFofa = (page: string) => page.includes('id="root"');
 
 /** The script that is running, as the page names it. Every version has another one. */
@@ -70,12 +75,11 @@ function noteVerdict(verdict: 'fine' | 'too old'): void {
 }
 
 async function ask(asked: Promise<Response | undefined>): Promise<Verdict> {
-  const answer = await Promise.race([asked, new Promise<undefined>((resolve) => { window.setTimeout(resolve, LIMIT); })]);
-  const text = await answer?.text().catch(() => undefined);
-  if (!answer || text === undefined) return undefined;
-  // No such file: the server gives the start page for an address it doesn't know.
-  if (answer.status === 404 || (answer.ok && isFofa(text))) return 'fine';
-  if (!answer.ok) return undefined;
+  const text = await read(asked);
+  if (text === undefined) return undefined;
+  // A release without the file: vercel.json gives the start page for an address it doesn't know. A 404 is
+  // something else, and no answer.
+  if (isFofa(text)) return 'fine';
   let oldest: number;
   try {
     oldest = Number((JSON.parse(text) as { oldest?: unknown }).oldest);
@@ -83,9 +87,8 @@ async function ask(asked: Promise<Response | undefined>): Promise<Verdict> {
     return undefined; // the sign-in page of a hotel
   }
   if (!(oldest > VERSION)) return 'fine';
-  const newest = await get('/index.html');
-  const page = newest?.ok ? await newest.text().catch(() => '') : '';
-  if (!isFofa(page)) return undefined;
+  const page = await read(get('/index.html'));
+  if (page === undefined || !isFofa(page)) return undefined;
   return page.includes(`"${running()}"`) ? 'fine' : 'too old';
 }
 

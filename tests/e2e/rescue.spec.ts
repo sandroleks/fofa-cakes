@@ -1,7 +1,7 @@
 // What could leave her stuck for good, with Fofa not starting again whatever she does. Each test is an
 // attack first: storage that fails, a page the browser refuses, a release that should never have come out.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -630,6 +630,7 @@ test.describe('a version that is too old for the database', () => {
 
   for (const [what, trouble] of [
     ['hangs', { silent: '^/$' }], ['is out of order', { error: '^/$' }], ['doesn’t answer to anything any more', { silent: '^/(oldest\\.json)?$' }],
+    ['has lost the file', { silent: '^/$', gone: '/oldest' }],
   ] as const) {
     test(`never saves, also when the server ${what} right after “Update”`, async ({ her: { page, client }, site, context }) => {
       test.slow();
@@ -654,7 +655,8 @@ test.describe('a version that is too old for the database', () => {
 
   for (const [what, trouble] of [
     ['never comes', { silent: '/oldest' }], ['is an error', { error: '/oldest' }], ['is a hotel’s page', { hotel: '/oldest' }],
-    ['can’t be compared with the newest page', { error: '^/index' }],
+    ['is a 404', { gone: '/oldest' }], ['stops halfway', { stall: '/oldest' }],
+    ['can’t be compared with the newest page', { error: '^/index' }], ['can’t be compared, because that page stops halfway', { stall: '^/index' }],
   ] as const) {
     test(`never saves while the answer ${what}, and Fofa asks again by itself`, async ({ her: { page, client }, site, context }) => {
       test.slow();
@@ -741,21 +743,34 @@ test.describe('a version that is too old for the database', () => {
     await expect.poll(() => priceOf(client), { timeout: 8000 }).toBe(50);
   });
 
+  test('a release without the file gives the start page there, and no 404: nobody is stopped', async ({ page, site }) => {
+    // As vercel.json says, for every address that isn't a file.
+    const { rewrites } = JSON.parse(readFileSync('vercel.json', 'utf8')) as { rewrites: { source: string; destination: string }[] };
+    expect(rewrites.find(({ source }) => new RegExp(`^${source}$`).test('/oldest.json'))?.destination).toBe('/index.html');
+    await site.set({ missing: '/oldest' });
+    await page.goto(site.url);
+    expect(await page.evaluate(async () => {
+      const answer = await fetch('/oldest.json');
+      return [answer.status, (await answer.text()).includes('id="root"')];
+    })).toEqual([200, true]);
+  });
+
   test('a number that is too high never gets out: the build refuses it', async ({}, info) => {
     test.skip(info.project.name !== 'phone', 'no browser in it');
     const folder = info.outputPath('public');
     mkdirSync(folder, { recursive: true });
-    const build = (oldest: string) => {
-      writeFileSync(`${folder}/oldest.json`, oldest);
+    const build = (oldest: string | null) => {
+      if (oldest === null) rmSync(`${folder}/oldest.json`);
+      else writeFileSync(`${folder}/oldest.json`, oldest);
       writeFileSync(`${folder}/config.ts`, `import { mergeConfig } from ${JSON.stringify(resolve('node_modules/vite/dist/node/index.js'))};
 import config from ${JSON.stringify(resolve('vite.config.ts'))};
 export default mergeConfig(config, { root: ${JSON.stringify(resolve('.'))}, publicDir: ${JSON.stringify(folder)}, build: { outDir: ${JSON.stringify(info.outputPath('dist'))} } });`);
       return spawnSync('npx', ['vite', 'build', '--bypass-lock', '--config', `${folder}/config.ts`], { encoding: 'utf8' });
     };
     expect(build('{ "oldest": 1 }').status).toBe(0);
-    for (const wrong of ['{ "oldest": 2 }', '{ "oldest": "1" }', '{}', '']) {
+    for (const wrong of ['{ "oldest": 2 }', '{ "oldest": "1" }', '{}', '', null]) {
       const { status, stderr } = build(wrong);
-      expect(status, wrong).not.toBe(0);
+      expect(status, String(wrong)).not.toBe(0);
       expect(stderr).toContain('oldest.json');
     }
   });

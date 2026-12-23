@@ -1,6 +1,6 @@
 // Entering and editing a recipe.
 import AxeBuilder from '@axe-core/playwright';
-import type { Page, Route } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { saveCake } from '../../src/data/saveCake';
 import { loadWorkspace } from '../../src/data/workspace';
@@ -462,6 +462,37 @@ test.describe('on a phone', () => {
     await expect(row(page, SUGAR)).toContainText('0,16 €');
     await expect(rows(page)).toHaveCount(5);
     await expect(totals(page)).toContainText('64,89 €');
+  });
+
+  test('the unit of an open amount lies inside its field, and at 260 px under it', async ({ her: { page, client } }) => {
+    await openEdit(page, client);
+    const height = page.viewportSize()!.height;
+    const box = async (part: Locator) => (await part.boundingBox())!;
+    for (const width of [440, 390, 360, 320, 260]) {
+      await page.setViewportSize({ width, height });
+      for (const [name, units] of [[SUGAR, ['g', 'kg']], ['Whipping cream', ['ml', 'L']], ['Eggs', ['pc']]] as const) {
+        await amountButton(page, name).click();
+        await expect(amountOf(page, name)).toBeFocused();
+        const [field, own] = [await box(row(page, name).locator('[data-field]')), await box(row(page, name))];
+        const texts = units.length > 1 ? row(page, name).getByRole('group', { name: 'Unit' }) : row(page, name).locator('[data-field]').getByText(units[0]!);
+        for (const part of [texts, ...(units.length > 1 ? units.map((one) => unit(page, one)) : [])]) {
+          const lies = await box(part);
+          const where = `${await part.textContent()} at ${width}`;
+          const inside = width > 260 || units.length === 1 ? field : own;
+          expect(lies.x, where).toBeGreaterThanOrEqual(inside.x);
+          expect(lies.x + lies.width, where).toBeLessThanOrEqual(inside.x + inside.width);
+          expect(lies.y, where).toBeGreaterThanOrEqual(inside.y);
+          expect(lies.y + lies.height, where).toBeLessThanOrEqual(inside.y + inside.height);
+          // There is no room beside the digits.
+          if (inside === own) expect(lies.y, where).toBeGreaterThanOrEqual(field.y + field.height);
+        }
+        // It covers no digits, and no other row.
+        const digits = await amountOf(page, name).evaluate((input) => input.getBoundingClientRect().right - parseFloat(getComputedStyle(input).paddingRight));
+        if (width > 260 || units.length === 1) expect(digits).toBeLessThanOrEqual((await box(texts)).x + 0.5);
+        const others = await rows(page).evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ top, bottom }) => [top, bottom]));
+        for (const [index, [top]] of others.entries()) if (index > 0) expect(top!).toBeGreaterThanOrEqual(others[index - 1]![1]!);
+      }
+    }
   });
 
   test('changing the unit keeps what it costs, and only g and kg are offered', async ({ her: { page, client } }) => {
