@@ -32,7 +32,7 @@ export function SignIn({ returnedError }: { returnedError: boolean }) {
     setProblem('Couldn’t open Google sign-in. Try again.');
   };
   return (
-    <main className={styles.page}>
+    <main className={styles.page} data-signin>
       <div className={styles.window} aria-hidden="true">
         <div className={styles.arch} />
         <CakePicture className={styles.left} cake={{ name: 'Pistachio cheesecake', type: 'cheesecake' }} size={200} />
@@ -41,13 +41,13 @@ export function SignIn({ returnedError }: { returnedError: boolean }) {
       </div>
       <div className={styles.words}>
         <h1 className={styles.name}>Fofa</h1>
-        <p className={styles.line}>What each cake costs you, and what to charge for it.</p>
+        <p className={styles.line}>Know what your cakes are worth.</p>
         <button type="button" className={styles.google} onClick={signIn} aria-busy={opening || undefined}>
           <GoogleMark />
           <span>{opening ? 'Opening Google…' : 'Sign in with Google'}</span>
         </button>
         {problem && <p role="alert" className={styles.problem}>{problem}</p>}
-        <p className={styles.safe}>Your cakes are kept in your account, so they’re still there on a new phone.</p>
+        <p className={styles.safe}>Your recipes and prices come with you to any phone.</p>
       </div>
     </main>
   );
