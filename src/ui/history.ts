@@ -18,6 +18,8 @@ interface Entry {
   inApp?: boolean;
   /** Tells screens apart, also two with the same address. */
   key?: string;
+  /** How many screens were opened before it: tells forward from back. */
+  at?: number;
   /** Sheet steps above the screen's own entry. */
   depth?: number;
 }
@@ -29,6 +31,7 @@ interface Layer {
 const entry = (): Entry => (history.state as Entry | null) ?? {};
 const depth = () => entry().depth ?? 0;
 const screenKey = () => entry().key ?? 'first';
+const place = () => entry().at ?? 0;
 const newKey = () => Math.random().toString(36).slice(2);
 
 /** The open sheets, the lowest first. */
@@ -53,7 +56,7 @@ function travelBack(steps: number) {
 }
 
 /** The screen on the glass, or about to be. */
-let current = { path: window.location.pathname, screen: screenKey() };
+let current = { path: window.location.pathname, screen: screenKey(), at: place() };
 let drawnPath = current.path;
 const listeners = new Set<() => void>();
 /** Where each screen was scrolled to when she left it. */
@@ -76,24 +79,25 @@ let moving: ViewTransition | null = null;
 // once, and hears of this very tap. It can be scrolled at once, too.
 window.addEventListener('pointerdown', () => moving?.skipTransition(), true);
 
-/** Draws the screen the history now points at. `moved`: the browser has already shown it moving. */
-function draw(direction: Direction, moved = false) {
-  const next = { path: window.location.pathname, screen: screenKey() };
+/**
+ * Draws the screen the history now points at. `moved`: the browser has already shown it moving.
+ * `again`: she has been there before, and finds it as she left it.
+ */
+function draw(direction: Direction, { moved = false, again = false } = {}) {
+  const next = { path: window.location.pathname, screen: screenKey(), at: place() };
   if (next.path === current.path && next.screen === current.screen) return;
   const sideways = TABS.includes(next.path) && TABS.includes(current.path);
   scrolled.set(current.screen, window.scrollY);
   if (TABS.includes(current.path)) tabScrolled.set(current.path, window.scrollY);
   current = next;
-  // Back finds the screen as she left it; a tab does so from anywhere.
-  const top = (direction === 'back' ? scrolled.get(next.screen) : tabScrolled.get(next.path)) ?? 0;
+  // A tab is found as she left it from anywhere.
+  const top = (again ? scrolled.get(next.screen) : tabScrolled.get(next.path)) ?? 0;
   const show = () => {
     drawnPath = window.location.pathname;
     listeners.forEach((listener) => listener());
   };
 
-  const moves = direction !== 'none' && !moved
-    && typeof document.startViewTransition === 'function' && !reducedMotion();
-  if (moves) {
+  if (direction !== 'none' && !moved && typeof document.startViewTransition === 'function') {
     document.documentElement.dataset.direction = sideways ? 'sideways' : direction;
     const transition = document.startViewTransition(() => {
       flushSync(show);
@@ -121,7 +125,7 @@ window.addEventListener('popstate', (event) => {
     closeSheets(depth());
   }
   // Android's and iOS's back gestures may have animated the change themselves.
-  draw('back', event.hasUAVisualTransition);
+  draw(place() > current.at ? 'forward' : 'back', { moved: event.hasUAVisualTransition, again: true });
   while (!travelling && waiting.length > 0) waiting.shift()!();
 });
 
@@ -161,9 +165,9 @@ export function navigate(to: string | URL, { replace = false }: NavigateOptions 
     const extra = replace ? depth() : depth() - 1;
     closeSheets(0);
     const write = () => {
-      const { inApp, key } = entry();
-      const opened = { inApp: true, key: newKey() };
-      if (replace) history.replaceState({ inApp, key }, '', to);
+      const { inApp, key, at } = entry();
+      const opened = { inApp: true, key: newKey(), at: place() + 1 };
+      if (replace) history.replaceState({ inApp, key, at }, '', to);
       else if (depth() > 0) history.replaceState(opened, '', to);
       else history.pushState(opened, '', to);
       // The second tap of a double tap would land on whatever the new screen has in that place.

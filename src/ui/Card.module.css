@@ -9,10 +9,10 @@
   color: inherit;
   text-align: left;
   text-decoration: none;
-  transition: background-color 120ms, box-shadow 120ms, transform 120ms ease-out;
+  transition: background-color var(--time-touch) linear, box-shadow var(--time-touch) linear;
 }
-/* A whole card shrinks less than a button, and turns pink rather than grey. */
-.press:active:not(:disabled) { background: var(--pale); box-shadow: 0 1px 2px rgb(58 15 34 / 0.1); filter: none; transform: scale(0.985); transition-duration: 0ms; }
+/* A whole card turns pink rather than grey. */
+.press:active:not(:disabled) { background: var(--pale); box-shadow: 0 1px 2px rgb(58 15 34 / 0.1); filter: none; transition-duration: 0ms; }
 @media (hover: hover) {
   .press:hover:not(:active, :disabled) { box-shadow: 0 1px 2px rgb(58 15 34 / 0.08), 0 12px 28px -10px rgb(58 15 34 / 0.3); }
 }

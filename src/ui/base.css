@@ -30,77 +30,79 @@ a:not([class]):active { background: var(--line); }
 a { color: var(--accent); }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
-/* Between screens: opening goes forward, back goes back. */
+/*
+ * Between screens. All parts of the movement share one time, `--move`, and have fractions of it:
+ * what leaves is gone after the first third, and what comes can be read only then, so two texts
+ * never lie over each other. It is all there after two thirds, and the rest is the way.
+ */
+html { --move: var(--time-small); }
+html[data-direction='forward'] { --move: var(--time-page); }
 ::view-transition { background: var(--ground); pointer-events: none; }
-::view-transition-group(*) { animation-duration: 200ms; }
-/* What leaves is nearly gone before what comes can be read, so two texts never lie over each other. */
-::view-transition-old(*) { animation-duration: 100ms; animation-timing-function: ease-out; }
-::view-transition-new(*) { animation-duration: 160ms; animation-delay: 40ms; animation-timing-function: ease-out; }
-html[data-direction='forward']::view-transition-old(root) { animation-name: leave-left; }
-html[data-direction='forward']::view-transition-new(root) { animation-name: enter-right; }
-html[data-direction='back']::view-transition-old(root) { animation-name: leave-right; }
-html[data-direction='back']::view-transition-new(root) { animation-name: enter-left; }
+::view-transition-group(*) { animation-duration: var(--move); animation-timing-function: var(--ease); }
+::view-transition-old(*) { animation-duration: calc(var(--move) * 0.3); animation-timing-function: linear; }
+::view-transition-new(*) { animation-duration: calc(var(--move) * 0.45); animation-delay: calc(var(--move) * 0.2); animation-timing-function: linear; }
+
 /*
  * A thing opened from a list: its picture and title move from the card to its page and back
- * (opened.ts), over everything else. Without a partner on the other screen they go with the page.
+ * (opened.ts), over everything else.
  */
 ::view-transition-group(.cover-tint) { z-index: 1; }
 ::view-transition-group(cover-card), ::view-transition-group(cover-rest) { z-index: 2; }
 ::view-transition-group(.cover-picture), ::view-transition-group(.cover-title), ::view-transition-group(cover-bar),
 ::view-transition-group(actions), ::view-transition-group(nav) { z-index: 3; }
 ::view-transition-group(toast), ::view-transition-group(toast-top) { z-index: 4; }
-::view-transition-group(.cover-tint), ::view-transition-group(.cover-picture), ::view-transition-group(.cover-title) {
-  animation-duration: 250ms;
-  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
-}
 /* The same on both screens: the picture and its colour are there all the time, and only change their size. */
-::view-transition-old(.cover-tint), ::view-transition-old(.cover-picture) { animation-duration: 160ms; animation-delay: 40ms; }
-/*
- * The same white bar with other buttons. The old ones are gone before the new ones can be read, and
- * the new ones begin at once, so that nothing behind the bar shines through.
- */
-::view-transition-old(nav) { animation-duration: 60ms; }
-::view-transition-new(nav) { animation-duration: 140ms; animation-delay: 0ms; }
+::view-transition-old(.cover-tint), ::view-transition-old(.cover-picture),
+::view-transition-new(.cover-tint), ::view-transition-new(.cover-picture) { animation-duration: calc(var(--move) * 0.65); animation-delay: calc(var(--move) * 0.15); }
 /* A plain colour, so it may stretch to any shape. */
 ::view-transition-old(.cover-tint), ::view-transition-new(.cover-tint) { height: 100%; object-fit: fill; }
-/* The name keeps its letters' shape while it grows. */
+/* The name keeps its letters' shape while it grows. Its two fonts would blur into each other: one goes first. */
 ::view-transition-old(.cover-title), ::view-transition-new(.cover-title) { width: auto; height: 100%; }
-/* One is gone before the other comes: they are in two fonts, and would blur into each other. */
-::view-transition-old(.cover-title) { animation-duration: 60ms; }
-::view-transition-new(.cover-title) { animation-duration: 130ms; animation-delay: 70ms; }
-html[data-direction='forward']::view-transition-old(*):only-child { animation-name: leave-left; }
-html[data-direction='forward']::view-transition-new(*):only-child { animation-name: enter-right; }
-html[data-direction='back']::view-transition-old(*):only-child { animation-name: leave-right; }
-html[data-direction='back']::view-transition-new(*):only-child { animation-name: enter-left; }
-/* The navigation, the buttons and messages only fade. */
-html[data-direction]::view-transition-old(nav):only-child, html[data-direction]::view-transition-old(toast):only-child,
-html[data-direction]::view-transition-old(toast-top):only-child, html[data-direction]::view-transition-old(actions):only-child { animation-name: -ua-view-transition-fade-out; }
-html[data-direction]::view-transition-new(nav):only-child, html[data-direction]::view-transition-new(toast):only-child,
-html[data-direction]::view-transition-new(toast-top):only-child, html[data-direction]::view-transition-new(actions):only-child { animation-name: -ua-view-transition-fade-in; }
-/* The card rises to its place over the colour, and sinks when she goes back. */
-html[data-direction='forward']::view-transition-new(cover-card):only-child,
-html[data-direction='forward']::view-transition-new(cover-rest):only-child { animation-name: rise-in; }
-html[data-direction='back']::view-transition-old(cover-card):only-child,
-html[data-direction='back']::view-transition-old(cover-rest):only-child { animation-name: sink-out; }
-html[data-direction='forward']::view-transition-new(cover-card),
-html[data-direction='forward']::view-transition-new(cover-rest) { animation-duration: 170ms; animation-delay: 80ms; }
-html[data-direction='back']::view-transition-old(cover-card),
-html[data-direction='back']::view-transition-old(cover-rest) { animation-duration: 80ms; }
-@keyframes rise-in { from { opacity: 0; transform: translateY(24px); } }
-@keyframes sink-out { to { opacity: 0; transform: translateY(24px); } }
-@keyframes enter-right { from { opacity: 0; transform: translateX(32px); } }
-@keyframes enter-left { from { opacity: 0; transform: translateX(-32px); } }
-@keyframes leave-left { to { opacity: 0; transform: translateX(-32px); } }
-@keyframes leave-right { to { opacity: 0; transform: translateX(32px); } }
+::view-transition-old(.cover-title) { animation-duration: calc(var(--move) * 0.25); }
+::view-transition-new(.cover-title) { animation-duration: calc(var(--move) * 0.5); animation-delay: calc(var(--move) * 0.3); }
+/* The same white bar with other buttons. They change places at once, so that nothing behind the bar shines through. */
+::view-transition-old(nav), ::view-transition-new(nav) { animation-duration: calc(var(--move) * 0.3); animation-delay: 0ms; }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The page, and with it every part that has no partner on the other screen. The fade, and the way. */
+  html:is([data-direction='forward'], [data-direction='back'])::view-transition-old(root),
+  html:is([data-direction='forward'], [data-direction='back'])::view-transition-old(*):only-child {
+    animation: fade-out calc(var(--move) * 0.3) linear both, leave-left var(--move) var(--ease) both;
+  }
+  html:is([data-direction='forward'], [data-direction='back'])::view-transition-new(root),
+  html:is([data-direction='forward'], [data-direction='back'])::view-transition-new(*):only-child {
+    animation: fade-in calc(var(--move) * 0.45) linear calc(var(--move) * 0.2) both, enter-right var(--move) var(--ease) both;
+  }
+  html[data-direction='back']::view-transition-old(root),
+  html[data-direction='back']::view-transition-old(*):only-child { animation-name: fade-out, leave-right; }
+  html[data-direction='back']::view-transition-new(root),
+  html[data-direction='back']::view-transition-new(*):only-child { animation-name: fade-in, enter-left; }
+  /* The card rises to its place over the colour, and sinks when she goes back. */
+  html[data-direction='forward']::view-transition-new(cover-card):only-child,
+  html[data-direction='forward']::view-transition-new(cover-rest):only-child { animation-name: fade-in, rise-in; }
+  html[data-direction='back']::view-transition-old(cover-card):only-child,
+  html[data-direction='back']::view-transition-old(cover-rest):only-child { animation-name: fade-out, sink-out; }
+  /* The navigation, the buttons and messages only fade. */
+  html[data-direction]::view-transition-old(nav):only-child, html[data-direction]::view-transition-old(toast):only-child,
+  html[data-direction]::view-transition-old(toast-top):only-child, html[data-direction]::view-transition-old(actions):only-child { animation-name: fade-out, none; }
+  html[data-direction]::view-transition-new(nav):only-child, html[data-direction]::view-transition-new(toast):only-child,
+  html[data-direction]::view-transition-new(toast-top):only-child, html[data-direction]::view-transition-new(actions):only-child { animation-name: fade-in, none; }
+}
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes rise-in { from { transform: translateY(24px); } }
+@keyframes sink-out { to { transform: translateY(24px); } }
+@keyframes enter-right { from { transform: translateX(32px); } }
+@keyframes enter-left { from { transform: translateX(-32px); } }
+@keyframes leave-left { to { transform: translateX(-32px); } }
+@keyframes leave-right { to { transform: translateX(32px); } }
 
 @media (min-width: 1024px) {
   html { scroll-padding-bottom: 16px; }
 }
 
+/* The times are nothing then (tokens.css), and one screen only fades into the other, as a whole. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation: none !important;
-    transition: none !important;
-    scroll-behavior: auto !important;
-  }
+  html { --move: var(--time-touch) !important; scroll-behavior: auto !important; }
+  *:not(:root) { view-transition-name: none !important; scroll-behavior: auto !important; }
 }

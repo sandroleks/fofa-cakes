@@ -345,11 +345,24 @@ test.describe('moving between screens', () => {
     expect(await moves(page)).toEqual(['forward', 'back']);
   });
 
-  test('with reduced motion, screens change at once', async ({ page }) => {
+  // That nothing travels is checked in motion.spec.
+  test('with reduced motion, no part of a screen moves by itself', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await watch(page);
+    await page.addInitScript(() => {
+      const parts = new Set<string>();
+      Object.assign(window, { parts });
+      const look = () => {
+        for (const { effect } of document.getAnimations()) {
+          const { pseudoElement } = effect as KeyframeEffect;
+          if (pseudoElement) parts.add(pseudoElement);
+        }
+        requestAnimationFrame(look);
+      };
+      look();
+    });
     await thereAndBack(page);
-    expect(await moves(page)).toEqual([]);
+    const parts = await page.evaluate(() => [...(window as unknown as { parts: Set<string> }).parts]);
+    expect(parts.filter((part) => !part.endsWith('(root)'))).toEqual([]);
   });
 
   test('when the back gesture has already animated, the screen just changes', async ({ page }) => {
