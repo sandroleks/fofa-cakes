@@ -10,7 +10,7 @@
 .search { padding: 0 var(--gutter); }
 
 /* As the cards of the cake list, but lower: she has many more ingredients than cakes. */
-.list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 6px -4px 0; padding: 0; list-style: none; }
+.list { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 6px -4px 0; padding: 0; list-style: none; }
 .item { container-type: inline-size; min-width: 0; }
 .row {
   display: grid;

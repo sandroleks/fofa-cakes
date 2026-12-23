@@ -13,6 +13,7 @@ import { Card, CardButton } from '../../ui/Card';
 import { Name } from '../../ui/Name';
 import { Page } from '../../ui/Page';
 import { SearchField } from '../../ui/SearchField';
+import { rowMoves, useRows } from '../../ui/rows';
 import { Sheet } from '../../ui/Sheet';
 import { useToast } from '../../ui/Toast';
 import { useKeptText } from '../../ui/useKeptText';
@@ -64,6 +65,7 @@ export function Pantry() {
   const searching = items.length > FEW;
   const text = searching ? query.trim() : '';
   const found = text === '' ? inOrder(items) : searchByName(items, text);
+  const rows = useRows<HTMLUListElement>(found.map(({ id }) => id));
   const empty = items.length === 0;
 
   const add = (name?: string) => setForm({ start: name ? { name } : {}, another: true, looking: false });
@@ -78,6 +80,8 @@ export function Pantry() {
   // `workspace` is still the one from before the change.
   const saved = async (item: Ingredient, outcome: Promise<SaveOutcome>) => {
     const before = workspace.ingredient(item.id);
+    // A new one, or one with another name, goes to its place in the list.
+    rowMoves(item.id);
     if (!before) {
       toast({ text: `${item.name} saved` });
       // Once the form is closed.
@@ -104,8 +108,16 @@ export function Pantry() {
   const remove = (item: Ingredient) => {
     setRemoving(null);
     setForm(null);
+    rowMoves(item.id);
     void save.remove('ingredients', item.id);
-    toast({ text: `${item.name} deleted`, about: item.id, undo: () => void save.restore('ingredients', item.id) });
+    toast({
+      text: `${item.name} deleted`,
+      about: item.id,
+      undo: () => {
+        rowMoves(item.id);
+        void save.restore('ingredients', item.id);
+      },
+    });
   };
   const askToRemove = (item: Ingredient) => {
     if (cakesUsing(workspace.cakes, item.id).length > 0) setRemoving(item);
@@ -122,7 +134,7 @@ export function Pantry() {
       edge={search ? <div className={styles.search}>{search}</div> : true}
     >
       {empty ? <Empty disabled={offline} onAdd={() => add()} /> : (
-        <ul className={styles.list}>
+        <ul ref={rows} className={styles.list}>
           {found.map((item) => (
             <Row key={item.id} item={item} query={text} onOpen={() => setForm({ start: { id: item.id }, looking: offline })} />
           ))}

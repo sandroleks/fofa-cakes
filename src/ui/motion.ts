@@ -19,14 +19,13 @@ export const fadeIn = (element: HTMLElement): Animation =>
   element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: time('touch') });
 
 /**
- * Something has gone, and `element`, which React has let go of, is still seen on its way out. It is
- * only a picture by then: nothing in it can be pressed, focused or heard.
+ * Something has gone, and `element`, which React has let go of and the caller has put back on the
+ * page, is still seen on its way out. It is only a picture by then: nothing in it can be pressed,
+ * focused or heard.
  */
-export function leave(element: HTMLElement, into: Element, to?: string): void {
+export function leave(element: HTMLElement, to?: string): void {
   element.inert = true;
   element.setAttribute('aria-hidden', 'true');
-  // The one before it has had its time.
-  into.replaceChildren(element);
   const ends = [element.animate([{}, { opacity: 0 }], { duration: to ? time('small') : time('touch'), fill: 'forwards' })];
   if (to) ends.push(element.animate([{}, { transform: to }], { duration: time('small'), easing: read('--ease'), fill: 'forwards' }));
   void Promise.allSettled(ends.map(({ finished }) => finished)).then(() => element.remove());

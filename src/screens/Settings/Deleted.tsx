@@ -11,6 +11,7 @@ import { CakePicture, CakeTile } from '../../ui/CakePicture';
 import { Card } from '../../ui/Card';
 import { IngredientTile } from '../../ui/IngredientTile';
 import { Page } from '../../ui/Page';
+import { rowMoves, useRows } from '../../ui/rows';
 import { About, useToast } from '../../ui/Toast';
 import styles from './Deleted.module.css';
 
@@ -85,12 +86,17 @@ export function Deleted() {
     ].filter(({ id }) => !back.has(id)).sort((a, b) => Date.parse(b.deletedAt) - Date.parse(a.deletedAt));
   }, [found, stale, cakes, ingredients, back]);
 
-  const putBack = (id: string, isBack: boolean) => setBack((now) => {
-    const next = new Set(now);
-    if (isBack) next.add(id);
-    else next.delete(id);
-    return next;
-  });
+  const list = useRows<HTMLUListElement>(rows.map(({ id }) => id));
+
+  const putBack = (id: string, isBack: boolean) => {
+    rowMoves(id);
+    setBack((now) => {
+      const next = new Set(now);
+      if (isBack) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
   const restore = ({ kind, id, name }: Gone) => {
     putBack(id, true);
     const withdraw = toast({
@@ -122,7 +128,7 @@ export function Deleted() {
         </Card>
       )}
       {ready && rows.length > 0 && (
-        <ul className={styles.list}>
+        <ul ref={list} className={styles.list}>
           {rows.map((row) => (
             <li key={row.id}>
               <Card className={styles.row}>

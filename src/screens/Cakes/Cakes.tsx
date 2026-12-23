@@ -14,6 +14,7 @@ import { FilterRow } from '../../ui/Chip';
 import { useOpened, type Moves } from '../../ui/opened';
 import { Name } from '../../ui/Name';
 import { Page } from '../../ui/Page';
+import { useRows } from '../../ui/rows';
 import { SearchField } from '../../ui/SearchField';
 import { useKeptText } from '../../ui/useKeptText';
 import { Keep } from '../Cake/Keep';
@@ -52,6 +53,8 @@ export function Cakes() {
   const ofType = filter === 'all' ? cakes : cakes.filter((cake) => cake.type === filter);
   const found = text === '' ? ofType : searchByName(ofType, text);
 
+  const rows = useRows<HTMLUListElement>([...unfinished.fresh, ...found].map(({ id }) => id));
+
   const empty = cakes.length === 0 && unfinished.fresh.length === 0;
   const search = searching && <SearchField label="Find a cake" value={query} onChange={setQuery} />;
   const filters = types.length > 1 && (
@@ -69,7 +72,7 @@ export function Cakes() {
     >
       {unfinished.ready && empty && <Empty />}
       {unfinished.ready && !empty && (
-        <CardList>
+        <CardList ref={rows}>
           {/* Never saved: first, whatever she looks for. */}
           {unfinished.fresh.map((cake) => (
             <CardRow

@@ -1,7 +1,7 @@
 // How things move, in Chromium and in WebKit: what runs is read from the browser itself, never
 // guessed from waiting. The rules are in docs of the owner's workspace; the times are in tokens.css.
 import type { Locator, Page } from '@playwright/test';
-import { expect, test } from './session';
+import { arrived, expect, seed, test } from './session';
 
 const PARTS = `http://localhost:${Number(process.env.E2E_PORT ?? 5174) + 1}`;
 
@@ -43,7 +43,8 @@ async function hold(page: Page) {
     const effect = animation.effect as KeyframeEffect;
     const { duration, delay } = effect.getTiming();
     return {
-      name: (animation as CSSAnimation).animationName ?? (animation as CSSTransition).transitionProperty ?? animation.id,
+      name: (animation as CSSAnimation).animationName ?? (animation as CSSTransition).transitionProperty
+        ?? (effect.target?.closest('main') ? 'row' : 'script'),
       pseudo: effect.pseudoElement ?? '', target: effect.target?.getAttribute('class') ?? '',
       duration: Number(duration), delay: Number(delay),
       moves: !effect.getKeyframes().every(({ transform }) => still(transform)),
@@ -503,4 +504,101 @@ test('a long press on a card selects nothing and opens no preview', async ({ pag
   // Only Safari on a phone has this one, so here it is read from the style sheet.
   const rules = await page.evaluate(() => [...document.querySelectorAll('style')].map(({ textContent }) => textContent).join(''));
   expect(rules).toMatch(/button, a\[href\], summary\) \{[^}]*-webkit-touch-callout: none/);
+});
+
+test.describe('lists', () => {
+  const rows = (page: Page) => page.getByRole('main').getByRole('listitem');
+  const open = (page: Page, name: string) => rows(page).filter({ hasText: name }).getByRole('button');
+  /** It is used in a cake, so Fofa asks. Before the last tap, `ready`. */
+  const remove = async (page: Page, name: string, ready = async () => {}) => {
+    await open(page, name).tap();
+    await arrived(page);
+    await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).tap();
+    const asks = page.getByRole('dialog', { name: /^Delete/ });
+    await expect(asks).toBeVisible();
+    await arrived(page);
+    await ready();
+    await asks.getByRole('button', { name: 'Delete', exact: true }).tap();
+  };
+  /** The rows that travel, and those that fade. */
+  const ofRows = (all: Running[]) => ({
+    travel: all.filter(({ moves, name }) => moves && name === 'row'),
+    fade: all.filter(({ moves, name }) => !moves && name === 'row'),
+  });
+
+  test('a deleted ingredient fades, the others close up, and Undo opens the place again', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await page.goto('/pantry');
+    await expect(open(page, 'Flour')).toBeVisible();
+    const count = await rows(page).count();
+    const next = rows(page).nth(3);
+    const [name, place] = [await next.textContent(), await box(next)];
+    const flour = await box(rows(page).nth(2));
+    await expect(rows(page).nth(2)).toContainText('Flour');
+    await remove(page, 'Flour');
+    await expect(rows(page)).toHaveCount(count - 1);
+    await arrived(page);
+    await expect(rows(page).nth(2)).toHaveText(name!);
+    expect((await box(rows(page).nth(2))).y).toBeCloseTo(flour.y, 0);
+
+    let movement = await hold(page);
+    await button(page, 'Undo').tap();
+    let { travel, fade } = ofRows(await movement.begun(({ name: called }) => called === 'row'));
+    expect(new Set(travel.map(({ duration }) => duration))).toEqual(new Set([200]));
+    expect(fade.map(({ duration }) => duration)).toEqual([100]);
+    // They begin where they were.
+    expect((await box(rows(page).nth(3))).y).toBeCloseTo(flour.y, 0);
+    await movement.go();
+    await expect.poll(async () => (await box(rows(page).nth(3))).y).toBeCloseTo(place.y, 0);
+
+    // And away again. In the middle of it, one that has gone can't be pressed or heard.
+    await remove(page, 'Flour', async () => { movement = await hold(page); });
+    ({ travel, fade } = ofRows(await movement.begun(({ name: called }) => called === 'row')));
+    expect(travel.length).toBeGreaterThan(2);
+    expect(fade.map(({ duration }) => duration)).toEqual([100]);
+    await expect(rows(page)).toHaveCount(count - 1);
+    await movement.go();
+    await expect(page.locator('main li')).toHaveCount(count - 1);
+  });
+
+  test('searching, filters and another device move nothing', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await page.goto('/pantry');
+    await expect(open(page, 'Flour')).toBeVisible();
+    const movement = await hold(page);
+    const find = page.getByRole('searchbox');
+    if (await find.count() > 0) {
+      await find.fill('flour');
+      await expect(rows(page)).toHaveCount(1);
+      await find.fill('');
+    }
+    const count = await rows(page).count();
+    const { error } = await client.from('ingredients').update({ deleted_at: new Date().toISOString() }).ilike('name', 'Flour%');
+    if (error) throw error;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+    await expect(rows(page)).toHaveCount(count - 1);
+    expect(ofRows(await movement.held())).toEqual({ travel: [], fade: [] });
+    await movement.go();
+  });
+
+  test('a row of the recipe goes, and what is below follows', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await page.goto('/');
+    await card(page, 'Basque cheesecake').tap();
+    await page.getByRole('link', { name: 'Edit recipe' }).tap();
+    const line = page.locator('[data-row]');
+    await expect(line.first()).toBeVisible();
+    await arrived(page);
+    const count = await line.count();
+    await line.first().getByRole('button').first().tap();
+    const movement = await hold(page);
+    const search = page.getByRole('combobox').or(page.getByRole('searchbox')).first();
+    const before = await box(search);
+    await page.getByRole('button', { name: /^Remove/ }).tap();
+    await movement.begun(({ name }) => name === 'row');
+    expect((await box(search)).y).toBeCloseTo(before.y, 0);
+    await expect(line).toHaveCount(count - 1);
+    await movement.go();
+    await expect.poll(async () => before.y - (await box(search)).y).toBeGreaterThan(60);
+  });
 });
