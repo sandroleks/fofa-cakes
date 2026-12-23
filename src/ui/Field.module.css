@@ -19,6 +19,15 @@
 /* Something to read, not to fill in: no fill, and a thin line. */
 .field :where(input:not([type='file'], [type='checkbox'], [type='radio']), textarea):where(:read-only) { border: 1.5px solid var(--line); background: transparent; }
 .field :where(input:not([type='file'], [type='checkbox'], [type='radio']), textarea):where(:read-only):focus { border-color: var(--muted); }
+/*
+ * An iPhone makes a date field wider than its place: it adds the padding to the width, whatever
+ * the page says, for as long as the field has the phone's own look. It also centres the date, and
+ * gives an empty field no line. (Only iOS knows `-webkit-touch-callout`.)
+ */
+@supports (-webkit-touch-callout: none) {
+  .field input[type='date'] { min-width: 0; max-width: 100%; appearance: none; }
+  .field input[type='date']::-webkit-date-and-time-value { min-height: 1lh; margin: 0; text-align: left; }
+}
 .invalid :where(input, select, textarea) { border-color: var(--lose); background: var(--page); }
 .hint { color: var(--muted); font-size: 15px; }
 .error { color: var(--lose); font-size: 15px; font-weight: 600; }

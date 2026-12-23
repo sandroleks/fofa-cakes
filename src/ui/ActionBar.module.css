@@ -2,7 +2,7 @@
   position: fixed;
   z-index: 1;
   right: 0;
-  bottom: 0;
+  bottom: var(--under);
   left: 0;
   min-height: calc(var(--nav-height) + env(safe-area-inset-bottom));
   padding: 14px 16px calc(20px + env(safe-area-inset-bottom));

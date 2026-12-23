@@ -5,6 +5,7 @@ import type { MenuFields } from '../../data/store';
 import type { ShownCake } from '../../domain/types';
 import { Button } from '../../ui/Button';
 import { Field } from '../../ui/Field';
+import { useGrowing } from '../../ui/growing';
 import { Sheet } from '../../ui/Sheet';
 import { MOST_DESCRIPTION, MOST_WEIGHT, usedRoom } from './fitPoster';
 import styles from './MenuDetails.module.css';
@@ -41,6 +42,7 @@ export function MenuDetails({ name, from, start, locked, onType, onSave, onSame,
   const [tried, setTried] = useState(false);
   const weight = useRef<HTMLInputElement>(null);
   const description = useRef<HTMLTextAreaElement>(null);
+  useGrowing(description, text.description);
 
   const changedIn = (now: MenuText) => (Object.keys(MOST) as Key[]).filter((key) => now[key].trim() !== from[key].trim());
   const changed = changedIn(text);

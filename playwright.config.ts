@@ -13,6 +13,9 @@ const harness = port + 10;
 // One folder per port, so that two runs side by side don't overwrite each other's.
 const out = `node_modules/.fofa-e2e-${port}`;
 
+// E2E_ENGINE=webkit runs every test of the phone in Safari's engine.
+const engine = process.env.E2E_ENGINE === 'webkit' ? { browserName: 'webkit' as const } : {};
+
 export default defineConfig({
   testDir: 'tests/e2e',
   // Every test makes its own account, so they can run side by side.
@@ -21,8 +24,11 @@ export default defineConfig({
   // No service worker may answer in place of the server or the test.
   use: { baseURL: origin, serviceWorkers: 'block' },
   projects: [
-    { name: 'phone', testIgnore: ['artwork.spec.ts'], use: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } },
+    { name: 'phone', testIgnore: ['artwork.spec.ts'], use: { ...engine, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } },
     { name: 'small', testIgnore: ['artwork.spec.ts', 'parts.spec.ts', 'feel.spec.ts'], use: { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true } },
+    // Safari's engine, for the parts where the two differ. It has no keyboard on the screen, and not the
+    // iPhone's own date fields: safari.spec.ts imitates those.
+    { name: 'iphone', testMatch: ['safari.spec.ts', 'parts.spec.ts', 'ingredient-form.spec.ts', 'edit-cake.spec.ts'], use: { browserName: 'webkit', viewport: { width: 440, height: 956 }, hasTouch: true, isMobile: true } },
     { name: 'computer', testIgnore: ['artwork.spec.ts', 'parts.spec.ts', 'feel.spec.ts'], use: { viewport: { width: 1280, height: 800 } } },
   ],
   webServer: [

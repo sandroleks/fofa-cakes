@@ -3,7 +3,7 @@
   position: fixed;
   z-index: 1;
   right: 12px;
-  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom) + 8px);
+  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom) + 8px + var(--under));
   left: 12px;
   display: flex;
   flex-direction: column;

@@ -13,30 +13,16 @@
 // counts as a keyboard too. A computer's window never does.
 
 import { useSyncExternalStore } from 'react';
+import { followSeen, keyboardOpen } from './seen';
 
 /** Inputs that bring up no keyboard. */
 const NO_KEYBOARD = new Set([
   'button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit',
 ]);
-/** Less than this can be the browser's own bars coming and going, in px. */
-const KEYBOARD = 150;
 /** The longest it stays away once she has left the field, in ms. */
 const WAIT = 1000;
 /** After a finger lifts, the browser still has its click to deliver, in ms. */
 const TAP = 300;
-/** The most that has been visible at each width: the screen without a keyboard. */
-const tallest = new Map<number, number>();
-
-function keyboardOpen(): boolean {
-  const view = window.visualViewport;
-  if (!view) return false;
-  // Times the scale, so that zooming in with two fingers doesn't count.
-  const height = view.height * view.scale;
-  const most = Math.max(height, tallest.get(window.innerWidth) ?? 0);
-  tallest.set(window.innerWidth, most);
-  return most - height > KEYBOARD && window.matchMedia('(pointer: coarse)').matches;
-}
-
 function takesText(element: Element | null): boolean {
   if (element instanceof HTMLTextAreaElement) return true;
   if (element instanceof HTMLInputElement) return !NO_KEYBOARD.has(element.type);
@@ -103,6 +89,7 @@ function stopWaiting() {
 }
 
 function update() {
+  followSeen();
   const open = keyboardOpen();
   const inField = takesText(document.activeElement);
   const was = away;

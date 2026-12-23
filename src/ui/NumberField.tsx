@@ -37,13 +37,15 @@ function keepInSight(field: HTMLInputElement, together: HTMLElement | null): () 
   const screen = window.visualViewport;
   if (!screen) return () => {};
   const reveal = () => {
+    // Safari's address, over what is visible (seen.ts).
+    const pill = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--pill')) || 0;
     if (!together) {
       field.scrollIntoView({ block: 'nearest' });
       return;
     }
     const top = (document.querySelector('[data-bar]')?.getBoundingClientRect().bottom ?? 0) + 6;
     const above = field.parentElement!.getBoundingClientRect().top - top;
-    const below = together.getBoundingClientRect().bottom + 8 - screen.height;
+    const below = together.getBoundingClientRect().bottom + 8 - (screen.offsetTop + screen.height - pill);
     // Down until both fit, but never so far that the field itself goes; or up to the field.
     if (below > 0) window.scrollBy(0, Math.min(below, above));
     else if (above < 0) window.scrollBy(0, above);

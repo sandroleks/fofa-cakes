@@ -100,6 +100,16 @@ function inThousands(typed: Typed, stored: Stored): Typed {
   return { ...typed, dotted: '', mine: { ...typed.mine, amount } };
 }
 
+/**
+ * She was adding one she turns out to have: what she paid and the package, as her changes to that
+ * one. Not a package from the name that she hasn't seen.
+ */
+export function asChangeOf(typed: Typed, twin: Ingredient): Typed {
+  const { price, amount, unit } = typed.mine;
+  const hers = Object.entries({ price, ...(!isUnseen(typed) && { amount, unit }) }).filter(([, value]) => value !== null && value !== undefined);
+  return inThousands({ ...begin(Object.fromEntries(hers), twin), dotted: typed.dotted }, twin);
+}
+
 /** Takes the package from the name, unless she has filled it in, and takes back what no longer fits. */
 export function withPackage(typed: Typed, stored: Stored): Typed {
   const { mine, before, wrong, fromName } = typed;

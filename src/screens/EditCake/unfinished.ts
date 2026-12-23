@@ -1,7 +1,8 @@
 // Which of the drafts on this phone hold something she would lose. Only rules.
 import { isUnsaved, type Draft } from '../../data/drafts';
-import { sameCake } from '../../domain/recipe';
-import type { Cake, Settings } from '../../domain/types';
+import { sameCake, sameRecipe } from '../../domain/recipe';
+import type { Cake, Settings, ShownCake } from '../../domain/types';
+import { madeFrom, recipeOn } from '../../domain/versions';
 
 /**
  * The drafts that hold something she would lose, each version once. A save that failed leaves the
@@ -27,3 +28,27 @@ export function unfinishedOnly(drafts: readonly Draft[], cakes: readonly Cake[],
 export const twins = (draft: Draft, drafts: readonly Draft[]): Draft[] =>
   drafts.filter((other) => other === draft
     || (other.source !== 'price' && other.cake.id === draft.cake.id && sameCake(other.cake, draft.cake)));
+
+/** The drafts that go with a cake she deleted `at` that time. What she has typed since stays. */
+export const goneWith = (drafts: readonly Draft[], at: string): Draft[] => drafts.filter(({ changedAt }) => changedAt <= at);
+
+/** Which of those come back with Undo: not where she has begun a newer one since. `now`: the drafts on the phone. */
+export const comeBack = (gone: readonly Draft[], now: readonly Draft[]): Draft[] =>
+  gone.filter(({ cake, source }) => !now.some((other) => other.source === source && other.cake.id === cake.id));
+
+/**
+ * Undo has brought a cake back. Deleting and restoring gave it a new version, so her drafts of
+ * `deleted`, the cake as she saw it then, go on from that one: saving them would otherwise ask her
+ * about a change that nobody made. But only when it is still that cake. If another device had
+ * changed it, they stay what they were made from, and saving one asks her. Returns those that
+ * change. `now`: the drafts on the phone.
+ */
+export function draftsBack(gone: readonly Draft[], now: readonly Draft[], deleted: ShownCake, restored: Cake): Draft[] {
+  if (!sameCake(restored, deleted)) return [];
+  return gone.flatMap((draft) => {
+    const { cake, base, source } = draft;
+    const untouched = now.some((other) => other.source === source && sameCake(other.cake, cake));
+    if (!untouched || cake.version !== deleted.version || (base && !sameRecipe(base, deleted))) return [];
+    return [{ ...draft, cake: madeFrom(recipeOn(cake, restored), cake.after), ...(base && { base: restored }) }];
+  });
+}

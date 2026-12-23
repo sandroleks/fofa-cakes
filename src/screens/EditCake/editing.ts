@@ -2,9 +2,10 @@
 import type { Draft } from '../../data/drafts';
 import type { Cake, CakeLine, CakeType, Ingredient, ShownCake, Unit } from '../../domain/types';
 import { eur, numberText } from '../../domain/format';
-import { sameCake } from '../../domain/recipe';
+import { sameCake, sameRecipe } from '../../domain/recipe';
 import { inPantry } from '../../domain/search';
 import { compatible, toBase } from '../../domain/units';
+import { recipeOn } from '../../domain/versions';
 import { cakeDrawing } from '../../drawings/choose';
 import type { TakenBack } from './opening';
 
@@ -105,21 +106,14 @@ export function typeFromName(name: string): CakeType | null {
   return ['tiramisu', 'pudim'].includes(drawing) || /mousse$/i.test(drawing) ? 'dessert' : null;
 }
 
-/** What this form shows. The rest of a cake is changed on other screens. */
-const SHOWN = ['name', 'type', 'tinCm', 'box', 'energy', 'delivery', 'labourHours', 'markup', 'lines'] as const satisfies (keyof Cake)[];
-const shownOf = (cake: Cake) => Object.fromEntries(SHOWN.map((field) => [field, cake[field]])) as Pick<Cake, (typeof SHOWN)[number]>;
-
 /**
  * Her edit on top of the cake as it is stored now, when only what this form doesn't show has
  * changed since she began, such as the price: there is nothing to ask about then. Null when the
  * recipe has changed too, or when nobody knows what she began with.
  */
 export function onStored(mine: Cake, began: Cake | undefined, stored: ShownCake): ShownCake | null {
-  return began && sameCake(hersOn(began, stored), stored) ? hersOn(mine, stored) : null;
+  return began && sameRecipe(began, stored) ? recipeOn(mine, stored) : null;
 }
-
-/** Her recipe over another device's: what this form doesn't show, such as the price, stays theirs. */
-export const hersOn = (mine: Cake, theirs: ShownCake): ShownCake => ({ ...theirs, ...shownOf(mine) });
 
 const count = ({ lines }: Cake) => `${lines.length} ingredient${lines.length === 1 ? '' : 's'}`;
 /** What tells one version from another, the most telling first. */

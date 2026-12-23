@@ -15,7 +15,7 @@ const SAVE = '**/rest/v1/rpc/save_cake';
 
 const h1 = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const nameField = (page: Page) => page.getByLabel('Cake name');
+const nameField = (page: Page) => page.getByRole('textbox', { name: 'Cake', exact: true });
 const search = (page: Page) => page.getByRole('combobox', { name: 'Add an ingredient' });
 const options = (page: Page) => page.getByRole('option');
 const rows = (page: Page) => page.getByRole('list', { name: 'Recipe' }).getByRole('listitem');
@@ -254,7 +254,45 @@ test.describe('on every size', () => {
 
 test.describe('on a phone', () => {
   test.beforeEach(({}, info) => {
-    test.skip(info.project.name !== 'phone', 'behaviour, not layout');
+    test.skip(!['phone', 'iphone'].includes(info.project.name), 'behaviour, not layout');
+  });
+
+  test('the best match stays the one that Enter picks, wherever her finger was last', async ({ her: { page, client } }) => {
+    const chosen = page.getByRole('option', { selected: true });
+    await seed(client, 'sample');
+    // The page moves up to show the whole list, so another option each time lies where she has tapped.
+    for (const height of [640, 700, 760, 800, 860]) {
+      await page.setViewportSize({ width: 440, height });
+      await openNew(page);
+      // A text that is left there comes back with the recipe.
+      await search(page).fill('');
+      await search(page).tap();
+      await page.keyboard.type('ma', { delay: 60 });
+      await expect(chosen).toContainText('Mascarpone');
+      await page.waitForTimeout(300);
+      await expect(chosen, String(height)).toContainText('Mascarpone');
+    }
+    await page.keyboard.press('Enter');
+    await expect(rows(page)).toHaveCount(1);
+    await expect(rows(page).first()).toContainText('Mascarpone');
+  });
+
+  test('one she turns out to have goes into the recipe, with what she has just paid for it', async ({ her: { page, client } }) => {
+    await openNew(page, client);
+    await search(page).tap();
+    await page.keyboard.type('Farine');
+    await page.getByRole('option', { name: 'Add “Farine” to the pantry' }).tap();
+    const form = page.getByRole('dialog');
+    await form.getByRole('textbox', { name: 'Ingredient', exact: true }).fill(FLOUR);
+    await form.getByLabel('What did you pay?').fill('0,99');
+    await form.getByRole('button', { name: 'Change it' }).tap();
+    await expect(form.getByRole('heading')).toHaveText('Edit ingredient');
+    await page.waitForTimeout(400);
+    await form.getByRole('button', { name: 'Save', exact: true }).tap();
+    await expect(form).toHaveCount(0);
+    await expect(amountOf(page, FLOUR)).toBeFocused();
+    await expect(rows(page)).toHaveCount(1);
+    await expect.poll(async () => (await loadWorkspace(client)).ingredients.filter(({ name }) => name === FLOUR)).toMatchObject([{ price: 0.99, amount: 1, unit: 'kg' }]);
   });
 
   test('something new goes into the pantry and the recipe without leaving', async ({ her: { page, client } }) => {
@@ -264,7 +302,7 @@ test.describe('on a phone', () => {
     await page.keyboard.type('Lemons');
     await page.getByRole('option', { name: 'Add “Lemons” to the pantry' }).tap();
     const form = page.getByRole('dialog');
-    await expect(form.getByLabel('Name')).toHaveValue('Lemons');
+    await expect(form.getByRole('textbox', { name: 'Ingredient', exact: true })).toHaveValue('Lemons');
     await form.getByLabel('What did you pay?').fill('1,99');
     await form.getByLabel('Package').fill('500');
     await form.getByRole('combobox', { name: 'Unit' }).selectOption('g');
@@ -331,7 +369,7 @@ test.describe('on a phone', () => {
     await form.getByRole('button', { name: 'Close' }).tap();
     await expect(page.getByText('Lemons wasn’t saved')).toBeVisible();
     await undo(page).tap();
-    await expect(form.getByLabel('Name')).toHaveValue('Lemons');
+    await expect(form.getByRole('textbox', { name: 'Ingredient', exact: true })).toHaveValue('Lemons');
     await expect(form.getByLabel('What did you pay?')).toHaveValue('1,99');
   });
 
@@ -638,6 +676,32 @@ test.describe('on a phone', () => {
     expect(await stored(client, 'New name')).toMatchObject({ myPrice: 70 });
   });
 
+  test('a price she takes back while the recipe is open stays taken back, also when she saves twice on a bad line', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await elsewhere(client, { myPrice: 65 });
+    await page.goto('/');
+    await page.getByRole('main').getByRole('link').filter({ hasText: CAKE }).click();
+    const price = page.getByLabel('What will you charge?');
+    await price.fill('70');
+    await price.press('Enter');
+    await expect.poll(async () => (await stored(client)).myPrice).toBe(70);
+    await page.getByRole('link', { name: 'Edit recipe' }).click();
+    await nameField(page).fill('First');
+    await undo(page).tap();
+    await expect.poll(async () => (await stored(client)).myPrice).toBe(65);
+
+    await page.route(SAVE, (route) => route.abort());
+    await save(page).tap();
+    await expect(button(page, 'Try again')).toBeVisible();
+    await nameField(page).fill('First and more');
+    await button(page, 'Try again').tap();
+    await expect(button(page, 'Try again')).toBeEnabled();
+    await page.unroute(SAVE);
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect.poll(async () => (await loadWorkspace(client)).cakes.map(({ name, myPrice }) => [name, myPrice])).toEqual([['First and more', 65]]);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
   test('a price from another device stays too, when she saves the recipe', async ({ her: { page, client } }) => {
     await openEdit(page, client);
     await nameField(page).fill('New name');
@@ -772,9 +836,9 @@ test.describe('on a phone', () => {
     const form = page.getByRole('dialog', { name: 'Add ingredient' });
     await form.getByLabel('What did you pay?').fill('3');
     // The hint about the size is there as soon as the name is empty.
-    await form.getByLabel('Name').fill('');
+    await form.getByRole('textbox', { name: 'Ingredient', exact: true }).fill('');
     await expect(form.getByText('End with the size, like “Farinha 1 kg”.')).toBeVisible();
-    await form.getByLabel('Name').fill('Canela 40 g');
+    await form.getByRole('textbox', { name: 'Ingredient', exact: true }).fill('Canela 40 g');
     await form.getByLabel('Package').focus();
     await form.getByRole('button', { name: 'Save', exact: true }).tap();
     await page.keyboard.type('5');
@@ -1309,8 +1373,10 @@ test.describe('on a phone', () => {
     expect((await loadWorkspace(client)).cakes.map(({ name }) => name)).toEqual([CAKE, 'Evening cake', 'Second cake']);
   });
 
-  test('on a small phone with the keyboard: the row she added, the search and four matches', async ({ her: { page, client } }) => {
-    await entering(page, client, [360, 640]);
+  test('on a small phone with the keyboard: the row she added, the search and four matches', async ({ her: { page, client }, browserName }) => {
+    // Safari's address needs some of an iPhone's screen.
+    const height = browserName === 'webkit' ? 380 : 340;
+    await entering(page, client, [360, height + 300]);
     await page.keyboard.type('a');
     await expect(options(page).nth(3)).toBeVisible();
     await expect.poll(async () => {
@@ -1318,7 +1384,7 @@ test.describe('on a phone', () => {
       const last = (await rows(page).last().boundingBox())!;
       const fourth = (await options(page).nth(3).boundingBox())!;
       const total = (await totals(page).boundingBox())!;
-      return [last.y >= bar.y + bar.height, fourth.y + fourth.height <= total.y, total.y + total.height <= 340];
+      return [last.y >= bar.y + bar.height, fourth.y + fourth.height <= total.y, total.y + total.height <= height];
     }).toEqual([true, true, true]);
     await expect(totals(page)).toContainText('Suggested price');
   });

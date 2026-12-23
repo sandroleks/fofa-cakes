@@ -1,7 +1,6 @@
 import { X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Link, Route, Switch, useLocation } from 'wouter';
-import { supabase } from '../data/client';
 import { draftsFor } from '../data/drafts';
 import {
   StoreProvider, useAccount, useConnection, useProblems, useSave, useSaveState, useSignOut, useWho, useWorkspace,
@@ -10,6 +9,7 @@ import {
 import { PriceQuestions } from '../screens/Cake/PriceQuestions';
 import { PricesProvider, usePrices } from '../screens/Cake/prices';
 import { Cakes } from '../screens/Cakes/Cakes';
+import { SignIn } from '../screens/SignIn/SignIn';
 import { showDraft } from '../screens/EditCake/opening';
 import { dropLastLetters } from '../screens/EditCake/useDraft';
 import { forgetRestore } from '../screens/Settings/restoring';
@@ -25,7 +25,7 @@ import { useInField } from '../ui/typing';
 import styles from './App.module.css';
 import { keepCopy, returnToPlace, update, useNewVersion } from './newVersion';
 import { Cake, Deleted, EditCake, loadTheRest, Menu, Pantry, RestoreAgain, Settings } from './parts';
-import { noteReturn, takeReturn } from './returning';
+import { takeReturn } from './returning';
 import { hasSignInError, removeSignInError } from './signInError';
 import status from './Status.module.css';
 
@@ -39,7 +39,7 @@ export function App({ probe, timing }: { probe?: ReactNode; timing?: Timing }) {
   }, [signInError]);
 
   if (who.kind === 'loading') return <Loading />;
-  if (who.kind === 'signed-out') return <SignIn returnedError={signInError} />;
+  if (who.kind === 'signed-out') return <Welcome returnedError={signInError} />;
   return (
     <StoreProvider who={who} timing={timing} fallback={(view) => <NotYet view={view} />}>
       <PricesProvider>
@@ -67,24 +67,10 @@ function Loading({ children }: { children?: ReactNode }) {
   return slow ? <Gate><p>Loading…</p>{children}</Gate> : <div className={styles.start} />;
 }
 
-function SignIn({ returnedError }: { returnedError: boolean }) {
-  const [problem, setProblem] = useState(returnedError ? 'Couldn’t sign you in. Try again.' : '');
-  // Before Google takes her away. Afterwards the app goes on from there.
-  useEffect(noteReturn, []);
+/** The sign-in page. On a first visit the rest of Fofa comes while she is at Google. */
+function Welcome({ returnedError }: { returnedError: boolean }) {
   useEffect(afterStart, []);
-  const signIn = async () => {
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: window.location.origin },
-    });
-    setProblem(error ? 'Couldn’t open Google sign-in. Try again.' : '');
-  };
-  return (
-    <Gate>
-      <Button full onClick={signIn}>Sign in with Google</Button>
-      {problem && <p role="alert" className={styles.problem}>{problem}</p>}
-    </Gate>
-  );
+  return <SignIn returnedError={returnedError} />;
 }
 
 /** What the first screen didn't need: the other screens, and then the copy for starting without a connection. */

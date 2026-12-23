@@ -1,6 +1,7 @@
 import type { IngredientLookup } from './cost';
 import { bareCake, type Cake, type CakeLine, type Settings, type ShownCake, type Unit } from './types';
 import { compatible } from './units';
+import { asNew, recipeOn } from './versions';
 
 /** A cake that has never been saved, with her usual costs filled in. */
 export function newCake(id: string, settings: Settings): Cake {
@@ -20,7 +21,7 @@ export function copyName(name: string, taken: readonly string[]): string {
 }
 
 export function duplicateCake(cake: Cake, id: string, taken: readonly string[]): Cake {
-  return { ...bareCake(cake), id, legacyId: null, name: copyName(cake.name, taken), onMenu: false, version: 0 };
+  return { ...asNew(cake, id), name: copyName(cake.name, taken), onMenu: false };
 }
 
 /** Rounds to what a kitchen scale shows, but never rounds a real amount to nothing. */
@@ -101,6 +102,9 @@ export function sameCake(a: Cake, b: Cake): boolean {
   return (Object.keys(x) as (keyof typeof x)[]).every((key) =>
     key === 'lines' ? sameLines(a.lines, b.lines) : equal(x[key], y[key]));
 }
+
+/** The same recipe, whatever has become of the price and the menu. */
+export const sameRecipe = (a: Cake, b: Cake): boolean => sameCake(recipeOn(a, b), b);
 
 function sameLines(a: readonly CakeLine[], b: readonly CakeLine[]): boolean {
   return a.length === b.length && a.every((line, index) => {
