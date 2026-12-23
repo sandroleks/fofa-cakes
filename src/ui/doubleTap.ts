@@ -39,7 +39,9 @@ function ignore(event: MouseEvent) {
 window.addEventListener('mousedown', ignore, true);
 window.addEventListener('click', ignore, true);
 window.addEventListener('pointerdown', onDown, true);
-window.addEventListener('keydown', () => { last = null; }, true);
+// Whoever has typed in between isn't tapping twice.
+window.addEventListener('keydown', forgetTap, true);
+window.addEventListener('input', forgetTap, true);
 
 /** She went back with the phone's own button or gesture. The next tap is a new one, wherever it is. */
 export function forgetTap(): void {

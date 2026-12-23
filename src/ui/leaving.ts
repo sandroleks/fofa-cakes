@@ -53,12 +53,26 @@ function show(dialog: Element, parent: Element | null, { scrolled, parts, seen }
   (parent?.isConnected ? parent : document.body).append(picture);
   picture.showPopover();
   for (const [element, top, left] of scrolled) element.scrollTo({ top, left, behavior: 'instant' });
+  // Another panel opens in the same moment: the shade between them stays as it is.
+  const next = [...document.querySelectorAll('dialog[open] [data-part="shade"]')].flatMap((shade) => shade.getAnimations())
+    .filter(({ currentTime }) => Number(currentTime) < 34);
+  next.forEach((animation) => animation.finish());
+  if (next.length > 0) picture.querySelector('[data-part="shade"]')?.remove();
+  // If the screen changes as well, the two go on over it (base.css). A name may be there only once.
+  document.querySelectorAll('[data-leaving] [data-part]').forEach((part) => {
+    (part as HTMLElement).style.viewTransitionName = picture.contains(part) && !part.matches('button') ? `leaving-${part.getAttribute('data-part')}` : 'none';
+  });
   const moves = [...parts].filter(([element]) => picture.contains(element)).map(([element, { transform, opacity }]) => {
     // From where it is, also when she closes it before it has risen.
     Object.assign((element as HTMLElement).style, { animation: 'none', transition: 'none', transform, opacity });
     return move(element);
   });
   void Promise.allSettled(moves.map(({ finished }) => finished)).then(() => picture.remove());
+}
+
+/** The screen under them has changed, and has taken them along. */
+export function dropPictures(): void {
+  document.querySelectorAll('[popover][data-leaving]').forEach((picture) => picture.remove());
 }
 
 /**

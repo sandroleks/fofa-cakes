@@ -54,6 +54,11 @@ html[data-direction='forward'] { --move: var(--time-page); }
 ::view-transition-group(.cover-picture), ::view-transition-group(.cover-title), ::view-transition-group(cover-bar),
 ::view-transition-group(actions), ::view-transition-group(nav) { z-index: 3; }
 ::view-transition-group(toast), ::view-transition-group(toast-top) { z-index: 4; }
+/* A panel that closes while the screen changes (leaving.ts): over everything, on its way down. */
+::view-transition-group(leaving-shade), ::view-transition-group(leaving-panel), ::view-transition-group(leaving-picture) { z-index: 5; }
+html[data-direction]::view-transition-old(leaving-shade):only-child, html[data-direction]::view-transition-old(leaving-picture):only-child { animation: fade-out var(--move) var(--ease) both; }
+html[data-direction]::view-transition-old(leaving-panel):only-child { animation: go-down var(--move) var(--ease) both; }
+@keyframes go-down { to { transform: translateY(100%); } }
 /* The same on both screens: the picture and its colour are there all the time, and only change their size. */
 ::view-transition-old(.cover-tint), ::view-transition-old(.cover-picture),
 ::view-transition-new(.cover-tint), ::view-transition-new(.cover-picture) { animation-duration: calc(var(--move) * 0.65); animation-delay: calc(var(--move) * 0.15); }

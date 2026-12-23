@@ -12,6 +12,7 @@ import { useCallback, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { useLocation } from 'wouter';
 import { forgetTap, ignoreDoubleTap } from './doubleTap';
+import { dropPictures } from './leaving';
 
 interface Entry {
   /** There is an earlier screen of this app to go back to. */
@@ -100,6 +101,7 @@ function draw(direction: Direction, { moved = false, again = false } = {}) {
   if (direction !== 'none' && !moved && typeof document.startViewTransition === 'function') {
     document.documentElement.dataset.direction = sideways ? 'sideways' : direction;
     const transition = document.startViewTransition(() => {
+      dropPictures();
       flushSync(show);
       window.scrollTo(0, top);
     });

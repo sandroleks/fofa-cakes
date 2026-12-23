@@ -694,6 +694,33 @@ test.describe('panels', () => {
     await movement.go();
   });
 
+  test('from one panel to the next the shade stays, and the first leaves under no second one', async ({ page }) => {
+    await open(page);
+    const movement = await hold(page);
+    await button(page, 'Next sheet').tap();
+    const all = (await movement.begun(isPanel)).filter(isPanel);
+    expect(all.map(({ target, duration }) => [target.includes('panel') ? 'panel' : 'shade', duration]).sort()).toEqual([['panel', 200], ['panel', 400]]);
+    await expect(shade(page)).toHaveCount(1);
+    expect(await opacity(shade(page))).toBe(1);
+    await expect(picture(page, 'shade')).toHaveCount(0);
+    await movement.go();
+    await expect(page.getByLabel('Note')).toBeFocused();
+  });
+
+  test('closed while the screen changes, it goes down over the new one', async ({ page }) => {
+    await open(page);
+    const movement = await hold(page);
+    await button(page, 'Close and leave').tap();
+    const all = await movement.begun(ofScreens);
+    const ofPicture = all.filter(({ pseudo }) => /-(old|new)\(leaving-/.test(pseudo));
+    expect(ofPicture.map(({ pseudo, name, duration }) => [pseudo, name, duration]).sort()).toEqual([
+      ['::view-transition-old(leaving-panel)', 'go-down', 300], ['::view-transition-old(leaving-shade)', 'fade-out', 300],
+    ]);
+    await expect(h1(page, 'Done')).toBeVisible();
+    await expect(page.locator('[popover]')).toHaveCount(0);
+    await movement.go();
+  });
+
   test('the shade follows the finger, and past a quarter the panel goes on from there', async ({ page }) => {
     await open(page);
     const place = await box(panel(page));
