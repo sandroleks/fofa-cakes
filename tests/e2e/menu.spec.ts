@@ -51,6 +51,8 @@ const SIX: Row[] = [
 async function open(page: Page) {
   await page.goto('/menu');
   await expect(page.getByRole('heading', { level: 1, name: 'Menu' })).toBeVisible();
+  // The head stands before her cakes do, over grey cards or none.
+  await expect(main(page).locator('li, h2').first()).toBeVisible();
 }
 
 /** Notes every text that is drawn on a canvas, and the day is always the same. */
