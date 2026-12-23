@@ -10,6 +10,7 @@ import { CakePicture } from '../../ui/CakePicture';
 import { Card } from '../../ui/Card';
 import { Page } from '../../ui/Page';
 import { useNewsRead, useToast } from '../../ui/Toast';
+import { useWide } from '../../ui/wide';
 import styles from './EditCake.module.css';
 import { Editor } from './Editor';
 import { isNewer } from './editing';
@@ -26,6 +27,7 @@ export function EditCake({ id: known }: { id?: string }) {
   const save = useSave();
   const toast = useToast();
   const newsRead = useNewsRead();
+  const wide = useWide();
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [id, setId] = useState(() => known ?? editingId() ?? crypto.randomUUID());
   /** For a new cake when `id` is taken. */
@@ -100,7 +102,7 @@ export function EditCake({ id: known }: { id?: string }) {
   const back = known === undefined ? '/' : `/cakes/${known}`;
   if (decision.kind === 'wait') {
     // For a moment, in the shape of the form.
-    return <Page title={title} cancel={back} pink edge actions={<Button disabled>Save</Button>} />;
+    return <Page title={title} cancel={back} pink edge wide={wide} actions={<Button disabled>Save</Button>} />;
   }
   if (decision.kind === 'offer') {
     const { draft, older } = decision;
@@ -119,7 +121,7 @@ export function EditCake({ id: known }: { id?: string }) {
       toast({ text: 'Changes discarded', about: cake.id, undo: () => reopen(cake, { base: draft.base }) });
     };
     return (
-      <Page title={title} back={back} pink edge>
+      <Page title={title} back={back} pink edge wide={wide}>
         <Offer
           draft={draft} older={older} onContinue={() => begin(goOnWith(draft, situation))} onDiscard={discard}
           onAnother={known === undefined ? () => begin(emptyStart(crypto.randomUUID(), settings)) : undefined}
@@ -135,7 +137,7 @@ export function EditCake({ id: known }: { id?: string }) {
     );
   }
   return (
-    <Page title={title} back={back} pink edge>
+    <Page title={title} back={back} pink edge wide={wide}>
       <Card large className={styles.offer}>
         <CakePicture cake={decision.cake ?? { name: '', type: 'cake' }} size={150} />
         <p>{known === undefined ? 'You can add a cake as soon as you’re online again.' : 'You can edit this recipe as soon as you’re online again.'}</p>

@@ -14,6 +14,7 @@ import { rowMoves, useRows } from '../../ui/rows';
 import { useToast } from '../../ui/Toast';
 import { useTyping } from '../../ui/typing';
 import { useKeptText } from '../../ui/useKeptText';
+import { useWide } from '../../ui/wide';
 import { IngredientForm } from '../Pantry/IngredientForm';
 import { useReopened } from '../Pantry/unfinished';
 import { CakeCosts, COSTS, useCostFields } from './CakeCosts';
@@ -52,6 +53,8 @@ export function Editor({ start: opened, unsaved, onOpen }: {
   const { canSave } = useAccount();
   const toast = useToast();
   const typing = useTyping();
+  /** The costs stand beside the recipe, open, and what it comes to under them. */
+  const wide = useWide();
   const editing = useRecipe(start);
   const { recipe: { cake, keys }, latest, change, dirty } = editing;
   const saving = useSaving(start, editing);
@@ -223,6 +226,13 @@ export function Editor({ start: opened, unsaved, onOpen }: {
     submit();
   };
 
+  const totals = (
+    <Totals
+      ingredients={cost.ingredients} suggested={suggested} aside={wide}
+      message={refused || (editing.kept ? undefined : 'This phone can’t keep your changes. Save before you close Fofa.')}
+    />
+  );
+
   return (
     <div onKeyDownCapture={onKeyDown}>
       <Page
@@ -231,6 +241,7 @@ export function Editor({ start: opened, unsaved, onOpen }: {
         onCancel={saving.cancel}
         pink
         edge
+        wide={wide}
         actions={(
           <Button busy={busy && 'Saving…'} disabled={!canSave} aria-keyshortcuts="Control+Enter" onClick={submit}
             // The field she is in keeps the focus, so what it shows on leaving doesn't move the button.
@@ -240,111 +251,114 @@ export function Editor({ start: opened, unsaved, onOpen }: {
         )}
       >
         <div className={styles.form}>
-          <Card large className={styles.about}>
-            <Field label="Cake" error={errorOf('name')}>
-              {(fieldId, describedBy) => (
-                <input
-                  ref={nameField} id={fieldId} type="text"
-                  aria-describedby={describedBy} aria-invalid={errorOf('name') ? true : undefined}
-                  autoComplete="off" autoCapitalize="sentences" spellCheck={false} enterKeyHint="next"
-                  value={cake.name}
-                  onChange={(event) => {
-                    const name = event.target.value;
-                    set({ name, ...(!chosenType && { type: typeFromName(name) ?? 'cake' }) });
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) tinField.current?.focus();
-                  }}
+          <div className={styles.recipe}>
+            <Card large className={styles.about}>
+              <Field label="Cake" error={errorOf('name')}>
+                {(fieldId, describedBy) => (
+                  <input
+                    ref={nameField} id={fieldId} type="text"
+                    aria-describedby={describedBy} aria-invalid={errorOf('name') ? true : undefined}
+                    autoComplete="off" autoCapitalize="sentences" spellCheck={false} enterKeyHint="next"
+                    value={cake.name}
+                    onChange={(event) => {
+                      const name = event.target.value;
+                      set({ name, ...(!chosenType && { type: typeFromName(name) ?? 'cake' }) });
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && !event.nativeEvent.isComposing) tinField.current?.focus();
+                    }}
+                  />
+                )}
+              </Field>
+              <Segments label="Type" options={TYPES} value={cake.type}
+                onChange={(type) => { setChosenType(true); set({ type }); }} />
+              <div className={styles.sizes}>
+                <NumberField
+                  ref={tinField} label="Tin size" unit="cm" enterKeyHint="next"
+                  value={orEmpty(cake.tinCm)} error={otherErrors.tinCm}
+                  onChange={(value, valid) => set({ tinCm: valid ? value : NOT_A_NUMBER })}
+                  onEnter={() => hoursField.current?.focus()}
+                  onBlur={() => show('tinCm')}
                 />
+                {/* Most of what a cake costs is her time, so it is asked here and not among the usual costs. */}
+                <NumberField
+                  ref={hoursField} label="Your hours" unit="h" enterKeyHint="next"
+                  value={orEmpty(cake.labourHours)} error={otherErrors.labourHours}
+                  onChange={(value) => set({ labourHours: value ?? NOT_A_NUMBER })}
+                  onKeyDown={onlyHere}
+                  onEnter={toSearch}
+                  onBlur={() => show('labourHours')}
+                />
+              </div>
+            </Card>
+
+            <section aria-labelledby="ingredients" className={styles.ingredients}>
+              <h2 id="ingredients">Ingredients</h2>
+              {keys.length > 0 && (
+                <ul ref={list} className={styles.rows} aria-label="Recipe">
+                  {cake.lines.map((line, index) => {
+                    const key = keys[index]!;
+                    const item = line.ingredientId === null ? undefined : ingredient(line.ingredientId);
+                    /** Added from here, and refused by the database. */
+                    const refusedItem = homeless.find((one) => one.id === line.ingredientId);
+                    const isOpen = open?.key === key;
+                    return (
+                      <RecipeRow
+                        key={key} line={line} item={item ?? refusedItem} missing={refusedItem !== undefined} cost={cost.lines[index]!}
+                        open={isOpen} next={isOpen && open.toSearch} amount={amountField}
+                        error={shown.has(key) ? errors.rows[index] : undefined}
+                        onOpen={() => openRow(key)}
+                        onReady={() => { adding.current = false; }}
+                        onChange={(fields) => change((now) => setLine(now, key, fields))}
+                        onEnter={() => doneWith(key)}
+                        onLeave={(next) => {
+                          if (adding.current) return;
+                          show(key);
+                          if (next !== searchField.current) leave(next);
+                        }}
+                        onRemove={() => remove(key, (item ?? refusedItem)?.name ?? 'Unknown ingredient')}
+                        onPantry={setForm}
+                        onChoose={() => {
+                          filling.current = key;
+                          toSearch();
+                        }}
+                      />
+                    );
+                  })}
+                </ul>
               )}
-            </Field>
-            <Segments label="Type" options={TYPES} value={cake.type}
-              onChange={(type) => { setChosenType(true); set({ type }); }} />
-            <div className={styles.sizes}>
-              <NumberField
-                ref={tinField} label="Tin size" unit="cm" enterKeyHint="next"
-                value={orEmpty(cake.tinCm)} error={otherErrors.tinCm}
-                onChange={(value, valid) => set({ tinCm: valid ? value : NOT_A_NUMBER })}
-                onEnter={() => hoursField.current?.focus()}
-                onBlur={() => show('tinCm')}
+              <IngredientSearch
+                ingredients={ingredients} cakes={cakes} lines={cake.lines} field={searchField}
+                error={errorOf('lines')}
+                // Only the first time: that she needn't leave for what the pantry doesn't have.
+                hint={keys.length === 0 && ingredients.every(({ deletedAt }) => deletedAt !== null)
+                  && 'Type a name, like “flour”. What isn’t in your pantry yet you add right here.'}
+                query={query} onQuery={(text) => { setQuery(text); setAsked(false); }}
+                asked={asked}
+                onPick={pick}
+                onAdd={(name) => setForm({ name: capital(name) })}
+                onFocus={() => {
+                  entering.current = true;
+                  if (!adding.current) setOpen(null);
+                }}
+                onLeave={leave}
               />
-              {/* Most of what a cake costs is her time, so it is asked here and not among the usual costs. */}
-              <NumberField
-                ref={hoursField} label="Your hours" unit="h" enterKeyHint="next"
-                value={orEmpty(cake.labourHours)} error={otherErrors.labourHours}
-                onChange={(value) => set({ labourHours: value ?? NOT_A_NUMBER })}
-                onKeyDown={onlyHere}
-                onEnter={toSearch}
-                onBlur={() => show('labourHours')}
-              />
-            </div>
-          </Card>
+            </section>
+          </div>
 
-          <section aria-labelledby="ingredients" className={styles.ingredients}>
-            <h2 id="ingredients">Ingredients</h2>
-            {keys.length > 0 && (
-              <ul ref={list} className={styles.rows} aria-label="Recipe">
-                {cake.lines.map((line, index) => {
-                  const key = keys[index]!;
-                  const item = line.ingredientId === null ? undefined : ingredient(line.ingredientId);
-                  /** Added from here, and refused by the database. */
-                  const refusedItem = homeless.find((one) => one.id === line.ingredientId);
-                  const isOpen = open?.key === key;
-                  return (
-                    <RecipeRow
-                      key={key} line={line} item={item ?? refusedItem} missing={refusedItem !== undefined} cost={cost.lines[index]!}
-                      open={isOpen} next={isOpen && open.toSearch} amount={amountField}
-                      error={shown.has(key) ? errors.rows[index] : undefined}
-                      onOpen={() => openRow(key)}
-                      onReady={() => { adding.current = false; }}
-                      onChange={(fields) => change((now) => setLine(now, key, fields))}
-                      onEnter={() => doneWith(key)}
-                      onLeave={(next) => {
-                        if (adding.current) return;
-                        show(key);
-                        if (next !== searchField.current) leave(next);
-                      }}
-                      onRemove={() => remove(key, (item ?? refusedItem)?.name ?? 'Unknown ingredient')}
-                      onPantry={setForm}
-                      onChoose={() => {
-                        filling.current = key;
-                        toSearch();
-                      }}
-                    />
-                  );
-                })}
-              </ul>
-            )}
-            <IngredientSearch
-              ingredients={ingredients} cakes={cakes} lines={cake.lines} field={searchField}
-              error={errorOf('lines')}
-              // Only the first time: that she needn't leave for what the pantry doesn't have.
-              hint={keys.length === 0 && ingredients.every(({ deletedAt }) => deletedAt !== null)
-                && 'Type a name, like “flour”. What isn’t in your pantry yet you add right here.'}
-              query={query} onQuery={(text) => { setQuery(text); setAsked(false); }}
-              asked={asked}
-              onPick={pick}
-              onAdd={(name) => setForm({ name: capital(name) })}
-              onFocus={() => {
-                entering.current = true;
-                if (!adding.current) setOpen(null);
-              }}
-              onLeave={leave}
+          {/* A field she has been in stays open when the window gets narrower. */}
+          <div className={styles.costs} onFocus={() => { if (wide) setCostsOpen(true); }}>
+            <CakeCosts
+              cake={cake} open={costsOpen || wide} always={wide} errors={otherErrors} fields={costFields}
+              onToggle={() => setCostsOpen(!costsOpen)} onChange={set} onLeave={show}
             />
-          </section>
-
-          <CakeCosts
-            cake={cake} open={costsOpen} errors={otherErrors} fields={costFields}
-            onToggle={() => setCostsOpen(!costsOpen)} onChange={set} onLeave={show}
-          />
+            {wide && totals}
+          </div>
           {/* Room to bring the search up to the top while the keyboard takes half of the screen. */}
           {typing && <div className={styles.room} />}
         </div>
       </Page>
-      <Totals
-        ingredients={cost.ingredients} suggested={suggested}
-        message={refused || (editing.kept ? undefined : 'This phone can’t keep your changes. Save before you close Fofa.')}
-      />
+      {!wide && totals}
       {form && (
         <IngredientForm
           start={form}

@@ -60,12 +60,13 @@
   }
 }
 
-.room { display: none; }
-@media (min-width: 1024px) {
-  /* There the navigation stays, and a name may be on the screen only once. */
-  .bar { left: var(--side); view-transition-name: actions; }
-  .room { display: block; height: calc(var(--nav-height) + 24px); }
-}
+/* On a computer: a panel under the costs, one amount under the other. */
+.bar.aside { position: static; border-radius: var(--radius-card); box-shadow: none; view-transition-name: none; }
+.bar.aside .amounts { flex-direction: column; align-items: stretch; gap: 6px; min-height: 0; padding: 16px 20px; }
+.bar.aside .amounts > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; }
+.bar.aside .amounts dd { margin-left: auto; }
+.bar.aside .message { padding: 16px 20px 0; }
+.bar.aside:not([data-known]) { border: 0; box-shadow: var(--shadow-card); }
 
 /* Very large text: each amount beside its label, and with the keyboard open only the one that counts. */
 @media (max-width: 260px) {

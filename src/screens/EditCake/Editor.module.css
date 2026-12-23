@@ -1,5 +1,16 @@
 .form { display: flex; flex-direction: column; gap: 24px; margin: 0 -4px; }
 
+.recipe, .costs { display: contents; }
+@media (min-width: 1024px) {
+  .form { display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
+  .recipe { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+  .costs { display: flex; flex-direction: column; gap: 16px; }
+}
+/* Beside the recipe all along, however long that gets, where all of it fits on the screen. */
+@media (min-width: 1024px) and (min-height: 520px) {
+  .costs { position: sticky; top: calc(76px + var(--above)); }
+}
+
 .about { display: flex; flex-direction: column; gap: 18px; }
 .sizes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
 

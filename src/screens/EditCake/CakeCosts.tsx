@@ -26,9 +26,11 @@ export function useCostFields(): CostFields {
   };
 }
 
-export function CakeCosts({ cake, open, errors, fields, onToggle, onChange, onLeave }: {
+export function CakeCosts({ cake, open, always, errors, fields, onToggle, onChange, onLeave }: {
   cake: Cake;
   open: boolean;
+  /** There is room for all of it: a card of its own, and nothing to open. */
+  always: boolean;
   errors: Partial<Record<keyof Cake, string>>;
   fields: CostFields;
   onToggle: () => void;
@@ -43,15 +45,17 @@ export function CakeCosts({ cake, open, errors, fields, onToggle, onChange, onLe
   ].join(', ');
 
   return (
-    <section>
+    <section className={always ? styles.always : undefined}>
       <h2 className={styles.heading}>
-        <button type="button" className={styles.head} aria-expanded={open} aria-controls="cake-costs" onClick={onToggle}>
-          <span className={styles.text}>
-            Costs for this cake{' '}
-            <span className={styles.summary}>{summary}</span>
-          </span>
-          <ChevronDown aria-hidden size={20} strokeWidth={2} className={styles.arrow} />
-        </button>
+        {always ? 'Costs for this cake' : (
+          <button type="button" className={styles.head} aria-expanded={open} aria-controls="cake-costs" onClick={onToggle}>
+            <span className={styles.text}>
+              Costs for this cake{' '}
+              <span className={styles.summary}>{summary}</span>
+            </span>
+            <ChevronDown aria-hidden size={20} strokeWidth={2} className={styles.arrow} />
+          </button>
+        )}
       </h2>
       {/* Only hidden, so that text that isn't a number yet stays in its field. */}
       <div id="cake-costs" hidden={!open} className={styles.fields}>

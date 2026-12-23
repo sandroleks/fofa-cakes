@@ -31,3 +31,7 @@
 }
 .fields[hidden] { display: none; }
 .fields > * { min-width: 0; }
+
+.always { padding: 20px; border-radius: var(--radius-large); background: var(--page); box-shadow: var(--shadow-card); }
+.always .heading { font-size: 20px; font-weight: 700; line-height: 1.2; }
+.always .fields { margin-top: 16px; padding: 0; background: none; box-shadow: none; }
