@@ -9,11 +9,11 @@
   position: sticky;
   z-index: 1;
   /* Some of the space above the row scrolls away. */
-  top: calc(var(--above) - 4px);
+  top: -4px;
   padding: calc(14px + env(safe-area-inset-top)) var(--gutter) 4px;
   background: var(--ground);
 }
-.bar.sub { top: var(--above); padding-top: calc(10px + env(safe-area-inset-top)); }
+.bar.sub { top: 0; padding-top: calc(10px + env(safe-area-inset-top)); }
 /*
  * The bar is up: as much room under its buttons as over them. Painted below the
  * bar rather than added to it, so nothing on the page moves.
@@ -28,6 +28,13 @@
   background: inherit;
   box-shadow: 0 1px 0 var(--line);
 }
+/*
+ * While she types under a keyboard that lies over the page (seen.ts), nothing may stay on the screen:
+ * on an iPhone nobody can say where its top is. The bar is a part of the page then, at its top, and
+ * goes with it. It has the same place and room as before, so nothing else moves.
+ */
+:root[data-over] .bar { position: relative; top: 0; }
+:root[data-over] .bar[data-collapsed]::after { content: none; }
 /* The row is 44 px high, and so are the actions in it. */
 .bar .actions :is(button, a) { min-height: var(--tap); }
 /* A button that stays on screen needs no scrolling to be reached. */
@@ -87,7 +94,7 @@
 /* A small phone with the keyboard open: the bar is only as high as its buttons. */
 @media (max-width: 1023.98px) {
   @container style(--low: 1) {
-    .bar.sub[data-cover] { padding-top: calc(2px + env(safe-area-inset-top)); padding-bottom: 2px; }
-    .bar.sub[data-cover]::after { height: 0; }
+    :root:not([data-over]) .bar.sub[data-cover] { padding-top: calc(2px + env(safe-area-inset-top)); padding-bottom: 2px; }
+    :root:not([data-over]) .bar.sub[data-cover]::after { height: 0; }
   }
 }

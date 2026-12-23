@@ -23,21 +23,26 @@ export async function imitateSafari(page: Page, { standalone = false } = {}): Pr
   });
   await page.addInitScript(({ standalone }) => {
     const real = window.visualViewport!;
+    // What is so, and what Safari says about it. The two differ on iOS 26.
     const keyboard = { height: 0, offset: 0 };
-    const fake = new EventTarget() as EventTarget & { set(height: number, offset: number): void };
+    let says = { height: 0, offset: 0 };
+    const fake = new EventTarget() as EventTarget & { set(so: typeof keyboard, says: typeof keyboard, quiet: boolean): void; so: typeof keyboard };
+    fake.so = keyboard;
     Object.defineProperties(fake, {
-      height: { get: () => real.height - keyboard.height },
+      height: { get: () => real.height - says.height },
       width: { get: () => real.width },
       scale: { get: () => real.scale },
-      offsetTop: { get: () => keyboard.offset },
+      offsetTop: { get: () => says.offset },
       offsetLeft: { get: () => 0 },
-      pageTop: { get: () => window.scrollY + keyboard.offset },
+      pageTop: { get: () => window.scrollY + says.offset },
       pageLeft: { get: () => 0 },
     });
-    fake.set = (height, offset) => {
-      const moved = keyboard.offset !== offset;
-      const resized = keyboard.height !== height;
-      Object.assign(keyboard, { height, offset });
+    fake.set = (so, told, quiet) => {
+      const moved = says.offset !== told.offset;
+      const resized = says.height !== told.height;
+      Object.assign(keyboard, so);
+      says = told;
+      if (quiet) return;
       if (resized) fake.dispatchEvent(new Event('resize'));
       if (moved) fake.dispatchEvent(new Event('scroll'));
     };
@@ -45,7 +50,8 @@ export async function imitateSafari(page: Page, { standalone = false } = {}): Pr
     Object.defineProperty(window, 'visualViewport', { value: fake });
     Object.defineProperty(navigator, 'standalone', { value: standalone });
     const { supports } = CSS;
-    CSS.supports = (...what: string[]) => what[0] !== 'field-sizing' && (supports as (...all: string[]) => boolean).apply(CSS, what);
+    CSS.supports = (...what: string[]) => what[0] === '-webkit-touch-callout'
+      || (what[0] !== 'field-sizing' && (supports as (...all: string[]) => boolean).apply(CSS, what));
     // On the prototype, so that it looks as if it had never been there.
     delete (HTMLSelectElement.prototype as { showPicker?: unknown }).showPicker;
     delete (HTMLInputElement.prototype as { showPicker?: unknown }).showPicker;
@@ -63,17 +69,16 @@ export async function imitateSafari(page: Page, { standalone = false } = {}): Pr
   }, { standalone });
 }
 
-/** The keyboard opens: `height` of the page is covered, and Safari pushes the page up by `offset`. */
-export async function keyboard(page: Page, height: number, offset = 0): Promise<void> {
-  await page.evaluate(({ height, offset }) => {
-    (window.visualViewport as unknown as { set(height: number, offset: number): void }).set(height, offset);
-  }, { height, offset });
+/**
+ * The keyboard opens: `height` of the page is covered, and Safari pushes the page up by `offset`.
+ * `says`: what Safari tells instead, where it is wrong. `quiet`: it tells nobody that it has changed.
+ */
+export async function keyboard(
+  page: Page, height: number, offset = 0, { says = {}, quiet = false }: { says?: { height?: number; offset?: number }; quiet?: boolean } = {},
+): Promise<void> {
+  await page.evaluate(({ so, says, quiet }) => {
+    (window.visualViewport as unknown as { set(so: object, says: object, quiet: boolean): void }).set(so, says, quiet);
+  }, { so: { height, offset }, says: { height, offset, ...says }, quiet });
   // As long as anything may take to follow.
   await page.waitForTimeout(250);
 }
-
-/** The part of the page that can be seen, as `getBoundingClientRect` counts. */
-export const seen = (page: Page) => page.evaluate(() => {
-  const { offsetTop, height } = window.visualViewport!;
-  return { top: offsetTop, bottom: offsetTop + height };
-});

@@ -4,8 +4,7 @@
   right: 0;
   bottom: 0;
   left: 0;
-  /* Its colour goes on behind a keyboard that lies over the page. */
-  padding-bottom: calc(env(safe-area-inset-bottom) + var(--under));
+  padding-bottom: env(safe-area-inset-bottom);
   border-radius: 26px 26px 0 0;
   background: var(--text);
   color: var(--page);
@@ -46,6 +45,15 @@
 .bar[data-typing] dt { font-size: 14px; }
 .bar[data-typing] dd { line-height: 26px; }
 .bar[data-typing] .suggested dd { font-size: clamp(14px, 50cqi / var(--letters) * 1.75, 25px); }
+
+.save { display: none; }
+/*
+ * The keyboard lies over the page (seen.ts): a card at the end of the recipe, so that it can't lie over
+ * anything. Only empty room comes below it, so nothing she sees moves. The matches of the search lie over it.
+ */
+:root[data-over] .bar:not(.aside) { position: relative; z-index: 0; margin: 0 16px; padding: 0; border: 0; border-radius: var(--radius-large); box-shadow: var(--shadow-card); }
+:root[data-over] .bar:not(.aside) .amounts { padding: 14px 20px; }
+:root[data-over] .save { display: grid; max-width: var(--column); margin: 0 auto; padding: 0 16px 16px; }
 
 /* On a small phone: one line. */
 @media (max-width: 1023.98px) {

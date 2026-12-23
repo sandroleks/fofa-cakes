@@ -7,8 +7,7 @@
   height: 100%;
   max-height: 100%;
   margin: 0;
-  /* Only the part that can be seen, also above a keyboard that lies over the page. */
-  padding: var(--above) 0 var(--under);
+  padding: 0;
   /* How high that is decides how compact everything inside is. */
   container-type: size;
   border: 0;
@@ -30,6 +29,18 @@
   pointer-events: none;
   animation: fade var(--time-panel) var(--ease);
 }
+/*
+ * iOS 26 gives the strip behind the clock the colour of what is fixed at the upper edge of the page, if
+ * that is as wide as the page, higher than 10 px, and lower than the page (WebKit, LocalFrameView::
+ * fixedContainerEdges). So the shade's upper edge is a piece of its own, and the strip gets as dark.
+ */
+.strip { display: none; }
+@supports (-webkit-touch-callout: none) {
+  .shade { background: linear-gradient(transparent 12px, var(--backdrop) 12px); }
+  .strip { display: block; position: fixed; top: 0; right: 0; left: 0; height: 12px; background: var(--backdrop); }
+  /* Nothing else may lie there. */
+  .sheet:is([open], [data-leaving]) > :first-child { margin-top: 12px; min-height: calc(76px + env(safe-area-inset-top)); }
+}
 @keyframes fade { from { opacity: 0; } }
 
 /* Below the room for a toast, at the bottom of what is left. */
@@ -44,8 +55,6 @@
   background: var(--page);
   animation: rise var(--time-panel) var(--ease);
 }
-/* It goes on behind the keyboard, which lets some of it through. */
-.panel::after { content: ''; position: absolute; top: 100%; right: 0; left: 0; height: var(--under); background: inherit; }
 @keyframes rise { from { transform: translateY(100%); } }
 
 /* Drag this part down to close. */
@@ -120,7 +129,6 @@
 }
 /* And with the keyboard open as well, everything scrolls together. */
 @container (max-width: 260px) and (max-height: 480px) {
-  .panel::after { content: none; }
   .panel { overflow: auto; }
   .body { flex: none; overflow: visible; }
 }
@@ -128,7 +136,6 @@
 @media (min-width: 700px) {
   /* As much room below as the toast's above, so the panel sits in the middle. */
   .sheet:is([open], [data-leaving])::after { content: ''; flex: none; height: 88px; }
-  .panel::after { content: none; }
   .panel { width: 480px; margin-bottom: auto; border-radius: var(--radius); }
   .body { padding-bottom: var(--gutter); }
   /* A centred panel isn't dragged. */
@@ -138,6 +145,17 @@
   .shade { animation-duration: var(--time-small); }
 }
 @keyframes appear { from { opacity: 0; transform: translateY(16px); } }
+
+/*
+ * She types in it, and the keyboard lies over the page (seen.ts): nobody can say how much of the screen
+ * is left. So the panel takes all of it, down to the lower edge, and scrolls as a whole: the buttons
+ * come after the last field, and lie over none. The room after them is higher than any keyboard, so
+ * that they can be brought above it.
+ */
+.panel[data-over] { flex: 1; margin: 0; overflow: hidden auto; overscroll-behavior: contain; }
+.panel[data-over]::after { content: ''; flex: none; height: max(60vh, 320px); }
+.panel[data-over] > .body { flex: none; overflow: visible; }
+.panel[data-over] > .footer { border-top: 0; }
 
 /* Nothing travels: it is there, and only fades. */
 @media (prefers-reduced-motion: reduce) {

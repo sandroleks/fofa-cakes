@@ -1,6 +1,6 @@
 // What Safari on an iPhone does differently, imitated: see safari.ts.
 import type { Page } from '@playwright/test';
-import { imitateSafari, keyboard, seen } from './safari';
+import { imitateSafari, keyboard } from './safari';
 import { arrived, expect, seed, test } from './session';
 
 test.beforeEach(({}, info) => test.skip(!['phone', 'iphone'].includes(info.project.name), 'an iPhone'));
@@ -52,114 +52,59 @@ test.describe('nothing slides sideways', () => {
   });
 });
 
-/** The parts of a panel that must stay in sight, and the field in use. */
-const partsOf = async (page: Page) => page.evaluate(() => {
-  const at = (element: Element | null | undefined) => {
-    const { top, bottom } = element!.getBoundingClientRect();
-    return { top, bottom };
-  };
-  const panel = document.querySelector('dialog[open] [data-panel]')!;
-  return {
-    handle: at(panel.querySelector('[data-handle]')),
-    title: at(panel.querySelector('h2')),
-    close: at(panel.querySelector('[aria-label=Close]')),
-    field: at(document.activeElement),
-    body: at(panel.querySelector('[data-body]')),
-    buttons: at(panel.querySelector('[data-body] + *')?.lastElementChild),
-  };
-});
-/** The room Safari's address pill needs above the keyboard's bar. */
-const PILL = 38;
-
-test.describe('a panel follows the part of the screen that is left', () => {
-  const open = async (page: Page) => {
-    await page.goto('/pantry');
-    await button(page, 'Add ingredient').first().tap();
-    await expect(dialog(page)).toBeVisible();
-    await arrived(page);
-  };
-
-  for (const [phone, size, covered, moved] of [
-    ['a large iPhone', { width: 440, height: 894 }, 409, 60],
-    ['a large iPhone whose page stayed where it was', { width: 440, height: 894 }, 409, 0],
-    ['an iPhone SE', { width: 375, height: 548 }, 260, 120],
-  ] as const) {
-    test(`on ${phone}`, async ({ her: { page } }) => {
-      await page.setViewportSize(size);
-      await imitateSafari(page);
-      await open(page);
-      const before = await partsOf(page);
-      await keyboard(page, covered, moved);
-      const { top, bottom } = await seen(page);
-      const { handle, title, close, field, body, buttons } = await partsOf(page);
-      for (const part of [handle, title, close, buttons]) expect(part.top).toBeGreaterThanOrEqual(top);
-      expect(buttons.bottom).toBeLessThanOrEqual(bottom - PILL);
-      expect(title.bottom).toBeLessThanOrEqual(body.top + 1);
-      expect(field.top).toBeGreaterThanOrEqual(body.top);
-      expect(field.bottom).toBeLessThanOrEqual(body.bottom);
-
-      // The last field too, once she is in it.
-      await page.getByLabel('Shop or brand').focus();
-      await page.waitForTimeout(100);
-      const last = await partsOf(page);
-      expect(last.field.top).toBeGreaterThanOrEqual(last.body.top);
-      expect(last.field.bottom).toBeLessThanOrEqual(last.body.bottom);
-
-      // iOS 26 sometimes leaves a few points over when the keyboard has gone.
-      await page.getByRole('textbox').first().focus();
-      await keyboard(page, 24, 24);
-      expect(await partsOf(page)).toEqual(before);
+test('on Android nothing of all this happens, also if the keyboard is told of before the page gets smaller', async ({ her: { page, client }, browserName }) => {
+  test.skip(browserName !== 'chromium', 'an Android phone');
+  await page.addInitScript(() => {
+    const real = window.visualViewport!;
+    const fake = Object.assign(new EventTarget(), { less: 0 });
+    Object.defineProperties(fake, {
+      height: { get: () => real.height - fake.less }, width: { get: () => real.width }, scale: { get: () => real.scale }, offsetTop: { get: () => real.offsetTop },
     });
-  }
-
-  test('from the home screen there is no address pill to keep clear of', async ({ her: { page } }) => {
-    await imitateSafari(page, { standalone: true });
-    await open(page);
-    await keyboard(page, 409, 0);
-    const { buttons } = await partsOf(page);
-    const { bottom } = await seen(page);
-    expect(bottom - buttons.bottom).toBeGreaterThanOrEqual(0);
-    expect(bottom - buttons.bottom).toBeLessThan(20);
+    real.addEventListener('resize', () => fake.dispatchEvent(new Event('resize')));
+    Object.defineProperty(window, 'visualViewport', { value: fake });
   });
-
-  test('where the page itself gets smaller, as on Android, nothing is added', async ({ her: { page }, browserName }) => {
-    test.skip(browserName !== 'chromium', 'an Android phone');
-    await open(page);
-    await page.setViewportSize({ width: 440, height: 485 });
-    await page.waitForTimeout(250);
-    const { buttons, handle } = await partsOf(page);
-    expect(handle.top).toBeGreaterThanOrEqual(0);
-    expect(485 - buttons.bottom).toBeLessThan(20);
-    expect(await page.evaluate(() => {
-      const root = getComputedStyle(document.documentElement);
-      return ['--above', '--below', '--pill'].map((name) => parseFloat(root.getPropertyValue(name)));
-    })).toEqual([0, 0, 0]);
-  });
+  await seed(client, 'sample');
+  await page.goto('/cakes/new');
+  const hours = page.getByLabel('Your hours');
+  await hours.waitFor();
+  await hours.focus();
+  const early = (less: number) => page.evaluate((less) => {
+    Object.assign(window.visualViewport!, { less }).dispatchEvent(new Event('resize'));
+  }, less);
+  await early(409);
+  await page.waitForTimeout(50);
+  expect(await page.locator('[data-over]').count()).toBe(0);
+  await early(0);
+  await page.setViewportSize({ width: 440, height: 485 });
+  await page.waitForTimeout(250);
+  expect(await page.locator('[data-over]').count()).toBe(0);
+  // The bar and the totals stay on the screen, and the field between them.
+  const at = await page.evaluate(() => ['[data-bar]', ':focus', '[data-totals]'].map((which) => {
+    const { top, bottom } = document.querySelector(which)!.getBoundingClientRect();
+    return [Math.round(top), Math.round(bottom)] as const;
+  }));
+  expect(at[0]![0]).toBe(0);
+  expect(at[1]![0]).toBeGreaterThanOrEqual(at[0]![1]);
+  expect(at[1]![1]).toBeLessThanOrEqual(at[2]![0]);
+  expect(at[2]![1]).toBe(485);
+  await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(1);
 });
 
-test.describe('the page follows it too', () => {
-  test('the recipe’s totals lie above the keyboard, and the field in use between them and the bar', async ({ her: { page, client } }) => {
-    await imitateSafari(page);
-    await seed(client, 'sample');
-    await page.goto('/cakes/new');
-    const search = page.getByRole('combobox');
-    await search.waitFor();
-    for (const field of [search, page.getByLabel('Your hours')]) {
-      await field.focus();
-      await keyboard(page, 409, 40);
-      const { top, bottom } = await seen(page);
-      const at = await page.evaluate(() => Object.fromEntries(
-        (['[data-bar]', '[data-totals] dl', ':focus'] as const).map((which) => [which, (({ top, bottom }) => ({ top, bottom }))(document.querySelector(which)!.getBoundingClientRect())]),
-      ));
-      expect(at['[data-bar]']!.top).toBeGreaterThanOrEqual(top - 5);
-      expect(at['[data-totals] dl']!.bottom).toBeLessThanOrEqual(bottom - 30);
-      expect(at[':focus']!.top).toBeGreaterThanOrEqual(at['[data-bar]']!.bottom);
-      expect(at[':focus']!.bottom).toBeLessThanOrEqual(at['[data-totals] dl']!.top);
-      await field.blur();
-      await keyboard(page, 0, 0);
-    }
-    expect((await page.locator('[data-totals]').boundingBox())!.y).toBeGreaterThan(700);
+test('where the page itself gets smaller, as on Android, a panel stands above the keyboard as before', async ({ her: { page }, browserName }) => {
+  test.skip(browserName !== 'chromium', 'an Android phone');
+  await page.goto('/pantry');
+  await button(page, 'Add ingredient').first().tap();
+  await arrived(page);
+  await page.setViewportSize({ width: 440, height: 485 });
+  await page.waitForTimeout(250);
+  expect(await page.locator('[data-over]').count()).toBe(0);
+  const { top, buttons } = await page.evaluate(() => {
+    const panel = document.querySelector('dialog[open] [data-panel]')!;
+    return { top: panel.getBoundingClientRect().top, buttons: panel.querySelector('[data-body] + *')!.lastElementChild!.getBoundingClientRect().bottom };
   });
+  expect(top).toBeGreaterThanOrEqual(0);
+  expect(485 - buttons).toBeGreaterThanOrEqual(0);
+  expect(485 - buttons).toBeLessThan(20);
 });
 
 test.describe('what Safari can’t do', () => {
@@ -251,7 +196,6 @@ test('the keyboard comes while the panel rises, and neither makes it jump', asyn
   }));
   const top = () => panel.evaluate((element) => element.getBoundingClientRect().top);
   const before = await top();
-  await page.getByLabel('Field 1').focus();
   // Every movement that begins from here on waits where it begins.
   await page.evaluate(() => {
     const { animate } = Element.prototype;
@@ -261,13 +205,14 @@ test('the keyboard comes while the panel rises, and neither makes it jump', asyn
       return animation;
     };
   });
+  await page.getByLabel('Field 1').focus();
   await keyboard(page, 409, 60);
   expect(Math.abs(await top() - before)).toBeLessThan(2);
   await page.evaluate(() => document.getAnimations().forEach((animation) => animation.finish()));
-  const { bottom, top: edge } = await seen(page);
+  // It fills the screen now.
   const at = (await panel.boundingBox())!;
-  expect(at.y).toBeGreaterThanOrEqual(edge);
-  expect(at.y + at.height).toBeLessThanOrEqual(bottom);
+  expect(at.y).toBeLessThan(130);
+  expect(Math.round(at.y + at.height)).toBe(894);
 });
 
 test('a panel opened by a tap shows no ring around its first button, and one opened by keyboard does', async ({ her: { page, client } }) => {

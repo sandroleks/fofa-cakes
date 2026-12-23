@@ -50,13 +50,15 @@
   --field-height: 56px;
 
   --nav-height: 87px;     /* the bottom navigation, without the safe area */
-  /* What the keyboard leaves out of sight, where the page doesn't get smaller by itself: seen.ts. */
-  --above: 0px;
-  --below: 0px;
-  --pill: 0px;            /* Safari's address, just above the keyboard */
   --low: 0;               /* 1: little is left. See below. */
   --lowest: 0;
-  --under: calc(var(--below) + var(--pill));
+  /*
+   * What lies behind the whole page: `--canvas` above it, the colour of the page's head, and from
+   * `--canvas-top` on `--canvas-rest`. See base.css. CoverPage and the sign-in page have others.
+   */
+  --canvas: var(--pink);
+  --canvas-top: 0px;
+  --canvas-rest: var(--ground);
   --side: 200px;          /* the navigation column from 1024 px */
   --list: clamp(360px, 27vw, 420px); /* the cakes beside the open cake, also from there */
   --pane: 0px;            /* the room they take, for what is fixed to the screen */
@@ -66,7 +68,7 @@
 
 /*
  * Little of the screen is left, as on a small phone with its keyboard open: more compact styles, by
- * `@container style(--low: 1)`. Where the keyboard lies over the page seen.ts says so.
+ * `@container style(--low: 1)`. Not where the keyboard lies over the page: nothing else is on the screen then (seen.ts).
  */
 @media (max-height: 460px) { :root { --low: 1; } }
 @media (max-height: 400px) { :root { --lowest: 1; } }

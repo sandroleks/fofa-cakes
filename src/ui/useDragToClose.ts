@@ -122,7 +122,8 @@ function followContent(content: HTMLElement, drag: Drag): () => void {
     if (!finger || event.touches.length > 1 || drag.busy || !canDrag()) return;
     // A panel or a large picture over this one lies in its content, and sends its touches up here too.
     if (target.closest('dialog') !== content.closest('dialog')) return;
-    if (content.scrollTop > 0 || target.closest(FIELDS)) return;
+    // All of the panel scrolls while she types under an iPhone's keyboard (seen.ts).
+    if (content.scrollTop > 0 || content.parentElement!.scrollTop > 0 || target.closest(FIELDS)) return;
     touch = { id: finger.identifier, x: finger.clientX, y: finger.clientY };
   };
   const move = (event: TouchEvent) => {

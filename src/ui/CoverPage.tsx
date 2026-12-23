@@ -3,7 +3,7 @@
 //
 // Coming from a list, the picture and the title move here from the card she tapped, and
 // back again (see opened.ts).
-import { useContext, useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useContext, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { ActionBar } from './ActionBar';
 import { Card } from './Card';
 import styles from './CoverPage.module.css';
@@ -53,7 +53,7 @@ export function CoverPage({ list, id, title, subtitle, tint, picture, back, acti
   return (
     <>
       <div className={styles.bar} style={solid ? { background: tint } : undefined}
-        data-bar data-solid={solid || undefined} data-collapsed={collapsed || undefined} data-cover={actions ? 'beside' : ''}>
+        data-bar data-head data-solid={solid || undefined} data-collapsed={collapsed || undefined} data-cover={actions ? 'beside' : ''}>
         <div className={`${styles.column} ${styles.row}`}>
           {!beside && <Back href={back} />}
           <TopLinePlace />
@@ -61,7 +61,7 @@ export function CoverPage({ list, id, title, subtitle, tint, picture, back, acti
           {actions}
         </div>
       </div>
-      <header ref={header} className={styles.header} style={{ background: tint, ...moves.tint }} />
+      <header ref={header} data-head className={styles.header} style={{ background: tint, ...moves.tint }} />
       <main className={`${styles.column} ${styles.content}`}>
         <div className={styles.picture}><span style={moves.picture}>{picture}</span></div>
         <Card large className={styles.card}>
@@ -82,13 +82,24 @@ export function CoverPage({ list, id, title, subtitle, tint, picture, back, acti
   );
 }
 
-/** The phone's own bar at the top takes the colour of the header. */
+/**
+ * The phone's own bar at the top takes the colour of the header: Android by the page's theme colour,
+ * iOS 26 by the canvas (base.css), which has that colour as far down as the header here, so that it is
+ * there while screens change as well.
+ */
 function usePhoneColour(header: RefObject<HTMLElement | null>, tint: string) {
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const { style } = document.documentElement;
+    const { backgroundColor, height } = getComputedStyle(header.current!);
+    style.setProperty('--canvas', backgroundColor);
+    style.setProperty('--canvas-top', height);
     const meta = document.querySelector<HTMLMetaElement>('meta[name=theme-color]');
-    if (!meta) return;
-    const before = meta.content;
-    meta.content = getComputedStyle(header.current!).backgroundColor;
-    return () => { meta.content = before; };
+    const before = meta?.content;
+    if (meta) meta.content = backgroundColor;
+    return () => {
+      style.removeProperty('--canvas');
+      style.removeProperty('--canvas-top');
+      if (meta) meta.content = before!;
+    };
   }, [header, tint]);
 }

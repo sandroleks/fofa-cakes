@@ -11,12 +11,11 @@ interface Kept {
   scrolled: [element: Element, top: number, left: number][];
   /** How far each part that `useLeaving` is told about had moved, and how much of it could be seen. */
   parts: Map<Element, { transform: string; opacity: string }>;
-  /** What the keyboard left of the screen: seen.ts takes it back while the picture still moves. */
+  /** How little the keyboard left of the screen: that changes while the picture still moves. */
   seen: [name: string, value: string][];
 }
 
-/** `--under` as well: it is worked out where it is written, at the root, and not again below it. */
-const SEEN = ['--above', '--below', '--pill', '--low', '--lowest', '--under'];
+const SEEN = ['--low', '--lowest'];
 /** Others look for a panel by these, and labels for their fields. */
 const NAMES = ['id', 'for', 'data-panel', 'data-body', 'data-handle', 'data-autofocus', 'data-undo'];
 

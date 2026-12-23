@@ -18,7 +18,10 @@
   border-right: 1px solid var(--line);
   background: var(--ground);
 }
-.both > .open { min-height: 100vh; margin-left: var(--list); }
+/* It stays at the top of the list also while a keyboard lies over the page: it stands in the list, not on the screen. */
+:root[data-over] .both > .list [data-bar] { position: sticky; top: -4px; }
+/* With a ground of its own: behind the page is the colour of a cake's head, for the phone (base.css). */
+.both > .open { min-height: 100vh; margin-left: var(--list); background: var(--ground); }
 
 .nothing {
   display: flex;

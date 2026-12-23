@@ -4,12 +4,14 @@
 .bar {
   position: sticky;
   z-index: 1;
-  top: var(--above);
+  top: 0;
   height: calc(64px + env(safe-area-inset-top));
   margin-bottom: calc(-64px - env(safe-area-inset-top));
   padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
   view-transition-name: cover-bar;
 }
+/* As in Page.module.css. */
+:root[data-over] .bar { position: relative; }
 .bar[data-solid] { box-shadow: 0 1px 0 var(--line); }
 .row { display: flex; align-items: center; gap: 8px; height: var(--tap); }
 .row > button { background: rgb(255 255 255 / 0.7); }

@@ -4,6 +4,7 @@ import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page } from '@playwright/test';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { cutOff, reconnect } from './device';
+import { imitateSafari, keyboard } from './safari';
 import { arrived, expect, seed, test } from './session';
 import { addCakes, button as press, idOf, isNew, priceOf, ready, release, test as onSite, visit } from './site';
 
@@ -912,6 +913,134 @@ test('the first moment stands where her cakes will', async ({ her: { page, clien
     expect(await places(), path).toEqual(before);
     await page.unroute('**/rest/v1/**');
   }
+});
+
+test.describe('an iPad with its keyboard over the page', () => {
+  test.use({ hasTouch: true });
+
+  /** What stays on the screen while the page scrolls and lies over the field she is in. */
+  const over = (page: Page) => page.evaluate(() => {
+    const field = (document.activeElement!.closest('[data-field]') ?? document.activeElement!).getBoundingClientRect();
+    return [...document.querySelectorAll('body *')].filter((element) => {
+      const { position, visibility, opacity } = getComputedStyle(element);
+      if (!['fixed', 'sticky'].includes(position) || visibility === 'hidden' || opacity === '0' || element.contains(document.activeElement)) return false;
+      const { top, bottom, left, right, width, height } = element.getBoundingClientRect();
+      return width > 1 && height > 1 && top < field.bottom && bottom > field.top && left < field.right && right > field.left;
+    }).map((element) => element.outerHTML.slice(0, 90));
+  });
+  const saves = (page: Page) => page.getByRole('button', { name: 'Save', exact: true });
+
+  for (const [width, height, covered] of [[1024, 768, 400], [768, 1024, 330]] as const) {
+    const left = height - covered;
+
+    test(`the recipe at ${width}×${height}: nothing stuck, and Save within reach`, async ({ her: { page, client } }) => {
+      await page.setViewportSize({ width, height });
+      await imitateSafari(page);
+      await open(page, client);
+      await addIngredients(client, 12);
+      const { data: items } = await client.from('ingredients').select('id').like('name', 'Ingredient %');
+      const id = await idOf(client);
+      const { error } = await client.from('cake_ingredients').insert(items!.map((item, index) => ({ cake_id: id, ingredient_id: item.id, amount: 100, unit: 'g', position: 20 + index })));
+      if (error) throw error;
+      await page.goto(`/cakes/${id}/edit`);
+      await expect(page.locator('[data-row]')).toHaveCount(5 + items!.length);
+      const search = page.getByRole('combobox', { name: 'Add an ingredient' });
+      for (const offset of [0, 120]) {
+        await search.scrollIntoViewIfNeeded();
+        await search.focus();
+        await keyboard(page, covered, offset);
+        expect(await over(page)).toEqual([]);
+        // The bar is a part of the page, at its top.
+        expect(await page.locator('[data-bar]').evaluate((bar) => Math.round(bar.getBoundingClientRect().top + window.scrollY))).toBe(0);
+        const field = await box(search);
+        expect(field.y).toBeGreaterThanOrEqual(0);
+        expect(field.y + field.height).toBeLessThan(left);
+        // Not far below the search, and it can be brought above the keyboard.
+        const last = saves(page).last();
+        await expect(last).toBeVisible();
+        expect((await box(last)).y - field.y).toBeLessThan(width >= 1024 ? 120 : 260);
+        await last.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+        const save = await box(last);
+        expect(save.y).toBeGreaterThanOrEqual(0);
+        expect(save.y + save.height).toBeLessThan(left);
+        await search.blur();
+        await keyboard(page, 0);
+        // As before: the bar with Save is up again, and there is only that one.
+        await expect.poll(async () => (await box(page.locator('[data-bar]'))).y).toBe(0);
+        await expect(saves(page).filter({ visible: true })).toHaveCount(1);
+      }
+      // The costs beside it don't change their place or size under her finger.
+      if (width >= 1024) {
+        await page.evaluate(() => window.scrollTo(0, 0));
+        const before = [await box(page.getByLabel('Box')), await box(page.getByRole('region', { name: 'So far' }))];
+        await page.getByLabel('Box').focus();
+        await keyboard(page, covered);
+        expect([await box(page.getByLabel('Box')), await box(page.getByRole('region', { name: 'So far' }))]).toEqual(before);
+        expect(await over(page)).toEqual([]);
+      }
+      await checkPage(page);
+    });
+
+    test(`a cake at ${width}×${height}: the price and “You keep” above the keyboard`, async ({ her: { page, client } }) => {
+      await page.setViewportSize({ width, height });
+      await imitateSafari(page);
+      await open(page, client);
+      await page.goto(`/cakes/${await idOf(client, OTHER)}`);
+      const cards = width >= 1024 ? await box(row(page, OTHER)) : null;
+      await price(page).click();
+      await keyboard(page, covered, 60);
+      expect(await over(page)).toEqual([]);
+      const [field, answer] = [await box(price(page)), await box(keeps(page))];
+      expect(field.y).toBeGreaterThanOrEqual(0);
+      expect(answer.y + answer.height).toBeLessThan(left);
+      if (cards) expect(await box(row(page, OTHER))).toEqual(cards);
+      await price(page).fill('44');
+      await price(page).press('Enter');
+      await keyboard(page, 0);
+      await expect.poll(() => priceOf(client, OTHER)).toBe(44);
+      await expect(undo(page)).toBeInViewport({ ratio: 1 });
+    });
+
+    test(`a panel at ${width}×${height}: every field and Save above the keyboard`, async ({ her: { page, client } }) => {
+      await page.setViewportSize({ width, height });
+      await imitateSafari(page);
+      await open(page, client);
+      await page.goto('/pantry');
+      await page.getByRole('main').getByRole('listitem').filter({ hasText: 'Flour' }).getByRole('button').click();
+      const panel = page.getByRole('dialog');
+      for (const label of ['What did you pay?', 'Shop or brand']) {
+        await panel.getByLabel(label).click();
+        await keyboard(page, covered, 60);
+        const field = await box(panel.getByLabel(label));
+        expect(field.y, label).toBeGreaterThanOrEqual(0);
+        expect(field.y + field.height, label).toBeLessThan(left);
+      }
+      const save = panel.getByRole('button', { name: 'Save', exact: true });
+      await save.evaluate((element) => element.scrollIntoView({ block: 'end' }));
+      await panel.locator('[data-panel]').evaluate((element) => element.scrollTo(0, 9999));
+      const place = await box(save);
+      expect(place.y).toBeGreaterThanOrEqual(0);
+      expect(place.y + place.height).toBeLessThan(left);
+      await checkPage(page);
+    });
+  }
+
+  test('searching the list beside a cake keeps the list and its bar in place', async ({ her: { page, client } }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await imitateSafari(page);
+    await seed(client, 'sample');
+    await addCakes(client, many(30));
+    await page.goto(`/cakes/${await idOf(client)}`);
+    const search = page.getByRole('searchbox', { name: 'Find a cake' });
+    const first = await box(row(page));
+    await search.click();
+    await keyboard(page, 400, 60);
+    expect(await box(row(page))).toEqual(first);
+    await search.fill('number 2');
+    await expect(row(page, 'Cake number 2')).toHaveCount(11);
+    expect(await over(page)).toEqual([]);
+    expect((await box(list(page).locator('[data-bar]'))).y).toBeLessThanOrEqual(0);
+  });
 });
 
 onSite.describe('a new version', () => {

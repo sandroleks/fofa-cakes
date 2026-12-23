@@ -1,11 +1,15 @@
 .page {
   display: flex;
   flex-direction: column;
+  /* An iPhone says wrong heights here, too: what is missing below is white as well, see the next rule. */
   min-height: 100vh;
-  min-height: 100svh;
+  min-height: 100dvh;
   padding-bottom: env(safe-area-inset-bottom);
   background: var(--page);
 }
+
+/* White, as the page itself, however high the screen really is. */
+:root:has([data-signin]) { --canvas-rest: var(--page); overscroll-behavior-y: none; }
 
 /* The arch of her posters, as a shop window. The cakes stand on its sill. It takes the room the words leave. */
 .window {

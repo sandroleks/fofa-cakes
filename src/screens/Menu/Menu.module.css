@@ -67,7 +67,7 @@
   .sides > .aside { grid-area: 1 / 2 / span 2; margin: 6px -4px 0 0; }
 }
 @media (min-width: 1024px) and (min-height: 520px) {
-  .sides > .aside { position: sticky; top: 76px; }
+  :root:not([data-over]) .sides > .aside { position: sticky; top: 76px; }
 }
 .aside { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
 .aside .poster { width: 120px; margin-bottom: 10px; }

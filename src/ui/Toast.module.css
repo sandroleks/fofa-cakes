@@ -3,7 +3,7 @@
   position: fixed;
   z-index: 2;
   right: 12px;
-  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom) + 12px + var(--under));
+  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom) + 12px);
   left: 12px;
   display: flex;
   /* One above the other: the two live regions, of which only one has anything. */
@@ -17,13 +17,20 @@
  * the back button and over the drawing: in the bar's own 64 px, so that it covers nothing else.
  */
 body:has([data-cover]) .place:not(.inSheet) {
-  top: calc(6px + env(safe-area-inset-top) + var(--above));
+  top: calc(6px + env(safe-area-inset-top));
   right: 12px;
   bottom: auto;
   left: 64px;
   align-items: stretch;
   view-transition-name: toast-top;
 }
+/*
+ * She types, and the keyboard lies over the page (seen.ts). In the bar a message is a part of the page
+ * like the bar itself, and goes with it. Elsewhere it isn't seen until she is done. Its time waits, too.
+ */
+:root[data-over] body:has([data-cover]) .place:not(.inSheet) { position: absolute; }
+:root[data-over] body:not(:has([data-cover])) .place:not(.inSheet) { opacity: 0; }
+:root[data-over] body:not(:has([data-cover])) .place:not(.inSheet) .toast { pointer-events: none; }
 /* The app's own line waits under a message. */
 body:has(.place:not(.inSheet) .toast:not([data-over])) [data-line] { visibility: hidden; }
 /* One that has had its time only fills an empty place. */
@@ -51,7 +58,7 @@ body:has([data-cover]) .place:not(.inSheet) .text {
 }
 @media (max-width: 260px) {
   /* There is no free place beside a button with words. */
-  body:has([data-cover='beside'][data-width]) .place:not(.inSheet) { top: calc(68px + env(safe-area-inset-top) + var(--above)); right: 12px; left: 12px; }
+  body:has([data-cover='beside'][data-width]) .place:not(.inSheet) { top: calc(68px + env(safe-area-inset-top)); right: 12px; left: 12px; }
 }
 .place > * { width: 100%; max-width: 480px; }
 /* One that has gone, in the same place, and under the next. */

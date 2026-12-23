@@ -28,7 +28,7 @@ export default defineConfig({
     { name: 'small', testIgnore: ['artwork.spec.ts', 'wide.spec.ts', 'parts.spec.ts', 'feel.spec.ts', 'motion.spec.ts'], use: { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true } },
     // Safari's engine, for the parts where the two differ. It has no keyboard on the screen, and not the
     // iPhone's own date fields: safari.spec.ts imitates those.
-    { name: 'iphone', testMatch: ['install.spec.ts', 'rescue.spec.ts', 'safari.spec.ts', 'motion.spec.ts', 'parts.spec.ts', 'ingredient-form.spec.ts', 'edit-cake.spec.ts'], use: { browserName: 'webkit', viewport: { width: 440, height: 956 }, hasTouch: true, isMobile: true } },
+    { name: 'iphone', testMatch: ['install.spec.ts', 'rescue.spec.ts', 'safari.spec.ts', 'iphone.spec.ts', 'motion.spec.ts', 'parts.spec.ts', 'ingredient-form.spec.ts', 'edit-cake.spec.ts'], use: { browserName: 'webkit', viewport: { width: 440, height: 956 }, hasTouch: true, isMobile: true } },
     { name: 'computer', testIgnore: ['artwork.spec.ts', 'parts.spec.ts', 'feel.spec.ts', 'motion.spec.ts'], use: { viewport: { width: 1280, height: 800 } } },
   ],
   webServer: [

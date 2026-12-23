@@ -226,9 +226,16 @@ export function Editor({ start: opened, unsaved, onOpen }: {
     submit();
   };
 
+  const save = (
+    <Button busy={busy && 'Saving…'} disabled={!canSave} aria-keyshortcuts="Control+Enter" onClick={submit}
+      // The field she is in keeps the focus, so what it shows on leaving doesn't move the button.
+      onMouseDown={(event) => event.preventDefault()}>
+      {saving.again ? 'Try again' : 'Save'}
+    </Button>
+  );
   const totals = (
     <Totals
-      ingredients={cost.ingredients} suggested={suggested} aside={wide}
+      ingredients={cost.ingredients} suggested={suggested} aside={wide} save={!wide && save}
       message={refused || (editing.kept ? undefined : 'This phone can’t keep your changes. Save before you close Fofa.')}
     />
   );
@@ -242,13 +249,7 @@ export function Editor({ start: opened, unsaved, onOpen }: {
         pink
         edge
         wide={wide}
-        actions={(
-          <Button busy={busy && 'Saving…'} disabled={!canSave} aria-keyshortcuts="Control+Enter" onClick={submit}
-            // The field she is in keeps the focus, so what it shows on leaving doesn't move the button.
-            onMouseDown={(event) => event.preventDefault()}>
-            {saving.again ? 'Try again' : 'Save'}
-          </Button>
-        )}
+        actions={save}
       >
         <div className={styles.form}>
           <div className={styles.recipe}>
@@ -344,6 +345,8 @@ export function Editor({ start: opened, unsaved, onOpen }: {
                 onLeave={leave}
               />
             </section>
+            {/* The bar with Save has scrolled away while an iPad's keyboard is open (seen.ts), and the costs with it. */}
+            {wide && <div className={styles.save}>{save}</div>}
           </div>
 
           {/* A field she has been in stays open when the window gets narrower. */}
@@ -354,11 +357,11 @@ export function Editor({ start: opened, unsaved, onOpen }: {
             />
             {wide && totals}
           </div>
-          {/* Room to bring the search up to the top while the keyboard takes half of the screen. */}
-          {typing && <div className={styles.room} />}
         </div>
       </Page>
       {!wide && totals}
+      {/* Room to bring the search up to the top while the keyboard takes half of the screen. */}
+      {typing && <div className={styles.room} />}
       {form && (
         <IngredientForm
           start={form}

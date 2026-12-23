@@ -2,17 +2,27 @@
 html {
   color-scheme: light;
   touch-action: manipulation;
+  /*
+   * iOS 26 paints the strip behind the clock, and what shows when she pulls the page down, in the
+   * *colour* of the canvas, and never looks at its picture (WebKit, documentBackgroundColor; it goes by
+   * a bar at the edge first, but in a change of screen there is none). So the colour is that of the
+   * head, and the page's own pale ground lies over it as a picture. It goes on far below the end of a
+   * short page, whatever the phone says about the height of the screen. `body` has no colour of its
+   * own: it would be mixed in.
+   */
+  background: linear-gradient(var(--canvas-rest), var(--canvas-rest)) 0 var(--canvas-top) / 100% calc(100% + 200vh) no-repeat var(--canvas);
   /* The pressed state answers a tap; the browser's grey flash isn't needed. */
   -webkit-tap-highlight-color: transparent;
   /* What gets the focus stays clear of the top bar and the navigation. */
-  scroll-padding: calc(74px + var(--above)) 0 calc(var(--nav-height) + env(safe-area-inset-bottom) + 12px + var(--under));
+  scroll-padding: 74px 0 calc(var(--nav-height) + env(safe-area-inset-bottom) + 12px);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
+/* Neither is there while she types over the page (seen.ts): then only air, and at the bottom the phone's own bar over the keyboard. */
+:root[data-over] { scroll-padding: calc(12px + env(safe-area-inset-top)) 0 72px; }
 html:has(dialog[open]) { overflow: hidden; }
 body {
   margin: 0;
-  background: var(--ground);
   color: var(--text);
   font: 17px/1.4 var(--body);
   font-variant-numeric: tabular-nums;
@@ -40,7 +50,12 @@ a { color: var(--accent); }
  */
 html { --move: var(--time-small); }
 html[data-direction='forward'] { --move: var(--time-page); }
-::view-transition { background: var(--ground); pointer-events: none; }
+/*
+ * The one screen fades out and the other in over this. So it has the head of the new screen already
+ * (history.ts measures it): where both heads have the same colour it is there in every frame, up to the
+ * strip behind the clock, and only the words in it change.
+ */
+::view-transition { background: linear-gradient(var(--head), var(--head)) 0 0 / 100% var(--head-height) no-repeat var(--canvas-rest); pointer-events: none; }
 ::view-transition-group(*) { animation-duration: var(--move); animation-timing-function: var(--ease); }
 ::view-transition-old(*) { animation-duration: calc(var(--move) * 0.3); animation-timing-function: linear; }
 ::view-transition-new(*) { animation-duration: calc(var(--move) * 0.45); animation-delay: calc(var(--move) * 0.2); animation-timing-function: linear; }
