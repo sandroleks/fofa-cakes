@@ -25,7 +25,9 @@ export function SignIn({ returnedError }: { returnedError: boolean }) {
       provider: 'google',
       options: { redirectTo: window.location.origin },
     });
-    if (!error) return;
+    // From an iPhone's home screen Google opens in a sheet over this page. If she closes it, nothing
+    // tells: so the button works again by itself.
+    if (!error) return void window.setTimeout(() => setOpening(false), 5000);
     setOpening(false);
     setProblem('Couldn’t open Google sign-in. Try again.');
   };
