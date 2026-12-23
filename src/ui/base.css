@@ -28,6 +28,15 @@ body {
   font-variant-numeric: tabular-nums;
   overflow-wrap: break-word;
 }
+/*
+ * The same for the strip under Safari's own bar at the bottom: without anything fixed there it gets the
+ * colour of the canvas, which is that of the head. The navigation and the buttons lie over this piece.
+ */
+[data-foot] { display: none; }
+@supports (-webkit-touch-callout: none) {
+  [data-foot] { display: block; position: fixed; right: 0; bottom: 0; left: 0; height: 12px; background: var(--canvas-rest); pointer-events: none; }
+  :root[data-over] [data-foot] { display: none; }
+}
 h1, h2, h3, p { margin: 0; }
 button, input, select, textarea { font: inherit; color: inherit; font-variant-numeric: inherit; }
 button { cursor: pointer; }

@@ -147,13 +147,12 @@
 @keyframes appear { from { opacity: 0; transform: translateY(16px); } }
 
 /*
- * She types in it, and the keyboard lies over the page (seen.ts): nobody can say how much of the screen
- * is left. So the panel takes all of it, down to the lower edge, and scrolls as a whole: the buttons
- * come after the last field, and lie over none. The room after them is higher than any keyboard, so
- * that they can be brought above it.
+ * She types in it, and the keyboard lies over the page (seen.ts). It keeps its height, but scrolls as a
+ * whole: the buttons come after the last field, and lie over none. The room after them is higher than
+ * any keyboard, so that they can be brought above it.
  */
-.panel[data-over] { flex: 1; margin: 0; overflow: hidden auto; overscroll-behavior: contain; }
-.panel[data-over]::after { content: ''; flex: none; height: max(60vh, 320px); }
+.panel[data-over] { flex: none; overflow: hidden auto; overscroll-behavior: contain; }
+.panel[data-over]::after { content: ''; flex: none; height: max(50vh, 320px); }
 .panel[data-over] > .body { flex: none; overflow: visible; }
 .panel[data-over] > .footer { border-top: 0; }
 

@@ -16,7 +16,7 @@
 // Where the keyboard lies over the page, the page hears of it as `data-over`: see seen.ts.
 
 import { useSyncExternalStore } from 'react';
-import { fillScreen, IOS, keyboardOpen, leaveScreen } from './seen';
+import { holdPanel, IOS, keyboardOpen, letGo } from './seen';
 
 /** Inputs that bring up no keyboard. */
 const NO_KEYBOARD = new Set([
@@ -115,12 +115,12 @@ function update() {
   const root = document.documentElement;
   if (!over) {
     root.removeAttribute('data-over');
-    if (wasOver) leaveScreen();
+    if (wasOver) letGo();
   } else if (inField) {
     // While she is in a panel, the page behind it stays as it is.
     const dialog = field!.closest('dialog');
     const panel = dialog?.querySelector<HTMLElement>('[data-panel]');
-    if (panel) fillScreen(panel);
+    if (panel) holdPanel(panel);
     else if (!dialog) root.setAttribute('data-over', '');
   }
   if (away !== was || over !== wasOver) listeners.forEach((listener) => listener());

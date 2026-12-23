@@ -11,6 +11,7 @@ import type { Cake, CakeLine, Ingredient } from '../../domain/types';
 import { IconButton } from '../../ui/Button';
 import { IngredientTile } from '../../ui/IngredientTile';
 import { Name } from '../../ui/Name';
+import { toTop } from '../../ui/seen';
 import { isOver, useTyping, whenKeyboardGoes } from '../../ui/typing';
 import { mostUsed, nameToShow } from './editing';
 import styles from './IngredientSearch.module.css';
@@ -277,11 +278,11 @@ function useStayInSight({ box, panel, active, open, count }: {
     const field = form.getBoundingClientRect();
     const option = parseFloat(getComputedStyle(box.current!).getPropertyValue('--option'));
     if (isOver()) {
-      // The bar and the totals are out of the way. Where the top is, the browser knows best.
+      // The bar and the totals are out of the way.
       const last = document.querySelector('[data-row]:last-child');
       const row = last ? field.top - last.getBoundingClientRect().top : 0;
       const fits = window.innerHeight * HALF >= row + field.height + IN_SIGHT * option;
-      (last && fits ? last : form).scrollIntoView({ block: 'start' });
+      toTop(last && fits ? last : form);
       return;
     }
     const top = (document.querySelector('[data-bar]')?.getBoundingClientRect().bottom ?? 0) + parseFloat(getComputedStyle(box.current!).getPropertyValue('--air'));

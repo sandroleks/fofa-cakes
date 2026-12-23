@@ -49,6 +49,7 @@ export function SignIn({ returnedError }: { returnedError: boolean }) {
         {problem && <p role="alert" className={styles.problem}>{problem}</p>}
         <p className={styles.warm}><span>You bake with love.</span> <span>Fofa does the maths.</span></p>
       </div>
+      <div data-foot />
     </main>
   );
 }

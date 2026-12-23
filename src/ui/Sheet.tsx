@@ -47,7 +47,12 @@ function OpenSheet({ title, onClose, children, footer }: Omit<SheetProps, 'open'
     window.getSelection()?.removeAllRanges();
     element.showModal();
     ignoreDoubleTap();
+    // Safari looks once where the field is that gets the focus, and pushes the page up to there. While
+    // the panel rises, that is far below the screen. So it stands in its place for that moment.
+    const { style } = panel.current!;
+    style.animation = 'none';
     element.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+    style.animation = '';
     const release = holdStep(() => close.current());
     return () => {
       release();

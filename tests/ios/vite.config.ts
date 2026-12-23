@@ -1,10 +1,13 @@
-// To look at the panels on a real iPhone or its simulator: the app as it is, signed in with a new account
-// full of examples, and with what happens under the keyboard exchanged by the address (seen.ts here).
-// It has its own config, so nothing of it can get into what is delivered. Local Supabase only.
+// To look at Fofa on a real iPhone or its simulator: the app as it is, signed in with a new account full of
+// examples, with a box that shows what Safari says about the keyboard. It has its own config, so nothing
+// of it can get into what is delivered. Local Supabase only. One rule: the simulator's own keyboard has to
+// be on the screen, and letters are tapped there, or Safari behaves as with a real keyboard.
 //
 //   npx vite --config tests/ios/vite.config.ts
-//   http://localhost:5800/enter?panel=a&to=/pantry    signs in, and opens a page
-//   http://localhost:5800/home?panel=a                the same, to be put on the home screen
+//   http://localhost:5800/enter?to=/pantry     signs in, and opens a page. With &hud=0 without the box:
+//                                              being fixed itself, it can change the colours at the edges
+//   http://localhost:5800/home?to=/pantry      the same, to be put on the home screen
+//   http://localhost:5800/out                  signs out: the sign-in page
 import { appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, mergeConfig, type Plugin } from 'vite';
@@ -33,12 +36,8 @@ async function signIn(): Promise<[string, string][]> {
   return [...stored].filter(([key]) => key.endsWith('-auth-token'));
 }
 
-const panels: Plugin = {
-  name: 'panels',
-  enforce: 'pre',
-  resolveId(source, importer) {
-    if (source === './seen' && importer?.includes('/src/ui/')) return here('./seen.ts');
-  },
+const iphone: Plugin = {
+  name: 'iphone',
   transformIndexHtml: () => [{ tag: 'script', attrs: { type: 'module', src: '/tests/ios/numbers.ts' }, injectTo: 'head-prepend' }],
   configureServer(server) {
     server.middlewares.use((request, response, next) => {
@@ -60,9 +59,16 @@ const panels: Plugin = {
           response.setHeader('content-type', 'application/json');
           response.end(JSON.stringify(stored));
         }, next);
+      } else if (url.pathname === '/home.webmanifest') {
+        // As the app's own: otherwise iOS takes every other address for another site, and shows its bars.
+        response.setHeader('content-type', 'application/manifest+json');
+        response.end(JSON.stringify({ name: 'Fofa', short_name: 'Fofa', start_url: `/home${url.search}`, scope: '/', display: 'standalone', background_color: '#ffe6ec', theme_color: '#ffe6ec' }));
+      } else if (url.pathname === '/out') {
+        html('<!doctype html><script>localStorage.clear(); location.replace("/");</script>');
       } else if (url.pathname === '/enter' || url.pathname === '/home') {
         html(`<!doctype html><html lang="en"><meta charset="utf-8"><title>Fofa test</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<link rel="manifest" href="/home.webmanifest${url.search.replaceAll('&', '&amp;')}"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Fofa test"><meta name="apple-mobile-web-app-status-bar-style" content="default">
 <body style="font:20px system-ui;padding:80px 20px"><p>One moment…</p><script>
@@ -71,7 +77,6 @@ if (location.pathname === '/home' && !navigator.standalone) document.querySelect
 else fetch('/session').then((answer) => answer.json()).then((stored) => {
   localStorage.clear();
   for (const [key, value] of stored) localStorage.setItem(key, value);
-  localStorage.setItem('panel', asked.get('panel') || 'now');
   localStorage.setItem('hud', asked.get('hud') || '1');
   location.replace(asked.get('to') || '/pantry');
 });
@@ -83,5 +88,5 @@ else fetch('/session').then((answer) => answer.json()).then((stored) => {
 
 export default defineConfig((env) => mergeConfig(
   typeof app === 'function' ? (app as (env: unknown) => object)(env) : app,
-  { root: here('../..'), cacheDir: here('../../node_modules/.vite-ios'), plugins: [panels], server: { port: 5800, strictPort: true } },
+  { root: here('../..'), cacheDir: here('../../node_modules/.vite-ios'), plugins: [iphone], server: { port: 5800, strictPort: true } },
 ));

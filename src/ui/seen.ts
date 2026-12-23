@@ -9,10 +9,17 @@
 // while she types over the page. It goes by where the focus is alone (typing.ts), and says so by
 // `data-over`:
 // - on the page: the bar is part of the page then, the totals stand at its end, and messages wait;
-// - on a panel: it fills the screen and scrolls as a whole, its buttons at the end, with empty room
+// - on a panel: it stays where it is, but scrolls as a whole, its buttons at the end, with empty room
 //   after them, so that everything in it can be brought above any keyboard. Once that has gone, the
 //   panel is as before.
-// The field in use is brought into sight by the browser, which alone knows what can be seen.
+//
+// The field in use is brought into sight by Safari. How, as seen on iOS 26.5 (tests/ios):
+// - It measures where the field is before the page hears of the focus. So nothing may move because of
+//   the focus, and a panel that rises has to stand in its place for that moment (Sheet.tsx).
+// - Then it pushes the page up, as far as it goes, to put the field in the middle. Under a panel the page
+//   goes back at once, and the panel moves as far instead.
+// - What the browser says about places counts from the upper edge of what can be seen. That is right.
+
 import { glide } from './motion';
 
 /** Less than this can be the browser's own bars coming and going, in px. */
@@ -38,51 +45,146 @@ export function keyboardOpen(): boolean {
   return most - height(view) > KEYBOARD && window.matchMedia('(pointer: coarse)').matches;
 }
 
-/** It may still be rising: that goes on, and on top of it the panel glides to its new place. */
-function change(panel: HTMLElement, over: boolean): void {
+/** Between the upper edge and a panel under it, in px. */
+const AIR = 12;
+
+/** How far below its place a panel still is: it may be rising, or gliding. */
+const wayOf = (panel: HTMLElement) => new DOMMatrix(getComputedStyle(panel).transform).f;
+
+/** The panel she types in, and where the page behind it was scrolled to when she began. */
+let held: { panel: HTMLElement; page: number } | null = null;
+
+/**
+ * She begins to type in a panel. It keeps its place and its height, so that nothing moves: Safari has
+ * measured already where the field is. But all of it scrolls now, with room after the buttons.
+ */
+export function holdPanel(panel: HTMLElement): void {
+  if (held?.panel === panel) return;
+  letGo();
+  const { scrollTop } = panel.querySelector('[data-body]')!;
+  // Opened over a page that was pushed up already, its upper end is out of sight. Then it is only as
+  // high as what can be seen, and scrolled as far, so that its title can be reached.
+  const { top, height: high } = panel.getBoundingClientRect();
+  const hidden = Math.max(0, AIR - top + wayOf(panel));
+  panel.style.height = `${high - hidden}px`;
+  panel.setAttribute('data-over', '');
+  panel.scrollTop = scrollTop + hidden;
+  held = { panel, page: window.scrollY };
+}
+
+/** The keyboard has gone: the panel is as high as what it holds again, and shows its title. The page behind it is where it was. */
+export function letGo(): void {
+  if (!held) return;
+  const { panel, page } = held;
+  held = null;
+  const back = () => {
+    // It has lost the room at its end, and may be shorter now.
+    const place = Math.min(page, document.documentElement.scrollHeight - document.documentElement.clientHeight);
+    if (Math.abs(window.scrollY - place) >= 1) window.scrollTo(0, place);
+  };
+  back();
+  whenQuiet(back);
+  // She has closed it: what is still seen of it goes from where it is (leaving.ts).
+  if (!panel.closest('dialog[open]')) return;
   const before = panel.getBoundingClientRect().top;
-  panel.toggleAttribute('data-over', over);
+  panel.scrollTop = 0;
+  panel.removeAttribute('data-over');
+  panel.style.height = '';
+  panel.querySelector('[data-body]')!.scrollTop = 0;
   const by = before - panel.getBoundingClientRect().top;
   if (Math.abs(by) >= 1) glide(panel, by);
 }
 
-/** While she types in it, a panel fills the screen. */
-export function fillScreen(panel: HTMLElement): void {
-  if (panel.hasAttribute('data-over')) return;
-  change(panel, true);
-  reveal();
+/** By how much a panel can still grow. The room for a message over it stays free. */
+function roomOver(panel: HTMLElement): number {
+  const top = panel.getBoundingClientRect().top - wayOf(panel);
+  return Math.max(0, Math.min(top - panel.parentElement!.firstElementChild!.getBoundingClientRect().bottom, top - AIR));
 }
 
-/** The keyboard has gone: every panel is as high as what it holds again, at the bottom, and shows its title. */
-export function leaveScreen(): void {
-  for (const panel of document.querySelectorAll<HTMLElement>('[data-panel][data-over]')) {
-    // It has nothing to scroll any more, and what scrolls now begins at its top.
-    panel.scrollTop = 0;
-    change(panel, false);
-    panel.querySelector('[data-body]')!.scrollTop = 0;
+/** What is in the panel goes up by so much: the panel grows as far as it can, and scrolls the rest. Returns by how much it has grown. */
+function lift(panel: HTMLElement, by: number): number {
+  const higher = Math.max(0, Math.min(by, roomOver(panel)));
+  if (higher > 0) panel.style.height = `${panel.getBoundingClientRect().height + higher}px`;
+  panel.scrollTop += by - higher;
+  return higher;
+}
+
+/** Safari pushes the page up to bring the field in use into sight. The page goes back, and what is in the panel goes up as far instead. */
+function takeOver(): void {
+  if (!held) return;
+  const pushed = window.scrollY - held.page;
+  if (Math.abs(pushed) < 1) return;
+  window.scrollTo(0, held.page);
+  lift(held.panel, pushed);
+}
+
+/** At least so much of the screen's height any keyboard takes, with Safari's bars over it. */
+const TAKEN = 0.5;
+
+/**
+ * Safari doesn't push when a panel opens and the keyboard is only just coming. So whatever it has done:
+ * if the field in use can't be seen then, it is brought to the middle of what is left.
+ */
+function lookAfter(): void {
+  const field = document.activeElement as HTMLInputElement;
+  if (!held?.panel.contains(field) || !field.matches('input, textarea, select')) return;
+  const { panel } = held;
+  const left = Math.min(window.visualViewport!.height, document.documentElement.clientHeight * (1 - TAKEN));
+  const way = wayOf(panel);
+  const at = field.getBoundingClientRect();
+  const [top, bottom] = [at.top - way, at.bottom - way];
+  const label = (field.labels?.[0]?.getBoundingClientRect().top ?? at.top) - way;
+  if (bottom + AIR > left || label < Math.max(0, panel.getBoundingClientRect().top - way)) {
+    const middle = (top + bottom) / 2 - left / 2;
+    // If it is enough to grow, the title stays in sight.
+    const room = roomOver(panel);
+    const higher = lift(panel, bottom + AIR - left <= room ? Math.min(middle, room) : middle);
+    if (higher >= 1) glide(panel, higher);
   }
 }
 
-/** A field at this part of the screen's height is above any keyboard, however far the phone has pushed the page up. */
-const SAFE = 0.36;
-const LOWEST = 0.47;
+/** So long Safari may still move the page after a field has got the focus, in ms. */
+const SETTLING = 1000;
+/** If nothing has moved by then, it won't. */
+const STILL = 400;
+/** And so long after a movement of its own it is quiet. */
+const QUIET = 60;
 
-function reveal() {
-  const field = document.activeElement;
-  if (!field?.matches('input, textarea, select')) return;
-  const panel = field.closest<HTMLElement>('[data-panel][data-over]');
-  if (!panel) return field.scrollIntoView({ block: 'nearest' });
-  // With its label. As far as it can go: the first fields of a form stand high enough.
-  const label = (field as HTMLInputElement).labels?.[0] ?? field;
-  // As if the panel had arrived: it may still be on its way.
-  const way = panel.offsetTop - panel.getBoundingClientRect().top;
-  const top = Math.min(label.getBoundingClientRect().top, field.getBoundingClientRect().top) + way;
-  const bottom = field.getBoundingClientRect().bottom + way;
-  if (top < panel.offsetTop || bottom > window.innerHeight * LOWEST) panel.scrollTop += top - window.innerHeight * SAFE;
+/** Once Safari has done what it does after a field has got the focus, unless she has touched the screen meanwhile. */
+function whenQuiet(go: () => void): void {
+  const over = new AbortController();
+  const { signal } = over;
+  let timer = window.setTimeout(go, STILL);
+  const again = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(go, QUIET);
+  };
+  signal.addEventListener('abort', () => window.clearTimeout(timer));
+  window.addEventListener('scroll', again, { signal });
+  window.visualViewport?.addEventListener('resize', again, { signal });
+  for (const hers of ['touchstart', 'focusin']) window.addEventListener(hers, () => over.abort(), { signal, capture: true });
+  window.setTimeout(() => over.abort(), SETTLING);
 }
 
-if (typeof document !== 'undefined') {
-  document.addEventListener('focusin', () => {
-    requestAnimationFrame(() => { if (document.querySelector('[data-over]')) reveal(); });
+/**
+ * Brings something on the page to the top of what can be seen, such as the search with its matches.
+ * Safari puts the field in the middle a moment later, so then once more.
+ */
+export function toTop(element: Element): void {
+  const go = () => element.scrollIntoView({ block: 'start' });
+  go();
+  whenQuiet(go);
+}
+
+if (IOS) {
+  window.addEventListener('scroll', takeOver);
+  document.addEventListener('focusin', ({ target }) => {
+    const field = target as Element;
+    if (!field.matches('input, textarea, select')) return;
+    if (held?.panel.contains(field)) whenQuiet(lookAfter);
+    // On a page the browser itself knows best what can be seen.
+    else if (!field.closest('dialog')) requestAnimationFrame(() => {
+      if (document.documentElement.hasAttribute('data-over') && document.activeElement === field) field.scrollIntoView({ block: 'nearest' });
+    });
   });
 }
