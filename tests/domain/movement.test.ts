@@ -25,6 +25,18 @@ describe('movement', () => {
     expect(others).toEqual([]);
   });
 
+  test('nor is there one in a name of its own, or in code', () => {
+    // `--move: 250ms` would go unnoticed where `var(--move)` is used.
+    const own = [...styles, ...code].filter(({ name }) => name !== 'ui/tokens.css').flatMap(({ name, text }) =>
+      [...text.matchAll(/--[\w-]+['"]?\s*[:,]\s*['"`]?[^;,)}\n]*?(?<![\w.-])(?!0m?s\b)[\d.]+m?s\b/g)].map(([found]) => `${name}: ${found}`));
+    expect(own).toEqual([]);
+    // The helpers of motion.ts take their times from `time()`.
+    const given = code.flatMap(({ name, text }) => [...text.matchAll(/\b(?:track|arrive|glide|fadeOut|fadeIn|leave)\(((?:[^()]|\([^()]*\))*)\)/g)]
+      .filter(([, inside]) => inside!.split(/,(?![^({]*[)}])/).some((part) => /^\s*[\d.]+\s*$/.test(part))).map(([found]) => `${name}: ${found}`));
+    expect(given).toEqual([]);
+    expect(code.filter(({ name, text }) => name === 'ui/motion.ts' && /(?:duration|delay)\s*:\s*[1-9.]|\bms\s*=\s*\d/.test(text)).map(({ name }) => name)).toEqual([]);
+  });
+
   test('its curve is the token, and fades and colours are linear', () => {
     expect([...styles, ...code].filter(({ name, text }) => name !== 'ui/tokens.css' && /cubic-bezier|steps\(|ease-(?:in|out)/.test(text)).map(({ name }) => name)).toEqual([]);
     // Without a curve the browser takes one of its own.
