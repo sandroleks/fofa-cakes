@@ -10,7 +10,7 @@ import { DEFAULT_SETTINGS, type Ingredient, type ShownCake } from '../../src/dom
 import { inDatabase, killable } from './browser';
 import { api, cutOff, onDevice, reconnect, sessionFor } from './device';
 import type {} from './harness/main';
-import { expect, seed, needsChromium, test } from './session';
+import { expect, seed, needsChromium, test, stepGone } from './session';
 
 const HARNESS = `http://localhost:${Number(process.env.E2E_PORT ?? 5174) + 10}`;
 const CAKE = 'Basque cheesecake';
@@ -926,6 +926,7 @@ test.describe('a price', () => {
     await unfinished(page).getByRole('button', { name: 'Leave it' }).press('Enter');
     await expect(unfinished(page)).toHaveCount(0);
     await type(page, '8');
+    await stepGone(page);
     await page.reload();
     await unfinished(page).getByRole('button', { name: 'Use 8,00 €' }).press('Enter');
     await expect(unfinished(page)).toHaveCount(0);

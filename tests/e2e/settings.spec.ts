@@ -12,7 +12,7 @@ import { SAMPLE } from '../../src/import/sample';
 import { createAccount } from '../helpers/accounts';
 import { api, cutOff, keepADraft, kept, onDevice, reconnect } from './device';
 import { inDatabase, killable } from './browser';
-import { expect, needsChromium, seed, test } from './session';
+import { expect, needsChromium, seed, test, stepGone } from './session';
 
 const CAKE = 'Basque cheesecake';
 const CONTENT = 'Cakes, ingredients and costs. Nothing deleted or unfinished.';
@@ -378,6 +378,7 @@ test.describe('her usual costs', () => {
     await expect.poll(async () => (await settingsOf(client)).hourlyRate).toBe(14);
     await settle(page);
     await button(page, 'Done').tap();
+    await stepGone(page);
     await page.reload();
     await expect(rate(page)).toHaveValue('14,00');
     await expect(button(page, 'Save')).toHaveCount(0);
@@ -585,6 +586,7 @@ test.describe('a copy of her data', () => {
     expect(flour?.deletedAt).not.toBeNull();
     await settle(page);
     await button(page, 'See your cakes').tap();
+    await stepGone(page);
     await page.reload();
     await expect(main(page)).toContainText(CAKE);
     await page.waitForTimeout(1000);
@@ -734,6 +736,7 @@ test.describe('a copy of her data', () => {
     await button(page, 'Close').tap();
     await expect.poll(() => onRestoring(page)).toBe('[]');
     await expect(rate(page)).toHaveValue('99,00');
+    await stepGone(page);
     await page.reload();
     await expect(rate(page)).toHaveValue('99,00');
     await page.waitForTimeout(1000);

@@ -6,7 +6,7 @@ import { saveCake } from '../../src/data/saveCake';
 import { loadWorkspace } from '../../src/data/workspace';
 import { expireSession, kept } from './device';
 import type {} from './harness/main';
-import { expect, seed, test } from './session';
+import { expect, seed, test, stepGone } from './session';
 
 const CAKE = 'Basque cheesecake';
 const SAVE = '**/rest/v1/rpc/save_cake';
@@ -843,8 +843,7 @@ test.describe('a price is never lost, and never sent half typed', () => {
       await checkPage(next);
       await button(next, 'Leave it at 65,00 €').tap();
       await expect(unfinished(next)).toHaveCount(0);
-      // The panel gives its step in the history back, and a reload would cut that off.
-      await next.waitForTimeout(200);
+      await stepGone(next);
       await next.reload();
       await expect(how === 'a reload' ? field(next) : row(next)).toBeVisible();
       await next.waitForTimeout(400);
@@ -863,6 +862,7 @@ test.describe('a price is never lost, and never sent half typed', () => {
 
     await field(page).fill('80');
     await elsewhere(client, 70);
+    await stepGone(page);
     await page.reload();
     await button(page, 'Use 80,00 €').tap();
     // The question comes a moment later, with its answer in the same place. Until she can have read
@@ -1267,6 +1267,7 @@ test.describe('the app’s notices on a cake’s page', () => {
     await expect.poll(() => price(client)).toBe(76);
     await expect(line(page)).toHaveCount(0);
     // Settled for good.
+    await stepGone(page);
     await page.reload();
     await expect(field(page)).toHaveValue('76,00');
     await page.waitForTimeout(500);

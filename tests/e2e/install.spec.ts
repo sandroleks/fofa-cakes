@@ -31,7 +31,10 @@ test.describe('without a connection', () => {
       await page.reload();
       await expect(heading(page, title)).toBeVisible();
     }
-    expect((await site.asked()).filter((path) => path !== '/sw.js')).toEqual([]);
+    // Two files Fofa asks for on purpose, whatever it has kept: whether there is a newer version, and whether
+    // this one is too old to save. Such a question may still be on its way while the connection is cut.
+    const always = ['/sw.js', '/oldest.json'];
+    expect((await site.asked()).filter((path) => !always.includes(path))).toEqual([]);
 
     // From the icon.
     await page.close();

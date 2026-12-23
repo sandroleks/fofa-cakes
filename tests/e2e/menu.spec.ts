@@ -7,7 +7,7 @@ import { saveCake } from '../../src/data/saveCake';
 import { loadWorkspace } from '../../src/data/workspace';
 import { inDatabase, killable } from './browser';
 import { kept } from './device';
-import { arrived, expect, seed, needsChromium, test } from './session';
+import { arrived, expect, seed, needsChromium, test, stepGone } from './session';
 
 const CAKE = 'Basque cheesecake';
 const SAVE = '**/rest/v1/rpc/save_cake';
@@ -395,6 +395,7 @@ test.describe('the menu', () => {
     await expect(page.getByLabel('Weight')).toHaveValue('900 g');
     await button(page, 'Save').tap();
     await expect.poll(async () => (await stored(client)).description).toBe('Baked this morning');
+    await stepGone(page);
     await page.reload();
     await expect(card(page)).toBeVisible();
     await expect(details(page)).toHaveCount(0);
@@ -546,6 +547,7 @@ test.describe('the menu', () => {
     await button(page, 'Save').tap();
     await expect.poll(async () => (await stored(client)).weightLabel).toBe('1,2 kg');
     await expect(card(page)).not.toContainText('Text not saved');
+    await stepGone(page);
     await page.goto('/');
     await expect(main(page).getByRole('link').filter({ hasText: CAKE })).toBeVisible();
     await expect(page.getByText('Unsaved changes')).toHaveCount(0);
@@ -638,6 +640,7 @@ test.describe('the menu', () => {
     await page.getByLabel('Description').fill('Creamy');
     await button(page, 'Save').tap();
     await expect.poll(async () => (await stored(client)).description).toBe('Creamy');
+    await stepGone(page);
     await page.goto(`/cakes/${before.id}/edit`);
     await expect(page.getByRole('heading', { name: /You have unsaved changes to Basque cheesecake XL/ })).toBeVisible();
     await expect(page.getByText('The cake was changed after that')).toHaveCount(0);

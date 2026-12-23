@@ -71,6 +71,12 @@ export async function sessionOf(page: Page, address: string): Promise<[string, s
 /** Whatever moves has come to its place, such as a panel that rises. Before that nothing can be measured, or tapped at a place. */
 export const arrived = (page: Page) => page.evaluate(() => Promise.allSettled(document.getAnimations().map((animation) => animation.finished)));
 
+/**
+ * The panels that have closed have given their steps in the history back. That takes a moment, and until
+ * then a page that is loaded is cut off by it. For whoever loads one right after closing a panel.
+ */
+export const stepGone = (page: Page) => expect.poll(() => page.evaluate(() => (history.state as { depth?: number } | null)?.depth ?? 0)).toBe(0);
+
 /** Skips a test in Safari's engine, which has no such tool for tests: fingers that move, a slow processor, the clipboard. */
 export function needsChromium(page: Page): void {
   test.skip(page.context().browser()!.browserType().name() !== 'chromium', 'needs a tool that only Chromium has');

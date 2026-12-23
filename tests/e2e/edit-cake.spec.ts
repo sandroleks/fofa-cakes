@@ -8,7 +8,7 @@ import { newCake } from '../../src/domain/recipe';
 import { DEFAULT_SETTINGS, type Cake } from '../../src/domain/types';
 import { inDatabase, killable } from './browser';
 import { cutOff, expireSession, onDevice, reconnect, sessionFor } from './device';
-import { expect, seed, test } from './session';
+import { expect, seed, test, stepGone } from './session';
 
 const CAKE = 'Basque cheesecake';
 const SAVE = '**/rest/v1/rpc/save_cake';
@@ -882,6 +882,7 @@ test.describe('on a phone', () => {
     await expect(row(page, 'Canela 40 g')).toContainText('It couldn’t be added to your pantry.');
     await expect(row(page, 'Canela 40 g')).toContainText('5 g');
     // Also after a reload.
+    await stepGone(page);
     await page.reload();
     await button(page, 'Continue').tap();
     await expect(row(page, 'Canela 40 g')).toContainText('It couldn’t be added to your pantry.');
