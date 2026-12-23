@@ -11,9 +11,17 @@ export const time = (name: 'touch' | 'small' | 'page' | 'panel'): number => {
   return Number.parseFloat(text) * (/[^m]s$/.test(text) ? 1000 : 1) || 0;
 };
 
+/** Along the one curve. With `forwards` it stays where it comes to, for an element that goes. */
+export const track = (element: Element, from: Keyframe, to: Keyframe, ms: number, fill: FillMode = 'none'): Animation =>
+  element.animate([from, to], { duration: ms, easing: read('--ease'), fill });
+
 /** From somewhere to its place. */
-export const arrive = (element: HTMLElement, from: string, ms = time('small')): Animation =>
-  element.animate([{ transform: from }, { transform: 'none' }], { duration: ms, easing: read('--ease') });
+export const arrive = (element: Element, from: string): Animation =>
+  track(element, { transform: from }, { transform: 'none' }, time('small'));
+
+/** Straight to nothing, in the time of a touch. */
+export const fadeOut = (element: Element, ms = time('touch')): Animation =>
+  element.animate([{}, { opacity: 0 }], { duration: ms, fill: 'forwards' });
 
 export const fadeIn = (element: HTMLElement): Animation =>
   element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: time('touch') });
@@ -26,7 +34,6 @@ export const fadeIn = (element: HTMLElement): Animation =>
 export function leave(element: HTMLElement, to?: string): void {
   element.inert = true;
   element.setAttribute('aria-hidden', 'true');
-  const ends = [element.animate([{}, { opacity: 0 }], { duration: to ? time('small') : time('touch'), fill: 'forwards' })];
-  if (to) ends.push(element.animate([{}, { transform: to }], { duration: time('small'), easing: read('--ease'), fill: 'forwards' }));
+  const ends = to ? [fadeOut(element, time('small')), track(element, {}, { transform: to }, time('small'), 'forwards')] : [fadeOut(element)];
   void Promise.allSettled(ends.map(({ finished }) => finished)).then(() => element.remove());
 }

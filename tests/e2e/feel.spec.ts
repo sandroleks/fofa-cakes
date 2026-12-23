@@ -1,6 +1,6 @@
 // How the shared parts feel under a thumb: dragging, pressing, scrolling, typing, moving.
 import type { Locator, Page } from '@playwright/test';
-import { expect, needsChromium, test } from './session';
+import { arrived, expect, needsChromium, test } from './session';
 
 const PARTS = `http://localhost:${Number(process.env.E2E_PORT ?? 5174) + 1}`;
 
@@ -65,8 +65,7 @@ test.describe('a sheet and the thumb', () => {
     await button(page, 'Go to parts').click();
     await button(page, 'Open sheet').click();
     await expect(handle(page)).toBeVisible();
-    // Let it finish rising.
-    await page.waitForTimeout(300);
+    await arrived(page);
   });
 
   test('it follows the finger and springs back after a short drag', async ({ page }) => {
@@ -86,7 +85,8 @@ test.describe('a sheet and the thumb', () => {
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect.poll(() => depth(page)).toBe(0);
       await button(page, 'Open sheet').click();
-      await page.waitForTimeout(300);
+      await expect(handle(page)).toBeVisible();
+      await arrived(page);
     }
   });
 
@@ -634,7 +634,8 @@ test('a long message at twice the text size covers no title and no button of a s
   });
   await button(page, 'Add item').click();
   const dialog = page.getByRole('dialog');
-  await page.waitForTimeout(300);
+  await expect(dialog).toBeVisible();
+  await arrived(page);
   await button(page, 'Long message').click();
   const toast = await box(dialog.getByText('Your change to the price').locator('..'));
   expect(toast.y).toBeGreaterThanOrEqual(0);

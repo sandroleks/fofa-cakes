@@ -183,8 +183,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       ? { id, element: now, leaving: now.closest('[data-messages]')!.querySelector('[data-leaving]')! } : null;
     if (!now || was?.id === id) return;
     const { top: edge } = now.getBoundingClientRect();
-    // Never from outside the screen.
-    arrive(now, `translateY(${edge < window.innerHeight / 2 ? -Math.min(16, edge) : 16}px)`);
+    // From the top edge where it touches that. Never over a button beside or above it.
+    arrive(now, `translateY(${edge < 16 ? -edge : 16}px)`);
     fadeIn(now);
   }, [id, top, swipe]);
 

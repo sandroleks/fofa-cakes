@@ -5,6 +5,8 @@ import { useEffect, useRef } from 'react';
 import { IconButton } from './Button';
 import { ignoreDoubleTap } from './doubleTap';
 import { holdStep } from './history';
+import { useLeaving } from './leaving';
+import { fadeOut } from './motion';
 import styles from './LargePicture.module.css';
 
 /** Of the picture that stays in sight above and beside the text, in px. */
@@ -21,6 +23,7 @@ export function LargePicture({ url, width, height, name, textAt, onClose }: {
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  useLeaving(dialog, (element) => fadeOut(element));
   const close = useRef(onClose);
   useEffect(() => { close.current = onClose; });
   useEffect(() => {
@@ -57,10 +60,10 @@ export function LargePicture({ url, width, height, name, textAt, onClose }: {
       }}
       onClose={(event) => event.stopPropagation()}
     >
-      <div ref={scroller} className={textAt ? `${styles.scroll} ${styles.twice}` : styles.scroll} data-scroll tabIndex={0} role="group" aria-label="Picture">
+      <div ref={scroller} className={textAt ? `${styles.scroll} ${styles.twice}` : styles.scroll} data-part="picture" data-scroll tabIndex={0} role="group" aria-label="Picture">
         <img src={url} width={width} height={height} alt={name} draggable={false} />
       </div>
-      <IconButton label="Close" icon={X} className={styles.close} onClick={() => close.current()} />
+      <IconButton label="Close" icon={X} data-part="close" className={styles.close} onClick={() => close.current()} />
     </dialog>
   );
 }

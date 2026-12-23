@@ -16,7 +16,7 @@ const middle = async (target: Locator) => {
 
 interface Running { name: string; pseudo: string; target: string; duration: number; delay: number; moves: boolean }
 
-/** Every movement that begins from now on is stopped in its first frame, until `go`. */
+/** Every movement that begins from now on is stopped where it begins, until `go`. */
 async function hold(page: Page) {
   await page.evaluate(() => {
     const held = new Set<Animation>();
@@ -27,6 +27,7 @@ async function hold(page: Page) {
       for (const animation of document.getAnimations()) {
         if (held.has(animation) || animation.playState === 'finished') continue;
         animation.pause();
+        animation.currentTime = 0;
         held.add(animation);
       }
       requestAnimationFrame(look);
@@ -601,4 +602,274 @@ test.describe('lists', () => {
     await movement.go();
     await expect.poll(async () => before.y - (await box(search)).y).toBeGreaterThan(60);
   });
+});
+
+test.describe('panels', () => {
+  const dialog = (page: Page) => page.getByRole('dialog');
+  const panel = (page: Page) => dialog(page).locator('[data-panel]');
+  const shade = (page: Page) => page.locator('dialog [data-part=shade]');
+  /** What is left of a closed panel, on its way out. */
+  const picture = (page: Page, part: 'panel' | 'shade' = 'panel') => page.locator(`[popover][data-leaving] [data-part=${part}]`);
+  const isPanel = ({ target }: Running) => /panel|shade/.test(target);
+  const depth = (page: Page) => page.evaluate(() => (history.state as { depth?: number } | null)?.depth ?? 0);
+  const opacity = (target: Locator) => target.evaluate((element) => Number(getComputedStyle(element).opacity));
+
+  const open = async (page: Page, path = '/parts', name = 'Open sheet') => {
+    await page.goto(`${PARTS}${path}`);
+    await button(page, name).tap();
+    await expect(dialog(page)).toBeVisible();
+    await arrived(page);
+  };
+  /** A finger on the content, as the page hears of it in both engines. Says for each step whether the page took it from the browser. */
+  const touch = (target: Locator, by: number[]) => target.evaluate((element, ways) => {
+    const { left, top, width, height } = element.getBoundingClientRect();
+    const [x, y] = [left + width / 2, top + Math.min(height / 2, 40)];
+    const send = (type: string, dy: number) => {
+      const finger = { identifier: 7, clientX: x, clientY: y + dy };
+      const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+        touches: type === 'touchend' ? [] : [finger], changedTouches: [finger],
+      });
+      element.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    send('touchstart', 0);
+    const taken = ways.map((dy) => send('touchmove', dy));
+    Object.assign(window, { lift: () => send('touchend', ways.at(-1)!) });
+    return taken;
+  }, by);
+  const lift = (page: Page) => page.evaluate(() => { (window as unknown as { lift(): void }).lift(); });
+
+  test('one rises in 400 ms with its shade, and can be closed meanwhile', async ({ page }) => {
+    await page.goto(`${PARTS}/parts`);
+    await expect(button(page, 'Open sheet')).toBeVisible();
+    const movement = await hold(page);
+    await button(page, 'Open sheet').tap();
+    const rises = (await movement.begun(isPanel)).filter(isPanel);
+    expect(rises.map(({ target, duration, moves }) => [target.includes('panel') ? 'panel' : 'shade', duration, moves]).sort())
+      .toEqual([['panel', 400, true], ['shade', 400, false]]);
+    // It begins below the screen.
+    expect((await box(panel(page))).y).toBeCloseTo(page.viewportSize()!.height, 0);
+    await movement.go();
+    await arrived(page);
+    const place = await box(panel(page));
+    expect(place.y + place.height).toBeCloseTo(page.viewportSize()!.height, 0);
+  });
+
+  for (const [how, close] of [
+    ['its button', (page: Page) => button(page, 'Close').tap()],
+    ['a tap outside', (page: Page) => page.touchscreen.tap(200, 40)],
+    ['Escape', (page: Page) => page.keyboard.press('Escape')],
+    ['the phone’s back', (page: Page) => page.goBack()],
+  ] as const) {
+    test(`closed by ${how}, it is gone at once, and only its picture goes down in 200 ms`, async ({ page }) => {
+      await open(page);
+      const place = await box(panel(page));
+      const movement = await hold(page);
+      await close(page);
+      const goes = (await movement.begun(isPanel)).filter(isPanel);
+      expect(goes.map(({ target, duration, moves }) => [target.includes('panel') ? 'panel' : 'shade', duration, moves]).sort())
+        .toEqual([['panel', 200, true], ['shade', 200, false]]);
+      // Everything is as if there were no picture: the panel, its step, the focus.
+      await expect(page.locator('dialog')).toHaveCount(0);
+      await expect.poll(() => depth(page)).toBe(0);
+      await expect(button(page, 'Open sheet')).toBeFocused();
+      await expect(button(page, 'Close')).toHaveCount(0);
+      expect(await page.locator('[popover][data-leaving]').evaluate((element) => [(element as HTMLElement).inert, element.getAttribute('aria-hidden')])).toEqual([true, 'true']);
+      // It begins in the panel's place.
+      const at = await box(picture(page));
+      expect([at.x, at.y, at.width, at.height].map(Math.round)).toEqual([place.x, place.y, place.width, place.height].map(Math.round));
+      await movement.go();
+      await expect(page.locator('[data-leaving] [data-part]')).toHaveCount(0);
+    });
+  }
+
+  test('her next tap counts while the picture is still going', async ({ page }) => {
+    await open(page);
+    const movement = await hold(page);
+    await page.touchscreen.tap(200, 40);
+    await movement.begun(isPanel);
+    // Not where she has just tapped: that would be a double tap.
+    await button(page, 'Back').tap();
+    await expect(h1(page, 'Start')).toBeVisible();
+    await movement.go();
+  });
+
+  test('the shade follows the finger, and past a quarter the panel goes on from there', async ({ page }) => {
+    await open(page);
+    const place = await box(panel(page));
+    const grip = dialog(page).locator('[data-handle]');
+    await finger(page, grip, steps(0, place.height * 0.2), { lift: false, pause: 40 });
+    expect((await box(panel(page))).y - place.y).toBeCloseTo(place.height * 0.2, 0);
+    expect(await opacity(shade(page))).toBeCloseTo(0.8, 1);
+    await page.waitForTimeout(150);
+    await page.mouse.up();
+    await expect(dialog(page)).toBeVisible();
+    await expect.poll(async () => (await box(panel(page))).y).toBeCloseTo(place.y, 0);
+    await expect.poll(() => opacity(shade(page))).toBe(1);
+
+    await finger(page, grip, steps(0, place.height * 0.3), { lift: false, pause: 40 });
+    await page.waitForTimeout(150);
+    const movement = await hold(page);
+    await page.mouse.up();
+    await movement.begun(isPanel);
+    await expect(page.locator('dialog')).toHaveCount(0);
+    expect((await box(picture(page))).y - place.y).toBeCloseTo(place.height * 0.3, 0);
+    expect(await opacity(picture(page, 'shade'))).toBeCloseTo(0.7, 1);
+    await movement.go();
+  });
+
+  test('she can take hold of it while it rises', async ({ page }) => {
+    await page.goto(`${PARTS}/parts`);
+    const movement = await hold(page);
+    await button(page, 'Open sheet').tap();
+    await movement.begun(isPanel);
+    await page.evaluate(() => {
+      for (const animation of (window as unknown as { state: { held: Set<Animation> } }).state.held) animation.currentTime = 120;
+    });
+    const half = await box(panel(page));
+    await finger(page, dialog(page).locator('[data-handle]'), steps(0, 30), { lift: false, pause: 40 });
+    expect((await box(panel(page))).y - half.y).toBeCloseTo(30, 0);
+    await page.waitForTimeout(150);
+    await page.mouse.up();
+    await movement.go();
+  });
+
+  test('its content pulls it down only from the top, and never from a field', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 500 });
+    await open(page, '/long', 'Add item');
+    const place = await box(panel(page));
+    const moved = async () => (await box(panel(page))).y - place.y;
+    const body = dialog(page).locator('[data-body]');
+    const button_ = dialog(page).getByRole('button', { name: 'Long message' });
+    // From the top: the page takes every step from the browser, so that nothing scrolls.
+    expect(await touch(button_, [3, 20, 50])).toEqual([true, true, true]);
+    expect(await moved()).toBeCloseTo(30, 0);
+    await page.waitForTimeout(150);
+    await lift(page);
+    await expect.poll(moved).toBeCloseTo(0, 0);
+    // Upwards, and from a field, the browser goes on as always.
+    expect(await touch(button_, [-10, -40])).toEqual([false, false]);
+    await lift(page);
+    expect(await touch(dialog(page).getByLabel('Field 1'), [10, 60])).toEqual([false, false]);
+    await lift(page);
+    // Scrolled: it is the content that moves.
+    await body.evaluate((element) => element.scrollTo(0, 100));
+    expect(await touch(button_, [10, 60])).toEqual([false, false]);
+    await lift(page);
+    expect(await moved()).toBeCloseTo(0, 0);
+    await body.evaluate((element) => element.scrollTo(0, 0));
+    await touch(button_, [10, place.height * 0.4]);
+    await page.waitForTimeout(150);
+    await lift(page);
+    await expect(page.locator('dialog')).toHaveCount(0);
+  });
+
+  test('a tap brings no ring around Close, a key does', async ({ page }) => {
+    await open(page);
+    const ring = (target: Locator) => target.evaluate((element) => element === document.activeElement && getComputedStyle(element).outlineStyle !== 'none');
+    await expect(dialog(page).locator(':focus')).toHaveCount(1);
+    expect(await ring(button(page, 'Close'))).toBe(false);
+    await button(page, 'Close').tap();
+    await expect(button(page, 'Open sheet')).toBeFocused();
+    expect(await ring(button(page, 'Open sheet'))).toBe(false);
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await button(page, 'Open sheet').focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog(page)).toBeVisible();
+    expect(await dialog(page).locator(':focus').evaluate((element) => getComputedStyle(element).outlineStyle)).not.toBe('none');
+  });
+
+  test('with reduced motion it only fades, there and back', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(`${PARTS}/parts`);
+    let movement = await hold(page);
+    await button(page, 'Open sheet').tap();
+    const comes = (await movement.begun(isPanel)).filter(isPanel);
+    expect(comes.map(({ duration, moves }) => [duration, moves])).toEqual([[100, false], [100, false]]);
+    await movement.go();
+    movement = await hold(page);
+    await button(page, 'Close').tap();
+    const goes = (await movement.begun(isPanel)).filter(isPanel);
+    expect(goes.map(({ duration, moves }) => [duration, moves])).toEqual([[100, false], [100, false]]);
+    await movement.go();
+  });
+});
+
+test.describe('the picture of a closed panel looks exactly like the panel', () => {
+  const dialog = (page: Page) => page.getByRole('dialog').last();
+  const inDialog = (page: Page, name: string | RegExp) => dialog(page).getByRole('button', { name });
+  const cake = async (page: Page) => {
+    await page.goto('/');
+    await card(page, 'Basque cheesecake').tap();
+    await expect(h1(page, 'Basque cheesecake')).toBeVisible();
+  };
+  const ingredient = async (page: Page) => {
+    await page.goto('/pantry');
+    await page.getByRole('main').getByRole('listitem').filter({ hasText: 'Flour' }).getByRole('button').tap();
+    await expect(dialog(page)).toBeVisible();
+    await arrived(page);
+  };
+  const drawn = (page: Page) => expect.poll(() => dialog(page).getByRole('img').first().evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
+  const PANELS: [name: string, open: (page: Page) => Promise<void>][] = [
+    ['more actions', async (page) => { await cake(page); await button(page, 'More actions').tap(); }],
+    ['scale', async (page) => { await cake(page); await button(page, 'More actions').tap(); await arrived(page); await inDialog(page, /^Scale/).tap(); await expect(dialog(page).getByRole('heading', { name: /Scale/ })).toBeVisible(); }],
+    ['the ticket', async (page) => { await cake(page); await button(page, 'Ticket').tap(); await drawn(page); }],
+    ['the ticket, large', async (page) => {
+      await cake(page);
+      await button(page, 'Ticket').tap();
+      await drawn(page);
+      await arrived(page);
+      await dialog(page).getByRole('button', { name: 'Look closer' }).first().tap();
+      await expect(page.locator('[data-scroll]')).toBeVisible();
+    }],
+    ['a new ingredient, half typed', async (page) => {
+      await page.goto('/pantry');
+      await button(page, 'Add ingredient').tap();
+      await dialog(page).getByLabel('Ingredient', { exact: true }).fill('Vanilla 50 g');
+    }],
+    ['an ingredient, scrolled', async (page) => { await ingredient(page); await dialog(page).locator('[data-body]').evaluate((body) => body.scrollTo(0, 60)); }],
+    ['the question before deleting, over the form', async (page) => { await ingredient(page); await inDialog(page, /^Delete/).tap(); await expect(page.getByRole('dialog', { name: /^Delete/ })).toBeVisible(); }],
+    ['weight and description', async (page) => { await page.goto('/menu'); await page.getByRole('main').getByRole('button').filter({ hasText: 'Basque cheesecake' }).tap(); }],
+    ['posters', async (page) => { await page.goto('/menu'); await page.getByRole('button', { name: /^Make 1 poster/ }).tap(); await drawn(page); }],
+    ['usual costs', async (page) => { await page.goto('/settings'); await page.getByRole('main').getByRole('button', { name: /usual costs/i }).tap(); }],
+  ];
+
+  for (const [name, open] of PANELS) {
+    test(name, async ({ her: { page, client } }) => {
+      await seed(client, 'sample');
+      // So that nothing blinks in the pictures.
+      await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
+        document.head.append(Object.assign(document.createElement('style'), { textContent: '* { caret-color: transparent !important }' }));
+      }));
+      await open(page);
+      await expect(dialog(page)).toBeVisible();
+      await arrived(page);
+      const count = await page.locator('dialog[open]').count();
+      // Without the ring of the field in use, which goes with the focus.
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      await page.waitForTimeout(200);
+      const before = await page.screenshot();
+      const movement = await hold(page);
+      await page.goBack();
+      await expect(page.locator('dialog[open]')).toHaveCount(count - 1);
+      await movement.begun(({ target }) => /panel|scroll/.test(target));
+      const picture = await page.screenshot();
+      const different = await page.evaluate(async (files) => {
+        const [one, two] = await Promise.all(files.map(async (file) => {
+          const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${file}`)).blob());
+          const canvas = new OffscreenCanvas(image.width, image.height);
+          const pen = canvas.getContext('2d')!;
+          pen.drawImage(image, 0, 0);
+          return pen.getImageData(0, 0, image.width, image.height).data;
+        }));
+        let count = 0;
+        for (let at = 0; at < one!.length; at += 4) if (Math.abs(one![at]! - two![at]!) > 24) count += 1;
+        return count / (one!.length / 4);
+      }, [before.toString('base64'), picture.toString('base64')]);
+      expect(different, 'part of the pixels').toBeLessThan(0.002);
+      await movement.go();
+      await expect(page.locator('[popover][data-leaving]')).toHaveCount(0);
+    });
+  }
 });

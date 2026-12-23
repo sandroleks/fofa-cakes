@@ -29,3 +29,14 @@ function noLinkMenu(event: MouseEvent) {
   if (event.target.closest<HTMLAnchorElement>('a[href]')?.origin === window.location.origin) event.preventDefault();
 }
 if (typeof window !== 'undefined') window.addEventListener('contextmenu', noLinkMenu);
+
+let keys = false;
+/** The last thing she used was a keyboard's key that goes from place to place, and not a finger or letters. */
+export const byKeyboard = (): boolean => keys;
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', () => { keys = false; }, true);
+  window.addEventListener('keydown', ({ key, target }) => {
+    // Android's keyboard has an Enter as well.
+    if (key === 'Tab' || key === 'Escape' || !(target instanceof Element && target.matches(FIELDS))) keys = true;
+  }, true);
+}

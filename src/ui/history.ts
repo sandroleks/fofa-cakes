@@ -170,8 +170,9 @@ export function navigate(to: string | URL, { replace = false }: NavigateOptions 
       if (replace) history.replaceState({ inApp, key, at }, '', to);
       else if (depth() > 0) history.replaceState(opened, '', to);
       else history.pushState(opened, '', to);
-      // The second tap of a double tap would land on whatever the new screen has in that place.
-      ignoreDoubleTap();
+      // The second tap of a double tap would land on whatever the new screen has in that place. Where
+      // she goes back, as Cancel and Back do after a reload, a second tap means the next step back.
+      if (!replace) ignoreDoubleTap();
       draw(replace ? 'none' : 'forward');
     };
     if (extra > 0) {

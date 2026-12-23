@@ -8,13 +8,15 @@
   margin: 0;
   padding: 0;
   border: 0;
-  overflow: hidden;
+  overflow: clip;
   background: var(--tint-pink);
   animation: come var(--time-touch) linear;
 }
+/* The picture fades by itself then, and the page behind it is there. */
+.large[data-leaving] { background: none; pointer-events: none; }
 .large::backdrop { background: var(--tint-pink); }
 @keyframes come { from { opacity: 0; } }
-.scroll { display: flex; height: 100%; overflow: auto; overscroll-behavior: contain; touch-action: auto; }
+.scroll { background: var(--tint-pink); display: flex; height: 100%; overflow: auto; overscroll-behavior: contain; touch-action: auto; }
 .scroll:focus-visible { outline-offset: -3px; }
 /* In the middle when it is lower than the screen, as a ticket is. */
 .scroll > img { display: block; width: 100%; max-width: 760px; height: auto; margin: auto; }

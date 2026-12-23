@@ -44,6 +44,7 @@ window.addEventListener('keydown', () => { last = null; }, true);
 /** She went back with the phone's own button or gesture. The next tap is a new one, wherever it is. */
 export function forgetTap(): void {
   last = null;
+  guard = null;
 }
 
 /** Call it when a panel opens or closes, or a screen opens. After a tap, more taps in that place are ignored for a moment. */
