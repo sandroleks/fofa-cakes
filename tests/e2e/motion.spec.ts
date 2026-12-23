@@ -186,3 +186,109 @@ test.describe('going to a screen', () => {
     await expect(h1(page, 'Lemon cake')).toBeVisible();
   });
 });
+
+/**
+ * A finger, by the page's own events: the engines' real touches can't be sent the same way in both.
+ * It goes to whatever holds the pointer, as in a browser.
+ */
+async function finger(page: Page, target: Locator, by: readonly [x: number, y: number][], { lift = true, pause = 16 } = {}) {
+  const [x, y] = await middle(target);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (const [dx, dy] of by) {
+    await page.mouse.move(x + dx, y + dy);
+    await page.waitForTimeout(pause);
+  }
+  if (lift) await page.mouse.up();
+}
+const steps = (dx: number, dy: number, count = 8) =>
+  Array.from({ length: count }, (_, i) => [(dx * (i + 1)) / count, (dy * (i + 1)) / count] as [number, number]);
+
+test.describe('messages', () => {
+  /** What she can read and press: not the copy that is on its way out. */
+  const message = (page: Page, text: string) => page.getByRole('status').getByText(text, { exact: true });
+  const toast = (page: Page, text: string) => message(page, text).locator('..');
+
+  test.beforeEach(async ({ page }) => {
+    await page.goto(`${PARTS}/parts`);
+    await expect(button(page, 'Page undo')).toBeVisible();
+  });
+
+  test('one rises to its place in 200 ms, and only fades when it goes', async ({ page }) => {
+    let movement = await hold(page);
+    await button(page, 'Page plain').tap();
+    const comes = (await movement.begun()).filter(({ target }) => target.includes('toast'));
+    expect(comes.filter(({ moves }) => moves).map(({ duration }) => duration)).toEqual([200]);
+    expect(comes.filter(({ moves }) => !moves).map(({ duration }) => duration)).toEqual([100]);
+    await movement.go();
+    await expect.poll(() => running(page)).toBe(0);
+    await button(page, 'Page undo').tap();
+    await expect(message(page, 'Deleted')).toBeVisible();
+    await expect.poll(() => running(page)).toBe(0);
+    movement = await hold(page);
+    await button(page, 'Undo').tap();
+    const goes = (await movement.begun()).filter(({ target }) => target.includes('toast'));
+    expect(goes.map(({ duration, moves }) => [duration, moves])).toEqual([[100, false]]);
+    // Undo has run, and nothing of the message can be used or heard any more.
+    expect(await page.evaluate(() => (window as unknown as { log: string[] }).log)).toEqual(['undo']);
+    await expect(button(page, 'Undo')).toHaveCount(0);
+    await expect(message(page, 'Deleted')).toHaveCount(0);
+    await movement.go();
+    await expect(page.getByText('Deleted', { exact: true })).toHaveCount(0);
+  });
+
+  test('Undo counts while the message is still rising', async ({ page }) => {
+    const movement = await hold(page);
+    await button(page, 'Page undo').tap();
+    await movement.begun();
+    await button(page, 'Undo').tap({ force: true });
+    expect(await page.evaluate(() => (window as unknown as { log: string[] }).log)).toEqual(['undo']);
+    await movement.go();
+  });
+
+  for (const [side, way] of [['left', -1], ['right', 1]] as const) {
+    test(`it can be swiped away to the ${side}`, async ({ page }) => {
+      await button(page, 'Page undo').tap();
+      await expect.poll(() => running(page)).toBe(0);
+      const before = await box(toast(page, 'Deleted'));
+      await finger(page, message(page, 'Deleted'), steps(way * 60, 0), { lift: false });
+      expect((await box(toast(page, 'Deleted'))).x - before.x).toBeCloseTo(way * 60, 0);
+      await page.mouse.move(before.x + before.width / 2 + way * 220, before.y + 20, { steps: 4 });
+      await page.mouse.up();
+      await expect(message(page, 'Deleted')).toHaveCount(0);
+      expect(await page.evaluate(() => (window as unknown as { log: string[] }).log)).toEqual([]);
+    });
+  }
+
+  test('a short pull lets it back, and Undo isn’t pressed by it', async ({ page }) => {
+    await button(page, 'Page undo').tap();
+    await expect.poll(() => running(page)).toBe(0);
+    const before = await box(toast(page, 'Deleted'));
+    await finger(page, button(page, 'Undo'), steps(-40, 0), { pause: 40 });
+    await expect.poll(async () => (await box(toast(page, 'Deleted'))).x).toBeCloseTo(before.x, 0);
+    await expect(message(page, 'Deleted')).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as { log: string[] }).log)).toEqual([]);
+    await button(page, 'Undo').tap();
+    expect(await page.evaluate(() => (window as unknown as { log: string[] }).log)).toEqual(['undo']);
+  });
+
+  test('one that moves into a panel doesn’t come again', async ({ page }) => {
+    await button(page, 'Page undo').tap();
+    await expect.poll(() => running(page)).toBe(0);
+    const movement = await hold(page);
+    await button(page, 'Open sheet').tap();
+    await expect(page.getByRole('dialog').getByText('Deleted', { exact: true })).toBeVisible();
+    expect((await movement.begun()).filter(({ target }) => target.includes('toast'))).toEqual([]);
+    await movement.go();
+  });
+
+  test('with reduced motion it only fades', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const movement = await hold(page);
+    await button(page, 'Page plain').tap();
+    const all = (await movement.begun()).filter(({ target }) => target.includes('toast'));
+    expect(all.filter(({ moves, duration }) => moves && duration > 0)).toEqual([]);
+    expect(all.map(({ duration }) => duration)).toContain(100);
+    await movement.go();
+  });
+});

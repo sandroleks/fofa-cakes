@@ -1,8 +1,9 @@
 import {
   createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useReducer, useRef, useState,
-  type ReactNode,
+  type MouseEvent, type PointerEvent, type ReactNode,
 } from 'react';
 import { useLocation } from 'wouter';
+import { arrive, fadeIn, leave, time } from './motion';
 import styles from './Toast.module.css';
 
 export interface ToastOptions {
@@ -162,18 +163,40 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     };
   }, [item, paused, hurried, stays]);
 
+  const id = item?.id;
+  const swipe = useSwipeAway(() => { if (id !== undefined) dispatch({ done: id }); });
+  // It comes from the edge it lies at. One that only moves into a panel, or out of it, is there already.
+  const element = useRef<HTMLDivElement>(null);
+  const last = useRef<{ id: number; element: HTMLElement; leaving: Element } | null>(null);
+  useLayoutEffect(() => {
+    const [was, now] = [last.current, element.current];
+    if (was && was.id !== id) {
+      const way = swipe.way();
+      if (was.leaving.isConnected) leave(was.element, was.leaving, way);
+    }
+    last.current = now && id !== undefined
+      ? { id, element: now, leaving: now.closest('[data-messages]')!.querySelector('[data-leaving]')! } : null;
+    if (!now || was?.id === id) return;
+    const { top: edge } = now.getBoundingClientRect();
+    arrive(now, `translateY(${edge < window.innerHeight / 2 ? -16 : 16}px)`);
+    fadeIn(now);
+  }, [id, top, swipe]);
+
   const release = () => setTouched(false);
   const view = item && (
     <div
       key={item.id}
+      ref={element}
       className={item.tone === 'problem' ? `${styles.toast} ${styles.problem}` : styles.toast}
       data-over={item.over}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
-      onPointerDown={() => setTouched(true)}
-      onPointerUp={release}
-      onPointerCancel={release}
+      onPointerDown={(event) => { setTouched(true); swipe.down(event); }}
+      onPointerMove={swipe.move}
+      onPointerUp={(event) => { release(); swipe.up(event); }}
+      onPointerCancel={(event) => { release(); swipe.cancel(event); }}
       onPointerLeave={release}
+      onClickCapture={swipe.click}
     >
       <span className={styles.text}>{item.text}</span>
       {item.next && (
@@ -202,6 +225,84 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/** Sideways by more than this it is meant, and no tap, in px. */
+const MEANT = 8;
+/** Faster than this it goes, also after a short way, in px per ms. */
+const FLICK = 0.4;
+
+/** A message follows the finger sideways. Past a third of its width, or flicked, it goes; otherwise it comes back. */
+function useSwipeAway(away: () => void) {
+  const go = useRef(away);
+  useLayoutEffect(() => { go.current = away; });
+  const [swipe] = useState(() => {
+    let drag: { id: number; x: number; y: number; at: number; time: number; speed: number; follows: boolean } | null = null;
+    let dragged = false;
+    let way: string | undefined;
+    const back = (element: HTMLElement) => {
+      const from = element.style.transform;
+      element.style.transform = '';
+      element.style.opacity = '';
+      if (from) arrive(element, from);
+    };
+    return {
+      /** Where the message that has just gone was swiped to. */
+      way() {
+        const to = way;
+        way = undefined;
+        return to;
+      },
+      down(event: PointerEvent<HTMLElement>) {
+        if (!event.isPrimary) return;
+        dragged = false;
+        drag = { id: event.pointerId, x: event.clientX, y: event.clientY, at: event.clientX, time: event.timeStamp, speed: 0, follows: false };
+      },
+      move(event: PointerEvent<HTMLElement>) {
+        if (drag?.id !== event.pointerId) return;
+        const [dx, dy] = [event.clientX - drag.x, event.clientY - drag.y];
+        const element = event.currentTarget;
+        if (!drag.follows) {
+          if (Math.abs(dx) < MEANT || Math.abs(dx) < Math.abs(dy)) return;
+          drag.follows = true;
+          dragged = true;
+          element.setPointerCapture(event.pointerId);
+          element.getAnimations().forEach((animation) => animation.finish());
+        }
+        if (event.timeStamp > drag.time) drag.speed = (event.clientX - drag.at) / (event.timeStamp - drag.time);
+        drag.at = event.clientX;
+        drag.time = event.timeStamp;
+        element.style.transform = `translateX(${dx}px)`;
+        element.style.opacity = String(Math.max(0.2, 1 - Math.abs(dx) / element.offsetWidth));
+      },
+      up(event: PointerEvent<HTMLElement>) {
+        if (drag?.id !== event.pointerId) return;
+        const { follows, x, speed, time: moved } = drag;
+        drag = null;
+        if (!follows) return;
+        const dx = event.clientX - x;
+        const flicked = Math.abs(speed) > FLICK && Math.sign(speed) === Math.sign(dx) && event.timeStamp - moved < 100;
+        if (Math.abs(dx) < event.currentTarget.offsetWidth / 3 && !flicked) return back(event.currentTarget);
+        // Without movement it only fades.
+        way = time('small') > 0 ? `translateX(${Math.sign(dx) * 110}%)` : undefined;
+        go.current();
+      },
+      cancel(event: PointerEvent<HTMLElement>) {
+        if (drag?.id !== event.pointerId) return;
+        const { follows } = drag;
+        drag = null;
+        if (follows) back(event.currentTarget);
+      },
+      /** The finger that pulled it presses nothing when it lifts. */
+      click(event: MouseEvent) {
+        if (!dragged || event.detail === 0) return;
+        dragged = false;
+        event.preventDefault();
+        event.stopPropagation();
+      },
+    };
+  });
+  return swipe;
+}
+
 /** A sheet's own place for toasts: everything outside a modal dialog is inert. */
 export function ToastSlot() {
   const id = useId();
@@ -214,7 +315,9 @@ export function ToastSlot() {
 function Regions({ here, inSheet }: { here: boolean; inSheet?: boolean }) {
   const { view, problem } = useContext(PlacesContext)!;
   return (
-    <div className={inSheet ? `${styles.place} ${styles.inSheet}` : styles.place}>
+    <div className={inSheet ? `${styles.place} ${styles.inSheet}` : styles.place} data-messages>
+      {/* Where one that has gone fades out. React puts nothing in it. */}
+      <div className={styles.leaving} data-leaving />
       <div role="status">{here && !problem && view}</div>
       <div aria-live="assertive">{here && problem && <div role="alert">{view}</div>}</div>
     </div>
