@@ -180,8 +180,11 @@ test.describe('on every size', () => {
     await expect(totals(page)).toContainText('8,25 €');
     await expect(totals(page)).toContainText('64,89 €');
     await checkPage(page);
-    await expect(page.getByText('Box 1,50 €, 60 % markup')).toBeVisible();
-    await page.getByRole('button', { name: /^Costs for this cake/ }).click();
+    // On a computer they stand beside the recipe, open.
+    if (page.viewportSize()!.width < 1024) {
+      await expect(page.getByText('Box 1,50 €, 60 % markup')).toBeVisible();
+      await page.getByRole('button', { name: /^Costs for this cake/ }).click();
+    }
     for (const label of ['Box', 'Energy', 'Delivery', 'Markup']) await expect(page.getByLabel(label, { exact: true })).toBeVisible();
     await amountButton(page, SUGAR).click();
     await expect(amountOf(page, SUGAR)).toBeFocused();
@@ -219,7 +222,9 @@ test.describe('on every size', () => {
     expect(field.y).toBeGreaterThanOrEqual(top.y + top.height);
     if (page.viewportSize()!.width > 1000) {
       const last = (await options(page).last().boundingBox())!;
-      expect(last.y + last.height).toBeLessThanOrEqual((await totals(page).boundingBox())!.y);
+      // The amounts stand beside it there.
+      expect(last.y + last.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+      expect(last.x + last.width).toBeLessThanOrEqual((await totals(page).boundingBox())!.x);
     }
     await checkPage(page);
   });

@@ -240,13 +240,15 @@ test.describe('on every size', () => {
         expect(toast.y).toBeGreaterThanOrEqual(0);
         expect(toast.y).toBeLessThan(20);
         const solid = await page.locator('[data-bar][data-solid]').count() > 0;
-        const bar = (await page.locator('[data-bar]').boundingBox())!;
+        const bar = (await page.locator('[data-bar][data-cover]').boundingBox())!;
         const apart = (box: { x: number; y: number; width: number; height: number }) =>
           box.y + box.height <= toast.y || box.y >= toast.y + toast.height
           || box.x + box.width <= toast.x || box.x >= toast.x + toast.width;
         const covered: string[] = [];
         for (const [name, part] of [
-          ['the button', page.getByRole('link', { name: 'Edit recipe' })], ['Back', button(page, 'Back')],
+          ['the button', page.getByRole('link', { name: 'Edit recipe' })],
+          // Beside the list there is nothing to go back to.
+          ['Back', info.project.name === 'computer' ? button(page, 'More actions') : button(page, 'Back')],
           ['the card', h1(page, CAKE).locator('xpath=ancestor::section')], ['the answer', panel(page)],
         ] as const) {
           const box = (await part.boundingBox())!;
@@ -260,7 +262,8 @@ test.describe('on every size', () => {
       await page.evaluate(() => window.scrollTo(0, 0));
     }
     // On the list it is above the navigation again.
-    await button(page, 'Back').click();
+    if (info.project.name === 'computer') await page.goBack();
+    else await button(page, 'Back').click();
     await expect(row(page)).toBeVisible();
     await expect.poll(async () => (await button(page, 'Undo').boundingBox())!.y).toBeGreaterThan(300);
   });
@@ -1193,7 +1196,9 @@ test.describe('the app’s notices on a cake’s page', () => {
   async function coversNothing(page: Page) {
     const box = (await line(page).boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(44);
-    for (const part of [button(page, 'Back'), page.getByRole('link', { name: 'Edit recipe' }), panel(page),
+    // From 1024 px the list stands beside the cake, and there is no Back.
+    const beside = page.viewportSize()!.width >= 1024;
+    for (const part of [button(page, beside ? 'More actions' : 'Back'), page.getByRole('link', { name: 'Edit recipe' }), panel(page),
       page.getByRole('heading', { level: 1 }).locator('xpath=ancestor::section')]) {
       const other = (await part.boundingBox())!;
       expect(box.y + box.height <= other.y || box.y >= other.y + other.height
@@ -1297,7 +1302,11 @@ test.describe('the app’s notices on a cake’s page', () => {
     await row(page, long).click();
     await field(page).fill('65');
     await field(page).press('Enter');
-    await button(page, 'Back').click();
+    if (info.project.name === 'computer') {
+      await page.goBack();
+      // Until the message has come to its place.
+      await page.waitForTimeout(300);
+    } else await button(page, 'Back').click();
     await row(page).click();
     await expect(h1(page, CAKE)).toBeVisible();
     const toast = button(page, 'Undo').locator('..');
