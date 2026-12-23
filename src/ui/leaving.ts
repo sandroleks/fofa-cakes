@@ -15,12 +15,13 @@ interface Kept {
   seen: [name: string, value: string][];
 }
 
-const SEEN = ['--above', '--below', '--pill', '--low', '--lowest'];
+/** `--under` as well: it is worked out where it is written, at the root, and not again below it. */
+const SEEN = ['--above', '--below', '--pill', '--low', '--lowest', '--under'];
 /** Others look for a panel by these, and labels for their fields. */
 const NAMES = ['id', 'for', 'data-panel', 'data-body', 'data-handle', 'data-autofocus', 'data-undo'];
 
 function keep(dialog: Element): Kept {
-  const { style } = document.documentElement;
+  const root = getComputedStyle(document.documentElement);
   const all = [...dialog.querySelectorAll('*')];
   return {
     scrolled: all.filter(({ scrollTop, scrollLeft }) => scrollTop || scrollLeft).map((element) => [element, element.scrollTop, element.scrollLeft]),
@@ -28,7 +29,7 @@ function keep(dialog: Element): Kept {
       const { transform, opacity } = getComputedStyle(element);
       return [element, { transform, opacity }];
     })),
-    seen: SEEN.map((name) => [name, style.getPropertyValue(name)]),
+    seen: SEEN.map((name) => [name, root.getPropertyValue(name)]),
   };
 }
 
@@ -43,7 +44,7 @@ function show(dialog: Element, parent: Element | null, { scrolled, parts, seen }
   picture.setAttribute('data-leaving', '');
   // It doesn't come again.
   picture.style.animation = 'none';
-  for (const [name, value] of seen) if (value) picture.style.setProperty(name, value);
+  for (const [name, value] of seen) picture.style.setProperty(name, value);
   picture.append(...dialog.childNodes);
   // Its message is on the page by now, or in the panel below. Only its room stays.
   picture.querySelector('[data-messages]')?.replaceChildren();

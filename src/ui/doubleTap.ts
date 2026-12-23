@@ -13,14 +13,34 @@ const OPENED_BY_TAP = 500;
 /** What counts as the same place, in px: about the size of a fingertip. */
 const NEAR = 48;
 
+/** So long after a new screen has come nobody can mean anything on it yet, in ms. */
+const UNREAD = 100;
+/** What was in that place before, or does no harm. */
+const ANYTIME = 'nav, [data-back], [data-field], input, textarea, select, label';
+
 let last: { x: number; y: number; at: number } | null = null;
+/** When the finger went down, and when the screen came. */
+let pressed = 0;
+let drawn = -Infinity;
 let guard: { x: number; y: number; until: number } | null = null;
 
 function onDown(event: PointerEvent) {
-  if (event.isPrimary) last = { x: event.clientX, y: event.clientY, at: performance.now() };
+  if (!event.isPrimary) return;
+  last = { x: event.clientX, y: event.clientY, at: performance.now() };
+  // By the browser's own clock: a busy phone tells of it later.
+  pressed = event.timeStamp;
 }
 
+/** Meant for the screen before. It is over soon in any case: some helpers click without a finger. */
+const tooEarly = (event: MouseEvent) => event.detail !== 0 && pressed < drawn + UNREAD && performance.now() < drawn + WAIT
+  && event.target instanceof Element && !event.target.closest(ANYTIME);
+
 function ignore(event: MouseEvent) {
+  if (tooEarly(event)) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    return;
+  }
   if (!guard) return;
   if (performance.now() > guard.until) {
     guard = null;
@@ -47,6 +67,14 @@ window.addEventListener('input', forgetTap, true);
 export function forgetTap(): void {
   last = null;
   guard = null;
+}
+
+/**
+ * A new screen is there. A tap from before, or right after, was meant for what lay there: it could
+ * take a suggested price of a cake she hasn't seen yet.
+ */
+export function screenCame(): void {
+  drawn = performance.now();
 }
 
 /** Call it when a panel opens or closes, or a screen opens. After a tap, more taps in that place are ignored for a moment. */

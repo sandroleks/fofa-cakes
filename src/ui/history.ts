@@ -11,7 +11,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { useLocation } from 'wouter';
-import { forgetTap, ignoreDoubleTap } from './doubleTap';
+import { forgetTap, ignoreDoubleTap, screenCame } from './doubleTap';
 import { dropPictures } from './leaving';
 
 interface Entry {
@@ -96,6 +96,7 @@ function draw(direction: Direction, { moved = false, again = false } = {}) {
   const show = () => {
     drawnPath = window.location.pathname;
     listeners.forEach((listener) => listener());
+    if (direction === 'forward' && !again) screenCame();
   };
 
   if (direction !== 'none' && !moved && typeof document.startViewTransition === 'function') {

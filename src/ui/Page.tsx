@@ -166,5 +166,5 @@ function Settings() {
 
 export function Back({ href, cancel, onPress }: { href: string; cancel?: boolean; onPress?: () => void }) {
   const back = useBack(href);
-  return <IconButton label={cancel ? 'Cancel' : 'Back'} icon={cancel ? X : ChevronLeft} onClick={() => { onPress?.(); back(); }} />;
+  return <IconButton data-back label={cancel ? 'Cancel' : 'Back'} icon={cancel ? X : ChevronLeft} onClick={() => { onPress?.(); back(); }} />;
 }

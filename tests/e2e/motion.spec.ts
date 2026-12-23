@@ -1,6 +1,7 @@
 // How things move, in Chromium and in WebKit: what runs is read from the browser itself, never
 // guessed from waiting. The rules are in docs of the owner's workspace; the times are in tokens.css.
 import type { Locator, Page } from '@playwright/test';
+import { imitateSafari, keyboard } from './safari';
 import { arrived, expect, seed, test } from './session';
 
 const PARTS = `http://localhost:${Number(process.env.E2E_PORT ?? 5174) + 1}`;
@@ -571,6 +572,7 @@ test.describe('lists', () => {
     await button(page, 'Undo').tap();
     let { travel, fade } = ofRows(await movement.begun(({ name: called }) => called === 'row'));
     expect(new Set(travel.map(({ duration }) => duration))).toEqual(new Set([200]));
+    expect(new Set([...travel, ...fade].map(({ delay }) => delay))).toEqual(new Set([0]));
     expect(fade.map(({ duration }) => duration)).toEqual([100]);
     // They begin where they were.
     expect((await box(rows(page).nth(3))).y).toBeCloseTo(flour.y, 0);
@@ -582,6 +584,8 @@ test.describe('lists', () => {
     ({ travel, fade } = ofRows(await movement.begun(({ name: called }) => called === 'row')));
     expect(travel.length).toBeGreaterThan(2);
     expect(fade.map(({ duration }) => duration)).toEqual([100]);
+    // The two panels still cover the list: it begins once they are nearly gone.
+    expect(new Set([...travel, ...fade].map(({ delay }) => delay))).toEqual(new Set([100]));
     await expect(rows(page)).toHaveCount(count - 1);
     await movement.go();
     await expect(page.locator('main li')).toHaveCount(count - 1);
@@ -1099,5 +1103,177 @@ test.describe('a tap counts, also when the finger slides a little', () => {
     // Safari gives no click once the page has taken a movement from it.
     expect(await touch(button(page, 'Next sheet'), [1, 3, 6])).toEqual([false, false, false]);
     await lift(page);
+  });
+});
+
+test.describe('the first moment of a new screen', () => {
+  /** Presses this as soon as the cake's page is drawn, or `after` some ms. */
+  const pressEarly = (page: Page, name: string, after = 0) => page.evaluate(({ name, after }) => {
+    const press = () => {
+      const target = [...document.querySelectorAll<HTMLElement>('button, a, input')]
+        .find((element) => (element.getAttribute('aria-label') ?? element.textContent) === name || element.matches(`input[id]:not([type=checkbox])`) && name === 'field')!;
+      const { left, top, width, height } = target.getBoundingClientRect();
+      const how = { bubbles: true, cancelable: true, detail: 1, clientX: left + width / 2, clientY: top + height / 2, isPrimary: true };
+      for (const [Type, type] of [[PointerEvent, 'pointerdown'], [MouseEvent, 'mousedown'], [MouseEvent, 'click']] as const) {
+        const event = new Type(type, how);
+        // Safari's "mousedown" is stopped for the focus (pressing.ts).
+        if (!target.dispatchEvent(event) && type === 'click') Object.assign(window, { stopped: true });
+      }
+      Object.assign(window, { pressed: true });
+    };
+    new MutationObserver((_, observer) => {
+      if (document.querySelector('h1')?.textContent !== 'Lemon cake') return;
+      observer.disconnect();
+      if (after) setTimeout(press, after);
+      else press();
+    }).observe(document.body, { subtree: true, childList: true });
+  }, { name, after });
+  const state = (page: Page) => page.evaluate(() => {
+    const { pressed, stopped, log } = window as unknown as { pressed?: true; stopped?: true; log: string[] };
+    return { pressed: pressed ?? false, stopped: stopped ?? false, log };
+  });
+  const open = async (page: Page, name: string, after?: number) => {
+    await page.goto(`${PARTS}/cards`);
+    await expect(card(page, 'Lemon cake')).toBeVisible();
+    await pressEarly(page, name, after);
+    await card(page, 'Lemon cake').tap();
+    await expect.poll(async () => (await state(page)).pressed).toBe(true);
+  };
+
+  test('a tap she can’t have meant does nothing', async ({ page }) => {
+    await open(page, 'Share');
+    expect(await state(page)).toMatchObject({ stopped: true, log: [] });
+  });
+
+  test('after 100 ms every tap counts', async ({ page }) => {
+    await open(page, 'Share', 130);
+    expect(await state(page)).toMatchObject({ stopped: false, log: ['share'] });
+  });
+
+  test('Back and a field count from the first moment', async ({ page }) => {
+    await open(page, 'field');
+    expect((await state(page)).stopped).toBe(false);
+    await open(page, 'Back');
+    await expect(h1(page, 'Cards')).toBeVisible();
+  });
+
+  test('so does a tab', async ({ page }) => {
+    await page.goto(`${PARTS}/main`);
+    await expect(h1(page, 'Main list')).toBeVisible();
+    await page.evaluate(() => {
+      new MutationObserver((_, observer) => {
+        if (document.querySelector('h1')?.textContent !== 'Pantry list') return;
+        observer.disconnect();
+        setTimeout(() => {
+          const tab = [...document.querySelectorAll('nav a')].find(({ textContent }) => textContent === 'Menu')!;
+          for (const type of ['pointerdown', 'mousedown', 'click']) {
+            tab.dispatchEvent(new (type === 'pointerdown' ? PointerEvent : MouseEvent)(type, { bubbles: true, cancelable: true, detail: 1, isPrimary: true } as PointerEventInit));
+          }
+        });
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
+    await page.getByRole('navigation').getByRole('link', { name: 'Pantry' }).tap();
+    await expect(h1(page, 'Menu list')).toBeVisible();
+  });
+});
+
+test.describe('what only she has done moves a list', () => {
+  const moved = async (page: Page, first: string | null, wait: number, then: string) => {
+    await page.goto(`${PARTS}/rows`);
+    await expect(button(page, 'She changes Bread')).toBeVisible();
+    if (first) await button(page, first).tap();
+    await page.waitForTimeout(wait);
+    const movement = await hold(page);
+    await button(page, then).tap();
+    await expect(page.locator('main li:not([data-leaving])')).toHaveCount(4);
+    // Two frames, in which it would have begun.
+    await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
+    const rows = (await movement.held()).filter(({ name }) => name === 'row').length;
+    await movement.go();
+    return rows > 0;
+  };
+
+  test('a deletion elsewhere doesn’t, right after a change of hers to another row, or long after one to the same', async ({ page }) => {
+    expect(await moved(page, null, 0, 'She deletes Bread')).toBe(true);
+    expect(await moved(page, 'She changes Bread', 0, 'Cream goes elsewhere')).toBe(false);
+    // What she did is over after a second.
+    expect(await moved(page, 'She changes Bread', 1100, 'Bread goes elsewhere')).toBe(false);
+  });
+});
+
+test.describe('nothing is done that she didn’t mean', () => {
+  const log = (page: Page) => page.evaluate(() => (window as unknown as { log: string[] }).log);
+
+  test('a message pulled by its Undo: the click some browsers still send presses nothing, a key does', async ({ page }) => {
+    await page.goto(`${PARTS}/parts`);
+    await button(page, 'Page undo').tap();
+    await arrived(page);
+    await finger(page, button(page, 'Undo'), steps(-60, 0), { pause: 30 });
+    await page.waitForTimeout(150);
+    const click = (detail: number) => button(page, 'Undo').evaluate((element, times) => {
+      element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: times }));
+    }, detail);
+    // The browser's own click after the pull has gone to the message. This is one that goes to the button.
+    await finger(page, button(page, 'Undo'), steps(-60, 0), { lift: false, pause: 30 });
+    await click(1);
+    expect(await log(page)).toEqual([]);
+    await page.mouse.up();
+    await click(0);
+    expect(await log(page)).toEqual(['undo']);
+  });
+
+  test('a switch whose pull the browser takes for scrolling stays as it was', async ({ page }) => {
+    await page.goto(`${PARTS}/controls`);
+    const control = page.getByRole('switch', { name: 'On the menu' });
+    await expect(control).toBeVisible();
+    await control.evaluate((element) => {
+      const { left, top } = element.getBoundingClientRect();
+      const send = (type: string, dx: number) => element.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, isPrimary: true, pointerId: 1, clientX: left + 20 + dx, clientY: top + 30,
+      }));
+      // No real finger is down, so there is none to hold.
+      element.setPointerCapture = () => {};
+      send('pointerdown', 0);
+      send('pointermove', 17);
+      send('pointercancel', 17);
+    });
+    await expect(control).not.toBeChecked();
+    expect(await log(page)).toEqual([]);
+    expect(await control.getAttribute('data-dragged')).toBeNull();
+  });
+
+  test('a panel whose pull is interrupted comes back', async ({ page }) => {
+    await page.goto(`${PARTS}/parts`);
+    await button(page, 'Open sheet').tap();
+    await arrived(page);
+    const panel = page.locator('dialog [data-panel]');
+    const place = await box(panel);
+    await touch(button(page, 'Next sheet'), [20, place.height * 0.5]);
+    expect((await box(panel)).y - place.y).toBeGreaterThan(place.height * 0.3);
+    await page.waitForTimeout(150);
+    await lift(page, 'touchcancel');
+    await expect.poll(async () => (await box(panel)).y).toBeCloseTo(place.y, 0);
+    await expect(page.getByRole('dialog')).toBeVisible();
+  });
+
+  test('a panel closed above the keyboard leaves from there, though the keyboard goes at once', async ({ page }) => {
+    await imitateSafari(page);
+    await page.goto(`${PARTS}/long`);
+    await button(page, 'Add item').tap();
+    await arrived(page);
+    await page.getByLabel('Field 1').focus();
+    await keyboard(page, 409, 60);
+    await arrived(page);
+    const place = await box(page.locator('dialog [data-panel]'));
+    const movement = await hold(page);
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>('dialog [aria-label=Close]')!.click();
+      setTimeout(() => (window.visualViewport as unknown as { set(height: number, offset: number): void }).set(0, 0));
+    });
+    await movement.begun(({ target }) => /panel/.test(target));
+    await page.waitForTimeout(100);
+    const at = await box(page.locator('[popover][data-leaving] [data-part=panel]'));
+    expect([at.y, at.height].map(Math.round)).toEqual([place.y, place.height].map(Math.round));
+    await movement.go();
   });
 });

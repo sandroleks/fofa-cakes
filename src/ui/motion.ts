@@ -19,6 +19,12 @@ export const track = (element: Element, from: Keyframe, to: Keyframe, ms: number
 export const arrive = (element: Element, from: string): Animation =>
   track(element, { transform: from }, { transform: 'none' }, time('small'));
 
+/** It begins a touch later, and until then it is seen where it begins. Nothing waits for it. */
+export function later(animation: Animation): Animation {
+  animation.effect!.updateTiming({ delay: time('touch'), fill: 'both' });
+  return animation;
+}
+
 /** On top of whatever else moves it now: from `by` px below its place. */
 export const glide = (element: Element, by: number): Animation =>
   element.animate([{ transform: `translateY(${by}px)` }, { transform: 'translateY(0)' }], { duration: time('small'), easing: read('--ease'), composite: 'add' });
@@ -35,9 +41,10 @@ export const fadeIn = (element: HTMLElement): Animation =>
  * page, is still seen on its way out. It is only a picture by then: nothing in it can be pressed,
  * focused or heard.
  */
-export function leave(element: HTMLElement, to?: string): void {
+export function leave(element: HTMLElement, to?: string): Animation[] {
   element.inert = true;
   element.setAttribute('aria-hidden', 'true');
   const ends = to ? [fadeOut(element, time('small')), track(element, {}, { transform: to }, time('small'), 'forwards')] : [fadeOut(element)];
   void Promise.allSettled(ends.map(({ finished }) => finished)).then(() => element.remove());
+  return ends;
 }

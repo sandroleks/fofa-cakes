@@ -27,6 +27,7 @@ import { useOpened } from '../../src/ui/opened';
 import { Segments } from '../../src/screens/EditCake/Segments';
 import { Switch as OnOff } from '../../src/screens/Menu/Switch';
 import { Page } from '../../src/ui/Page';
+import { rowMoves, useRows } from '../../src/ui/rows';
 import { SearchField } from '../../src/ui/SearchField';
 import { Sheet } from '../../src/ui/Sheet';
 import { UnitPicker } from '../../src/ui/UnitPicker';
@@ -162,7 +163,7 @@ function Cover({ name }: { name: string }) {
     <CoverPage list="bakes" id={name} title={name} subtitle="A cake" back="/cards" tint="var(--tint-butter)"
       picture={<CakePicture cake={{ name, type: 'cake' }} size={262} />}
       actions={<IconButton label="More actions" icon={Ellipsis} />}
-      buttons={<><Button full>Edit</Button><Button full kind="outline">Share</Button></>}
+      buttons={<><Button full>Edit</Button><Button full kind="outline" onClick={() => log.push('share')}>Share</Button></>}
       lead={<NumberField label="Cover price" format="price" big unit="€" value={price} together={result}
         error={wrong && 'Enter a number.'}
         onChange={(value, valid) => { log.push(`${value} ${valid}`); setPrice(value); setWrong(false); }}
@@ -299,6 +300,24 @@ function Extras() {
   );
 }
 
+/** A list that she changes, or another device does. */
+function Rows() {
+  const [names, setNames] = useState(['Almonds', 'Bread', 'Cream', 'Dates', 'Eggs']);
+  const list = useRows<HTMLUListElement>(names);
+  const remove = (name: string) => setNames((now) => now.filter((other) => other !== name));
+  return (
+    <Page title="Rows" pink edge>
+      <ul ref={list} style={{ position: 'relative', listStyle: 'none', margin: 0, padding: 0 }}>
+        {names.map((name) => <li key={name} style={{ height: 60 }}>{name}</li>)}
+      </ul>
+      <Button kind="outline" onClick={() => { rowMoves('Bread'); remove('Bread'); }}>She deletes Bread</Button>
+      <Button kind="outline" onClick={() => rowMoves('Bread')}>She changes Bread</Button>
+      <Button kind="outline" onClick={() => remove('Bread')}>Bread goes elsewhere</Button>
+      <Button kind="outline" onClick={() => remove('Cream')}>Cream goes elsewhere</Button>
+    </Page>
+  );
+}
+
 /** Controls whose thumb moves. */
 function Controls() {
   const [on, setOn] = useState(false);
@@ -371,6 +390,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/extras" component={Extras} />
           <Route path="/fields" component={Fields} />
           <Route path="/controls" component={Controls} />
+          <Route path="/rows" component={Rows} />
           <Route path="/waiting"><Placeholder known at="/" /></Route>
           <Route path="/waiting/cake"><Placeholder known at="/cakes/1" /></Route>
           <Route path="/waiting/unknown"><Placeholder known={false} at="/" /></Route>
