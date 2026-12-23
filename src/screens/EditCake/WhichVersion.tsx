@@ -2,9 +2,10 @@
 import { useWorkspace } from '../../data/store';
 import { eur } from '../../domain/format';
 import type { Cake, ShownCake } from '../../domain/types';
+import { recipeOn } from '../../domain/versions';
 import { Button } from '../../ui/Button';
 import { Sheet } from '../../ui/Sheet';
-import { hersOn, tellApart } from './editing';
+import { tellApart } from './editing';
 import styles from './WhichVersion.module.css';
 
 export function WhichVersion({ mine, theirs, onMine, onTheirs, onClose }: {
@@ -32,7 +33,7 @@ export function WhichVersion({ mine, theirs, onMine, onTheirs, onClose }: {
           ? <>The recipe of <b>{theirs.name}</b> was also changed on another device. Which one do you want to keep?</>
           : <>Your version of <b>{mine.name}</b> is still here.</>}
       </p>
-      <Button full onClick={onMine}>{theirs ? `My version: ${withPrice(ours, hersOn(mine, theirs))}` : 'Save it as a new cake'}</Button>
+      <Button full onClick={onMine}>{theirs ? `My version: ${withPrice(ours, recipeOn(mine, theirs))}` : 'Save it as a new cake'}</Button>
       <Button full kind="outline" onClick={onTheirs}>{theirs ? `Other device: ${withPrice(others, theirs)}` : 'Discard my changes'}</Button>
     </Sheet>
   );

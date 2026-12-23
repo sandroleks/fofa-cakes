@@ -2,6 +2,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { saveCake } from '../../src/data/saveCake';
 import { loadWorkspace } from '../../src/data/workspace';
 import { costCake } from '../../src/domain/cost';
 import { eur } from '../../src/domain/format';
@@ -307,6 +308,26 @@ test.describe('what she can do with a cake', () => {
     await expect(main(page)).toContainText('Cheesecake, 26 cm tin');
     await expect(dialog(page)).toHaveCount(0);
     await expect.poll(async () => (await stored(client))?.tinCm).toBe(26);
+  });
+
+  test('Undo after another device changed the recipe: saving her unfinished one asks which is right', async ({ her: { page, client } }) => {
+    await open(page, client);
+    await leaveUnsaved(page);
+    // Not known here.
+    await saveCake(client, { ...(await stored(client))!, labourHours: 7 });
+    await choose(page, 'Delete');
+    await expect.poll(() => cakes(client)).toEqual([]);
+    await expect.poll(async () => (await onDevice(page)).includes('"tinCm":26')).toBe(false);
+    await button(page, 'Undo').tap();
+    await expect.poll(async () => (await stored(client))?.labourHours).toBe(7);
+    await expect(row(page)).toContainText('Unsaved changes');
+    await row(page).tap();
+    await page.getByRole('link', { name: 'Edit recipe' }).tap();
+    await button(page, 'Continue').tap();
+    await expect(page.getByLabel('Tin size')).toHaveValue('26');
+    await button(page, 'Save').tap();
+    await expect(dialog(page)).toContainText('another device');
+    expect(await stored(client)).toMatchObject({ labourHours: 7, tinCm: 18 });
   });
 
   test('when deleting is refused, the cake and the unfinished recipe are still there', async ({ her: { page, client } }) => {

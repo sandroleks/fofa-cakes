@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSave, useSaveState, type SaveOutcome, type SaveProblem } from '../../data/store';
 import { sameCake } from '../../domain/recipe';
-import { bareCake, type Cake, type ShownCake } from '../../domain/types';
+import type { Cake, ShownCake } from '../../domain/types';
 import { navigate, useBack } from '../../ui/history';
 import { useToast } from '../../ui/Toast';
-import { hersOn, onStored } from './editing';
+import { arrived, asAnother, chosen, goOn, hasArrived, notSaved, type Form } from './form';
 import { cameFrom, reopen } from './opening';
 import type { Editing, Start } from './useRecipe';
 
@@ -14,7 +14,7 @@ import type { Editing, Start } from './useRecipe';
 type Question = Extract<SaveProblem, { kind: 'changed-elsewhere' }>;
 
 export function useSaving(start: Start, editing: Editing) {
-  const { recipe: { cake }, stored, latest, dirty, began, goOnFrom, sentOff, putOn, keep, drop } = editing;
+  const { recipe: { cake }, stored, latest, dirty, began, sentOff, putOn, keep, keepLeft, drop } = editing;
   const { id } = cake;
   const isNew = start.cake.version === 0;
   const save = useSave();
@@ -29,6 +29,12 @@ export function useSaving(start: Start, editing: Editing) {
   const failed = useRef(start.failed);
   /** The last one that was sent. Whether it arrived isn't always known. */
   const sent = useRef<Cake>(undefined);
+  const formNow = (): Form => ({ cake: latest.current.cake, began: began.current, sent: sent.current, failed: failed.current });
+  const take = (form: Form) => {
+    putOn(form.cake);
+    began.current = form.began;
+    failed.current = form.failed;
+  };
   const here = useRef(true);
   useEffect(() => {
     here.current = true;
@@ -43,53 +49,44 @@ export function useSaving(start: Start, editing: Editing) {
     else navigate(path, { replace: true });
   };
 
-  const arrived = (sent: Cake, now: ShownCake) => {
+  const onArrival = (sent: Cake, now: ShownCake) => {
+    const { cake: before } = latest.current;
+    const { form, isDone } = arrived(formNow(), sent, now);
     toast({
       text: `${sent.name} saved`,
       ahead: true,
       // An evening of entering cakes goes on from here.
-      next: isNew && here.current && sameCake(latest.current.cake, sent)
+      next: isNew && here.current && isDone
         // In the place of this cake's page, so that back goes to the list from each of them.
         ? { text: 'Add another', on: `/cakes/${sent.id}`, run: () => navigate('/cakes/new', { replace: window.location.pathname === `/cakes/${sent.id}` }) }
         : undefined,
     });
     // Also when she leaves now: Undo in a message may bring her recipe back.
-    goOnFrom(now);
-    began.current = { ...bareCake(sent), version: now.version };
-    sentOff(sent);
-    if (!here.current) return;
+    take(form);
+    sentOff(form.began!);
+    if (!here.current) {
+      // She had typed on. That is only on the phone now, and goes on from what is saved.
+      if (!isDone) keepLeft(before);
+      return;
+    }
     setBusy(false);
     setWaiting(null);
-    failed.current = undefined;
-    if (sameCake(latest.current.cake, sent)) openCake(sent.id);
+    if (isDone) openCake(sent.id);
     // She has typed on. That isn't saved yet, and goes on from what is.
     else keep();
   };
 
   const onProblem = (problem: SaveProblem) => {
-    const { mine } = problem;
     setWaiting(null);
-    if (problem.kind === 'changed-elsewhere' && problem.theirs) {
-      const { theirs } = problem;
-      // The one before may have arrived without an answer: then theirs was made from that.
-      const mineNow = latest.current.cake;
-      const merged = onStored(mineNow, began.current, theirs) ?? onStored(mineNow, sent.current, theirs);
-      if (merged) {
-        // Only something else was changed there, such as the price: both stay.
-        putOn({ ...merged, after: problem.mine.after });
-        began.current = theirs;
-        keep();
-        void settle(merged, save.keepMine({ ...merged, after: problem.mine.after }, theirs, { onProblem }));
-        return;
-      }
+    const { form, again } = notSaved(formNow(), problem);
+    take(form);
+    if (again) {
+      keep();
+      void settle(form.cake, save.keepMine(form.cake, again, { onProblem }));
+      return;
     }
     setBusy(false);
-    if (mine) {
-      failed.current = mine.after;
-      goOnFrom(mine);
-      // With the mark of what failed, so that a later save clears both, also after a restart.
-      keep();
-    }
+    if (problem.mine) keep();
     if (problem.kind === 'refused') setRefused(problem.message);
     else setQuestion(problem);
   };
@@ -99,19 +96,19 @@ export function useSaving(start: Start, editing: Editing) {
     setBusy(true);
     setRefused('');
     const result = await outcome;
-    if (result.kind === 'saved') arrived(cakeSent, result.cake!);
+    if (result.kind === 'saved') onArrival(cakeSent, result.cake!);
     else if (result.kind === 'waiting' && here.current) {
       // It is safe on this phone, and is sent again. The shell says so.
       setBusy(false);
-      goOnFrom(result.cake!);
-      sentOff(cakeSent);
+      take(goOn(formNow(), result.cake!));
+      sentOff(result.cake!);
       setWaiting(result.cake!);
     }
   };
 
   // The change that waited has arrived by itself. (One that failed goes to `onProblem`.)
-  const itself = waiting !== null && stored !== undefined && stored.after !== waiting.after && sameCake(stored, waiting);
-  useEffect(() => { if (itself) arrived(waiting, stored); }, [itself]);
+  const itself = hasArrived(waiting, stored);
+  useEffect(() => { if (itself) onArrival(waiting!, stored); }, [itself]);
 
   const giveUp = (given: ShownCake, problem?: ShownCake) => {
     if (problem) void save.giveUp(problem);
@@ -158,16 +155,16 @@ export function useSaving(start: Start, editing: Editing) {
       setQuestion(null);
       const now = latest.current.cake;
       if (theirs) {
-        const hers = { ...hersOn(now, theirs), after: mine.after };
-        putOn(hers);
+        const form = chosen(formNow(), theirs, mine);
+        const hers = form.cake;
+        take(form);
         void settle(hers, save.keepMine(hers, theirs, { onProblem }));
         return;
       }
       // The old one stays deleted, and hers goes on as another cake.
-      const { after: _after, ...rest } = now;
-      const copy: Cake = { ...rest, id: crypto.randomUUID(), legacyId: null, version: 0 };
-      putOn(copy);
-      began.current = undefined;
+      const form = asAnother(formNow(), crypto.randomUUID());
+      const copy = form.cake;
+      take(form);
       keep();
       void settle(copy, save.cake(copy, { onProblem }));
       giveUp(now, mine);

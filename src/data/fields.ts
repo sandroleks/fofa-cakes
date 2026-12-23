@@ -2,14 +2,14 @@
 // rest of the cake is as it is stored, whatever happens to it while the change is on its way.
 // Nothing here knows about storage or sending.
 import type { Cake, ShownCake } from '../domain/types';
+import { madeFrom, onVersion, OUTSIDE } from '../domain/versions';
 import type { Finished } from './outbox';
 import type { Change } from './layers';
 
 /** What is changed outside the recipe. */
-export type Fields = Partial<Pick<Cake, 'myPrice' | 'onMenu' | 'weightLabel' | 'description'>>;
+export type Fields = Partial<Pick<Cake, (typeof OUTSIDE)[number]>>;
 export type MenuFields = Omit<Fields, 'myPrice'>;
 export type Key = keyof Fields;
-const KEYS: readonly Key[] = ['myPrice', 'onMenu', 'weightLabel', 'description'];
 
 export type CakeChange = Extract<Change, { type: 'cake' }>;
 /** Only the fields in `was` are hers, and those are the values she started from. */
@@ -28,8 +28,12 @@ export const hersOf = ({ cake, was }: FieldChange): Fields => only(cake, keysOf(
 /** Hers on the other device's cake. What is the same there already starts from that. */
 export function putOn(theirs: Cake, change: FieldChange): FieldChange {
   const there = keysOf(change.was).filter((key) => sameField(theirs, change.cake, key));
-  return { ...change, cake: { ...theirs, ...hersOf(change) }, was: { ...change.was, ...only(theirs, there) }, merged: true };
+  return { ...change, cake: onVersion(theirs, hersOf(change)), was: { ...change.was, ...only(theirs, there) }, merged: true };
 }
+
+/** Both, as one. They are about different fields. */
+export const joined = (one: FieldChange, other: FieldChange): FieldChange =>
+  ({ ...one, cake: onVersion(one.cake, hersOf(other)), was: { ...one.was, ...other.was } });
 
 /** What both changed, to something else. */
 export const clashing = ({ cake, was }: FieldChange, theirs: Fields): Key[] =>
@@ -88,7 +92,7 @@ export function createSteps(finished: ReadonlyMap<string, Finished>) {
     const cake = (failures.get(copy.id) ?? []).reduceRight<ShownCake>((now, change) => (
       { ...now, ...only(change.was, keysOf(change.was).filter((key) => sameField(now, change.cake, key))) }), copy);
     const { after: _after, ...bare } = cake;
-    return KEYS.every((key) => sameField(cake, copy, key)) ? copy : bare;
+    return OUTSIDE.every((key) => sameField(cake, copy, key)) ? copy : bare;
   };
 
   return {
@@ -120,7 +124,7 @@ export function createSteps(finished: ReadonlyMap<string, Finished>) {
       return (steps.get(copy.id) ?? []).reduce((cake, { id, before, change }) => {
         if (!isAt(cake, before)) return cake;
         const keys = keysOf(change.was).filter((key) => sameField(cake, change.was, key));
-        return { ...cake, ...only(change.cake, keys), after: id };
+        return madeFrom(onVersion(cake, only(change.cake, keys)), id);
       }, sound(copy));
     },
   };

@@ -3,10 +3,11 @@
 //
 // Only she discards a draft. What a save makes pointless is cleared by the saver.
 import { useEffect, useMemo, useState } from 'react';
-import { allDrafts, dropDraft, keepDraft, type Draft } from '../../data/drafts';
+import { allDrafts, changeDrafts, dropDraft, keepDraft, type Draft } from '../../data/drafts';
 import { withLimit } from '../../data/limit';
 import { useAccount, useWorkspace } from '../../data/store';
 import { now } from '../../data/twice';
+import { sameCake } from '../../domain/recipe';
 import type { Cake, ShownCake } from '../../domain/types';
 import { unfinishedOnly } from './unfinished';
 
@@ -76,6 +77,8 @@ export interface DraftKeeper {
    * started from: pass it each time. A newer one moves the draft on to that version.
    */
   keep(cake: ShownCake, source: string, base?: Cake): void;
+  /** `before` goes on as `cake`, if it is still what is kept: she may have begun another one since. */
+  goOn(before: ShownCake, cake: ShownCake, source: string, base?: Cake): void;
   /** She gives this version up. */
   drop(cake: ShownCake, source: string): Promise<void>;
   /** False when this phone can't keep it. */
@@ -91,6 +94,9 @@ export function useDraft(): DraftKeeper {
       const changedAt = now();
       noteSeen(account.id, { cake, source, changedAt, ...(base && { base }) }, { cake, source });
       void keepDraft(account.id, cake, source, changedAt, base).then(setKept);
+    },
+    goOn(before, cake, source, base) {
+      void changeDrafts(account.id, cake.id, (draft) => (draft.source === source && sameCake(draft.cake, before) ? { ...draft, cake, ...(base && { base }) } : draft));
     },
     drop: (cake, source) => dropUnfinished(account.id, cake, source),
   }), [kept, account.id]);

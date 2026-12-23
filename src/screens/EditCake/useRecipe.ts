@@ -73,11 +73,6 @@ export function useRecipe(start: Start) {
       replace(next);
       keep();
     },
-    /** Later saves go on from this one. Her fields stay as they are. */
-    goOnFrom({ version, after }: ShownCake) {
-      const { after: _old, ...rest } = latest.current.cake;
-      replace({ ...latest.current, cake: { ...rest, version, ...(after !== undefined && { after }) } });
-    },
     /** She has pressed Save for this one, so it is no unsaved change any more. */
     sentOff: setBase,
     /** The same recipe on another cake: with what other screens changed, or as a new one. */
@@ -85,6 +80,8 @@ export function useRecipe(start: Start) {
       replace({ ...latest.current, cake });
     },
     keep,
+    /** The same for `before`, once she has left the form. */
+    keepLeft: (before: ShownCake) => draft.goOn(before, latest.current.cake, source, began.current),
     /** Nothing of this version is needed any more. */
     drop: (cake: ShownCake) => void draft.drop(cake, source),
   };
