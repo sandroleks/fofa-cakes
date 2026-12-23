@@ -1,0 +1,10 @@
+/* The variants of seen.ts beside this. By attributes: the app's own names are not known here. */
+html:is([data-variant='b'], [data-variant='r']) dialog:has([data-page]) { overflow: hidden auto; overscroll-behavior: contain; background: var(--backdrop); }
+html:is([data-variant='b'], [data-variant='r']) dialog:has([data-page]) > [data-part='shade'] { background: none; }
+html [data-panel][data-page] { flex: none; }
+html [data-panel][data-page] > [data-body] { flex: none; overflow: visible; }
+html[data-variant='r'] [data-panel][data-page]::after { content: ''; flex: none; height: 45vh; }
+
+html [data-panel][data-still] { flex: 1; margin: 0; overflow: hidden auto; overscroll-behavior: contain; }
+html [data-panel][data-still]::after { content: ''; flex: none; height: max(60vh, 320px); }
+html [data-panel][data-still] > [data-body] { flex: none; overflow: visible; }
