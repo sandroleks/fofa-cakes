@@ -123,7 +123,8 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
     const together = () => {
       const [top, line] = [form.current, form.current?.querySelector('[data-result]')];
       const body = top?.closest<HTMLElement>('[data-body]');
-      if (!top || !body || !line || document.activeElement === refs.note.current || !top.contains(document.activeElement)) return;
+      // Where the panel fills the screen it scrolls itself, and nothing has shrunk (seen.ts).
+      if (!top || !body || body.closest('[data-over]') || !line || document.activeElement === refs.note.current || !top.contains(document.activeElement)) return;
       if (line.getBoundingClientRect().bottom - top.getBoundingClientRect().top <= body.clientHeight) body.scrollTo({ top: 0 });
     };
     let timer = 0;

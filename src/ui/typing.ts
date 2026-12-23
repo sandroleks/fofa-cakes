@@ -16,7 +16,7 @@
 // Where the keyboard lies over the page, the page hears of it as `data-over`: see seen.ts.
 
 import { useSyncExternalStore } from 'react';
-import { followSeen, IOS, isCovered, keyboardOpen } from './seen';
+import { covers, fillScreen, IOS, keyboardOpen } from './seen';
 
 /** Inputs that bring up no keyboard. */
 const NO_KEYBOARD = new Set([
@@ -79,7 +79,7 @@ export function whenKeyboardGoes(field: HTMLElement, leave: () => void): () => v
 }
 
 let away = false;
-/** And the keyboard lies over the page she types on. */
+/** And the keyboard lies over the page. */
 let over = false;
 /** A finger is down, or has only just lifted. */
 let pressed = false;
@@ -94,7 +94,6 @@ function stopWaiting() {
 }
 
 function update() {
-  followSeen();
   const field = document.activeElement;
   const inField = takesText(field);
   const open = keyboardOpen() || (IOS && inField);
@@ -111,16 +110,18 @@ function update() {
       away = false;
     }
   }
-  // While she is in a panel, the page behind it stays as it is.
-  if (!away || inField) {
-    const isOver = away && isCovered() && field!.closest('dialog') === null;
-    if (isOver !== over) {
-      over = isOver;
-      document.documentElement.toggleAttribute('data-over', over);
-      if (away === was) listeners.forEach((listener) => listener());
-    }
+  const wasOver = over;
+  over = away && (over || covers());
+  const root = document.documentElement;
+  if (!over) root.removeAttribute('data-over');
+  else if (inField) {
+    // While she is in a panel, the page behind it stays as it is.
+    const dialog = field!.closest('dialog');
+    const panel = dialog?.querySelector<HTMLElement>('[data-panel]');
+    if (panel) fillScreen(panel);
+    else if (!dialog) root.setAttribute('data-over', '');
   }
-  if (away !== was) listeners.forEach((listener) => listener());
+  if (away !== was || over !== wasOver) listeners.forEach((listener) => listener());
 }
 
 function down() {
@@ -163,7 +164,7 @@ export function watchTyping(listener: () => void): () => void {
 /** True while she types with the keyboard open. */
 export const useTyping = (): boolean => useSyncExternalStore(watchTyping, isTyping);
 
-/** True while the keyboard lies over the page she types on, and whatever would stay on the screen has gone from it. */
+/** True while she types and the keyboard lies over the page: whatever would stay on the screen has gone from it. */
 export const isOver = () => over;
 export const useOver = (): boolean => useSyncExternalStore(watchTyping, isOver);
 

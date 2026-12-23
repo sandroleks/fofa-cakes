@@ -82,9 +82,3 @@ export async function keyboard(
   // As long as anything may take to follow.
   await page.waitForTimeout(250);
 }
-
-/** The part of the page that can be seen, whatever Safari says, as `getBoundingClientRect` counts. */
-export const seen = (page: Page) => page.evaluate(() => {
-  const { so } = window.visualViewport as unknown as { so: { height: number; offset: number } };
-  return { top: so.offset, bottom: so.offset + window.innerHeight - so.height };
-});
