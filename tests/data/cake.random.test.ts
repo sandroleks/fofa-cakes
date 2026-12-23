@@ -81,6 +81,8 @@ async function play(seed: number) {
         return { kind: 'saved' };
       }
       if (change.type === 'restore') {
+        // Hers goes over whatever it was when it was deleted: that is what she was asked.
+        if (change.over && deleted) sees(row);
         const isHers = (change.over && deleted) || (change.cake && sameCake(row, change.cake));
         if (deleted) [row, deleted] = [{ ...row, version: row.version + 1 }, false];
         log.push(`   back ${text(row)}`);
