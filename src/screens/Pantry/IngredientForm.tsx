@@ -118,7 +118,7 @@ export function IngredientForm({ start, onSaved, onClose, another, recipe, onDel
   useEffect(() => {
     const together = () => {
       const [top, line] = [form.current, form.current?.querySelector('[data-result]')];
-      const body = top?.parentElement;
+      const body = top?.closest<HTMLElement>('[data-body]');
       if (!top || !body || !line || document.activeElement === refs.note.current || !top.contains(document.activeElement)) return;
       if (line.getBoundingClientRect().bottom - top.getBoundingClientRect().top <= body.clientHeight) body.scrollTo({ top: 0 });
     };

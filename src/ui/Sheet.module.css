@@ -58,16 +58,17 @@
 }
 .title { min-width: 0; font-size: 20px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
 .body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
   min-height: 0;
-  padding: 6px var(--gutter) calc(var(--gutter) + env(safe-area-inset-bottom));
-  overflow: auto;
+  padding: 6px 0 calc(var(--gutter) + env(safe-area-inset-bottom));
+  overflow: hidden auto;
   overscroll-behavior: contain;
   scroll-padding: 8px 0;
+  /* Up and down only: a slanted finger never pulls the form to the side. */
+  touch-action: pan-y pinch-zoom;
 }
-.body > * { flex: none; }
+/* Something too wide is cut off here: `hidden` alone still lets the browser scroll to it. */
+.content { display: flex; flex-direction: column; gap: 12px; padding: 0 var(--gutter); overflow-x: clip; }
+.content > * { flex: none; }
 
 .footer {
   display: flex;
