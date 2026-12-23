@@ -518,7 +518,7 @@ test.describe('a new version comes by itself', () => {
     await moves(page);
   });
 
-  const busy: [string, (page: Page, client: SupabaseClient, site: MySite, context: BrowserContext) => Promise<void>][] = [
+  const busy: [string, (page: Page, context: BrowserContext) => Promise<void>][] = [
     ['a field in use', async (page) => { await page.getByLabel('Find a cake').tap(); }],
     ['a half-typed price', async (page) => {
       await card(page).tap();
@@ -535,8 +535,8 @@ test.describe('a new version comes by itself', () => {
       await button(page, 'More actions').tap();
       await expect(page.getByRole('dialog')).toBeVisible();
     }],
-    ['a recipe on the screen', async (page, _client, site) => {
-      await page.goto(`${site.url}/cakes/new`);
+    ['a recipe on the screen', async (page) => {
+      await page.getByRole('link', { name: 'Add cake' }).first().tap();
       await page.getByLabel('Cake', { exact: true }).fill('Lemon');
       await page.getByLabel('Cake', { exact: true }).blur();
     }],
@@ -549,20 +549,22 @@ test.describe('a new version comes by itself', () => {
       await button(page, 'Back').tap();
       await expect(button(page, 'Undo')).toBeVisible();
     }],
-    ['a save that waits', async (page, _client, _site, context) => {
+    ['a save that waits', async (page, context) => {
       await card(page).tap();
       await price(page).fill('48');
       await context.setOffline(true);
       await price(page).press('Enter');
       await button(page, 'Back').tap();
+      // The save alone: Undo has had its time.
+      await expect(button(page, 'Undo')).toHaveCount(0, { timeout: 15_000 });
     }],
     ['a poster', async (page) => {
       await tab(page, 'Menu').tap();
       await page.getByRole('button', { name: /^Make/ }).tap();
       await expect(page.getByRole('dialog')).toBeVisible();
     }],
-    ['a rate that isn’t saved', async (page, _client, site) => {
-      await page.goto(`${site.url}/settings`);
+    ['a rate that isn’t saved', async (page) => {
+      await button(page, 'Settings').tap();
       await page.getByLabel('Your hourly rate').fill('14');
       await page.getByLabel('Your hourly rate').blur();
     }],
@@ -573,9 +575,8 @@ test.describe('a new version comes by itself', () => {
     await visit(page, client, site);
     // It is on the phone already, and waits.
     await waits(page, site);
-    // Whatever opens anew here has been touched as well.
-    await touchedAtOnce(context);
-    await begin(page, client, site, context);
+    await begin(page, context);
+    expect(await isNew(page)).toBe(false);
     await mark(page);
     await goes(page, 'away');
     await page.waitForTimeout(700);
