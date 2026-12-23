@@ -45,7 +45,7 @@ async function hold(page: Page) {
     const { duration, delay } = effect.getTiming();
     return {
       name: (animation as CSSAnimation).animationName ?? (animation as CSSTransition).transitionProperty
-        ?? (effect.target?.closest('main') ? 'row' : 'script'),
+        ?? (effect.target?.closest('main') && !effect.target.closest('[popover]') ? 'row' : 'script'),
       pseudo: effect.pseudoElement ?? '', target: effect.target?.getAttribute('class') ?? '',
       duration: Number(duration), delay: Number(delay),
       moves: !effect.getKeyframes().every(({ transform }) => still(transform)),

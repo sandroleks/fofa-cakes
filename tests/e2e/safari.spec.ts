@@ -1,7 +1,7 @@
 // What Safari on an iPhone does differently, imitated: see safari.ts.
 import type { Page } from '@playwright/test';
 import { imitateSafari, keyboard, seen } from './safari';
-import { expect, seed, test } from './session';
+import { arrived, expect, seed, test } from './session';
 
 test.beforeEach(({}, info) => test.skip(!['phone', 'iphone'].includes(info.project.name), 'an iPhone'));
 test.use({ viewport: { width: 440, height: 894 } });
@@ -30,7 +30,7 @@ test.describe('nothing slides sideways', () => {
     await page.goto('/pantry');
     await page.getByRole('button').filter({ hasText: SUGAR }).tap();
     await expect(dialog(page)).toBeVisible();
-    await page.waitForTimeout(300);
+    await arrived(page);
   });
 
   test('the date field is as wide and as high as the others, also when it is empty', async ({ her: { page } }) => {
@@ -76,7 +76,7 @@ test.describe('a panel follows the part of the screen that is left', () => {
     await page.goto('/pantry');
     await button(page, 'Add ingredient').first().tap();
     await expect(dialog(page)).toBeVisible();
-    await page.waitForTimeout(300);
+    await arrived(page);
   };
 
   for (const [phone, size, covered, moved] of [

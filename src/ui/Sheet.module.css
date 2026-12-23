@@ -102,7 +102,7 @@
 
 /* A small phone with its keyboard open: what she fills in needs the room. */
 @container (max-height: 480px) {
-  .sheet > :first-child { min-height: calc(56px + env(safe-area-inset-top)); padding: calc(env(safe-area-inset-top) + 2px) 12px; }
+  .sheet:is([open], [data-leaving]) > :first-child { min-height: calc(56px + env(safe-area-inset-top)); padding: calc(env(safe-area-inset-top) + 2px) 12px; }
   .handle { position: absolute; top: 4px; left: calc(50% - 20px); margin: 0; }
   .head { padding-top: 2px; padding-bottom: 0; }
   /* Beside the button there is room for one line under the handle. More lines make their own. */
