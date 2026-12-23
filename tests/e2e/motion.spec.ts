@@ -223,7 +223,8 @@ const touch = (target: Locator, by: number[]) => target.evaluate((element, ways)
   Object.assign(window, { lift: (how = 'touchend') => send(how, ways.at(-1)!) });
   return taken;
 }, by);
-const lift = (page: Page, how?: 'touchcancel') => page.evaluate((type) => { (window as unknown as { lift(how?: string): void }).lift(type); }, how);
+/** Says whether the page kept the end from the browser. */
+const lift = (page: Page, how?: 'touchcancel') => page.evaluate((type) => (window as unknown as { lift(how?: string): boolean }).lift(type), how);
 
 const steps = (dx: number, dy: number, count = 8) =>
   Array.from({ length: count }, (_, i) => [(dx * (i + 1)) / count, (dy * (i + 1)) / count] as [number, number]);
@@ -590,6 +591,8 @@ test.describe('lists', () => {
     await expect(rows(page)).toHaveCount(count - 1);
     await movement.go();
     await expect(page.locator('main li')).toHaveCount(count - 1);
+    // Nothing is left on the rows that stay.
+    await expect.poll(() => page.evaluate(() => document.querySelector('main')!.getAnimations({ subtree: true }).length)).toBe(0);
   });
 
   test('searching, filters and another device move nothing', async ({ her: { page, client } }) => {
@@ -780,8 +783,8 @@ test.describe('panels', () => {
     const moved = async () => (await box(panel(page))).y - place.y;
     const body = dialog(page).locator('[data-body]');
     const button_ = dialog(page).getByRole('button', { name: 'Long message' });
-    // From the top: once it is no tap any more, the page takes every step from the browser, so that nothing scrolls.
-    expect(await touch(button_, [3, 20, 50])).toEqual([false, true, true]);
+    // From the top: the page takes every step from the browser, so that nothing scrolls.
+    expect(await touch(button_, [3, 20, 50])).toEqual([true, true, true]);
     expect(await moved()).toBeCloseTo(30, 0);
     await page.waitForTimeout(150);
     await lift(page);
@@ -1097,13 +1100,36 @@ test.describe('a tap counts, also when the finger slides a little', () => {
     expect(missed).toEqual([]);
   });
 
-  test('the content of a panel leaves the first pixels to the tap', async ({ page }) => {
+  test('the content of a panel is held from the first pixel down, and the tap still counts, once', async ({ page }) => {
     await page.goto(`${PARTS}/parts`);
+    const next = button(page, 'Next sheet');
+    const clicks = () => page.evaluate(() => (window as unknown as { clicks: string[] }).clicks);
+    // As far as a finger slides in a tap. Safari holds back its scrolling only if the first movement is
+    // taken from it, and may then send no click of its own.
+    for (const [ways, taken, count] of [[[1, 3, 6], true, 1], [[2, 9, 14], true, 1], [[1, 9, 24], true, 0], [[-2, -6], false, 0]] as const) {
+      await button(page, 'Open sheet').tap();
+      await arrived(page);
+      await page.waitForTimeout(400);
+      await page.evaluate(() => {
+        const seen: string[] = [];
+        Object.assign(window, { clicks: seen });
+        window.addEventListener('click', (event) => { seen.push((event.target as Element).textContent ?? ''); event.stopImmediatePropagation(); }, { capture: true });
+      });
+      expect(await touch(next, [...ways]), ways.join()).toEqual(ways.map(() => taken));
+      await page.waitForTimeout(150);
+      // Then the browser sends no second click.
+      expect(await lift(page), ways.join()).toBe(count === 1);
+      await arrived(page);
+      expect(await clicks(), ways.join()).toEqual(Array(count).fill('Next sheet'));
+      await page.reload();
+    }
+    // And it does what it says.
     await button(page, 'Open sheet').tap();
     await arrived(page);
-    // Safari gives no click once the page has taken a movement from it.
-    expect(await touch(button(page, 'Next sheet'), [1, 3, 6])).toEqual([false, false, false]);
+    await page.waitForTimeout(400);
+    await touch(next, [2, 5]);
     await lift(page);
+    await expect(page.getByRole('dialog', { name: 'Second' })).toBeVisible();
   });
 });
 
@@ -1365,6 +1391,132 @@ test.describe('what appears because she leaves a field waits for her tap', () =>
     await page.getByLabel('What did you pay?').fill('ab');
     await page.getByLabel('What did you pay?').evaluate((input) => (input as HTMLInputElement).blur());
     await expect(message).toBeVisible();
+  });
+
+  for (const how of ['held down', 'a quick finger'] as const) {
+    for (const name of ['Package', 'Unit']) {
+      test(`on to “${name}”, ${how}: it gets the tap, and then the message comes`, async ({ her: { page, client } }) => {
+        const chromium = page.context().browser()!.browserType().name() === 'chromium';
+        test.skip(how === 'a quick finger' && !chromium, 'needs a real finger');
+        const message = await form(page, client);
+        const target = page.getByLabel(name, { exact: true });
+        const [x, y] = await middle(target);
+        // Where the tap ends, before anything has moved.
+        await page.evaluate(() => {
+          const ends: string[] = [];
+          Object.assign(window, { ends });
+          for (const type of ['mouseup', 'click']) window.addEventListener(type, (event) => ends.push((event.target as Element).tagName), true);
+        });
+        const list = chromium && name === 'Unit';
+        if (how === 'a quick finger') await slide(page, x, y, 0, 0);
+        else {
+          await page.mouse.move(x, y);
+          await page.mouse.down();
+          await page.waitForTimeout(150);
+          // Chromium's list opens as the mouse goes down: that tap has counted.
+          if (!list) {
+            expect((await middle(target))[1]).toBeCloseTo(y, 0);
+            await expect(message).toHaveCount(0);
+          }
+          await page.mouse.up();
+        }
+        await expect(message).toBeVisible();
+        await expect(target).toBeFocused();
+        const tag = name === 'Unit' ? 'SELECT' : 'INPUT';
+        // Held down, the open list has the mouse from there on.
+        if (!list || how === 'a quick finger') for (const end of await page.evaluate(() => (window as unknown as { ends: string[] }).ends)) expect(end).toBe(tag);
+        if (list) expect(await target.evaluate((element) => element.matches(':open'))).toBe(true);
+        if (name === 'Package') {
+          // All of it is selected, as after any tap.
+          await page.keyboard.type('5');
+          await expect(target).toHaveValue('5');
+        }
+      });
+    }
+  }
+
+  test('a list that keeps the end of the tap for itself: the message comes all the same', async ({ her: { page, client } }) => {
+    const message = await form(page, client);
+    await page.getByLabel('Unit').evaluate((select: HTMLSelectElement) => {
+      // A finger is up before the browser makes a mouse of it.
+      for (const [Type, name] of [[PointerEvent, 'pointerdown'], [PointerEvent, 'pointerup'], [MouseEvent, 'mousedown']] as const) {
+        select.dispatchEvent(new Type(name, { bubbles: true, cancelable: true, detail: 1 }));
+      }
+      select.focus();
+    });
+    await expect(message).toBeVisible();
+  });
+
+  test('she presses another field and lets go beside it: the message comes, once', async ({ her: { page, client } }) => {
+    const message = await form(page, client);
+    const [x, y] = await middle(page.getByLabel('Package'));
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.waitForTimeout(100);
+    await expect(message).toHaveCount(0);
+    await page.mouse.move(x, y - 300);
+    await page.mouse.up();
+    await expect(message).toBeVisible();
+    await expect(page.getByLabel('Package')).toBeFocused();
+  });
+
+  /** The cake's page with a price half typed, and how often one is sent. */
+  const typing = async (page: Page, client: SupabaseClient) => {
+    await seed(client, 'sample');
+    const sent = { count: 0 };
+    page.on('request', (request) => { if (request.url().includes('save_cake') && request.method() === 'POST') sent.count += 1; });
+    await cake(page);
+    await arrived(page);
+    await page.getByLabel('What will you charge?').fill('72');
+    return sent;
+  };
+
+  test('she lets go outside the window: the price is saved, once', async ({ her: { page, client } }) => {
+    const sent = await typing(page, client);
+    const [x, y] = await middle(button(page, 'More actions'));
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, -40);
+    // Outside a real window there is no click after it. Here there would be one, so this comes first.
+    await page.evaluate(() => document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })));
+    await expect.poll(() => sent.count).toBe(1);
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    expect(sent.count).toBe(1);
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(page.getByLabel('What will you charge?')).not.toBeFocused();
+  });
+
+  test('a tap on the € or the label of her own field leaves nothing: no save, and she types on', async ({ her: { page, client } }) => {
+    const sent = await typing(page, client);
+    const price = page.getByLabel('What will you charge?');
+    const left = await price.evaluateHandle((input) => {
+      const seen: string[] = [];
+      input.addEventListener('blur', () => seen.push('left'));
+      return seen;
+    });
+    const { x, y, width, height } = await box(price.locator('..'));
+    // At its right end, where the € is.
+    await page.mouse.click(x + width - 24, y + height / 2);
+    await expect(price).toBeFocused();
+    await page.getByText('What will you charge?').click();
+    await expect(price).toBeFocused();
+    await page.waitForTimeout(400);
+    expect(await left.jsonValue()).toEqual([]);
+    expect(sent.count).toBe(0);
+  });
+
+  test('a press on plain text is the browser’s: she leaves at once, and can mark the words', async ({ her: { page, client } }) => {
+    await typing(page, client);
+    const words = await box(page.getByText('Your time is already counted in the costs.'));
+    await page.mouse.move(words.x + 2, words.y + words.height / 2);
+    await page.mouse.down();
+    await expect(page.getByLabel('What will you charge?')).not.toBeFocused();
+    await page.mouse.move(words.x + words.width / 2, words.y + words.height / 2, { steps: 5 });
+    await page.mouse.up();
+    // On a phone's screen WebKit marks words only by a long press.
+    if (page.context().browser()!.browserType().name() !== 'chromium') return;
+    expect(await page.evaluate(() => String(getSelection()).length)).toBeGreaterThan(5);
   });
 
   test('a tap just outside the panel closes it, though the panel would grow to there', async ({ her: { page, client } }) => {

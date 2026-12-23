@@ -21,7 +21,9 @@ export const arrive = (element: Element, from: string): Animation =>
 
 /** It begins a touch later, and until then it is seen where it begins. Nothing waits for it. */
 export function later(animation: Animation): Animation {
-  animation.effect!.updateTiming({ delay: time('touch'), fill: 'both' });
+  const { effect } = animation;
+  // What has gone stays gone at its end. What stays keeps nothing of its movement.
+  effect!.updateTiming({ delay: time('touch'), fill: effect!.getTiming().fill === 'forwards' ? 'both' : 'backwards' });
   return animation;
 }
 
