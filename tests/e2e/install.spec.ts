@@ -139,6 +139,87 @@ test.describe('without a connection', () => {
   });
 });
 
+test.describe('the first moments', () => {
+  /** Notes in every frame what is at the top, until her cakes are there. */
+  const watch = (page: Page) => page.addInitScript(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    const box = (element: Element | null) => {
+      if (!element) return '';
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return [x, y, width, height].map(Math.round).join(' ');
+    };
+    const look = () => {
+      const head = document.querySelector('h1');
+      const now = JSON.stringify({
+        start: Boolean(document.querySelector('[data-start]')),
+        // Without its width: the button beside it may still get other words.
+        title: head?.textContent ?? '', at: box(head).split(' ').filter((_, index) => index !== 2).join(' '), header: box(head?.closest('header') ?? null), nav: box(document.querySelector('nav')),
+        grey: [...document.querySelectorAll('[data-grey]')].some((one) => getComputedStyle(one).visibility === 'visible'),
+        // Where the pink ends as long as it isn't known who she is.
+        pink: head ? 0 : Math.round(document.querySelector('[data-placeholder] > :first-child')?.getBoundingClientRect().bottom ?? 0),
+        words: /Sign out|Signed in/.test(document.body?.innerText ?? ''),
+        cakes: document.querySelector('main li') !== null,
+      });
+      if (document.body && now !== seen.at(-1)) seen.push(now);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  interface Moment { start: boolean; title: string; at: string; header: string; nav: string; grey: boolean; pink: number; words: boolean; cakes: boolean }
+  const moments = async (page: Page, title = 'Cakes') => {
+    await expect(page.getByRole('main').getByRole('listitem').first()).toBeVisible({ timeout: 15_000 });
+    const all = (await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).map((one) => JSON.parse(one) as Moment);
+    // Pink first, and then the page she stays on: nothing else in between, and nothing moves.
+    expect(all[0]).toMatchObject({ start: true, title: '' });
+    const hers = all.filter(({ title }) => title !== '');
+    expect(new Set(hers.map(({ title, at, header, nav }) => [title, at, header, nav].join(' | '))).size, JSON.stringify(hers)).toBe(1);
+    expect(hers[0]!.title).toBe(title);
+    expect(all.filter(({ words }) => words)).toEqual([]);
+    return all;
+  };
+
+  // The narrow one is a phone at 200 % text size. There the menu's button changes its height with its words.
+  for (const [width, path, title] of [
+    [390, '/', 'Cakes'], [390, '/pantry', 'Pantry'], [390, '/menu', 'Menu'], [195, '/', 'Cakes'], [195, '/pantry', 'Pantry'],
+  ] as const) test(`on a slow first visit: pink, the head of ${title}, grey cards, and what is hers (${width})`, async ({ her: { page, client }, site }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await seed(client, 'sample');
+    await addCakes(client, ['Napoleon', 'Tiramisu']);
+    await watch(page);
+    await page.route('**/rest/v1/**', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      await route.continue().catch(() => {});
+    });
+    await page.goto(site.url + path);
+    const all = await moments(page, title);
+    expect(all.some(({ grey, cakes }) => grey && !cakes)).toBe(true);
+    // The cards take the place of the grey ones at once.
+    const lastGrey = all.findLastIndex(({ grey }) => grey);
+    expect(all[lastGrey + 1]).toMatchObject({ grey: false, cakes: true });
+    // The pink doesn't get higher or lower when the title comes.
+    const [, y, , height] = all.find((one) => one.header)!.header.split(' ').map(Number);
+    if (width === 390 && path === '/') for (const { pink } of all) if (pink) expect(pink).toBe(y! + height!);
+  });
+
+  test('from the icon: pink, and the page, without grey cards', async ({ her: { page, client }, site, context }) => {
+    await visit(page, client, site);
+    await page.close();
+    const again = await context.newPage();
+    await watch(again);
+    await again.goto(site.url);
+    expect((await moments(again)).filter(({ grey }) => grey)).toEqual([]);
+  });
+
+  test('before the sign-in page nothing looks like a page of hers', async ({ page, site }) => {
+    await watch(page);
+    await page.goto(site.url);
+    await expect(button(page, 'Sign in with Google')).toBeVisible();
+    const all = (await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).map((one) => JSON.parse(one) as Moment);
+    expect(all.filter(({ title, nav, words }) => (title !== '' && title !== 'Fofa') || nav || words)).toEqual([]);
+  });
+});
+
 test.describe('a new version', () => {
   test('is offered in a quiet line, never comes by itself, and leaves her where she was', async ({ her: { page, client }, site }) => {
     await seed(client, 'sample');

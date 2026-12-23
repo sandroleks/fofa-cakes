@@ -6,6 +6,7 @@ import { useWorkspace } from '../data/store';
 import { Button } from '../ui/Button';
 import { Page, type PageProps } from '../ui/Page';
 import styles from './App.module.css';
+import { HEADS } from './Placeholder';
 
 interface Part<Props> {
   (props: Props): ReactNode;
@@ -77,9 +78,9 @@ export const EditCake = part(() => import('../screens/EditCake/EditCake').then((
   edge: true, actions: <Button disabled>Save</Button>,
 }));
 export const Pantry = part(() => import('../screens/Pantry/Pantry').then((file) => file.Pantry),
-  () => ({ title: 'Pantry', main: true, wide: true, edge: true }));
+  () => ({ ...HEADS['/pantry']!, main: true, wide: true, edge: true }));
 export const Menu = part(() => import('../screens/Menu/Menu').then((file) => file.Menu),
-  () => ({ title: 'Menu', main: true, wide: true, edge: true }));
+  () => ({ ...HEADS['/menu']!, main: true, wide: true, edge: true }));
 export const Settings = part(() => import('../screens/Settings/Settings').then((file) => file.Settings),
   () => ({ title: 'Settings', back: '/', edge: true }));
 export const Deleted = part(() => import('../screens/Settings/Deleted').then((file) => file.Deleted),

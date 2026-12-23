@@ -1,6 +1,11 @@
-/* As high as the head of a page with a title. */
-.head { height: calc(136px + env(safe-area-inset-top)); background: var(--pink); }
+/* As high as the head of a list. */
+.head { height: calc(162px + env(safe-area-inset-top)); background: var(--pink); }
 .one { max-width: var(--column); margin: -30px auto 0; padding: 8px var(--gutter); }
+
+.room { visibility: hidden; }
+.room button { max-width: calc(100vw - 2 * var(--gutter)); }
+/* As in Menu.module.css. */
+.count { margin-top: -10px; font-weight: 500; }
 
 /* Only when it takes long enough to be noticed. */
 .cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 6px -4px 0; animation: show 1ms 400ms both; }

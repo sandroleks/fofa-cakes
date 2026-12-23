@@ -7,9 +7,6 @@
   .shell { padding: 0 0 0 var(--side); }
 }
 
-/* As in index.html. */
-.start { min-height: 100vh; background: var(--pink); }
-
 .stack { display: flex; flex-direction: column; gap: 16px; padding-top: 8px; }
 .notice, .who { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .problem { color: var(--lose); font-weight: 600; }

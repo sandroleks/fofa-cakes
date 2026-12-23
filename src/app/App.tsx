@@ -11,7 +11,7 @@ import { PricesProvider, usePrices } from '../screens/Cake/prices';
 import { Cakes } from '../screens/Cakes/Cakes';
 import { SignIn } from '../screens/SignIn/SignIn';
 import { showDraft } from '../screens/EditCake/opening';
-import { dropLastLetters } from '../screens/EditCake/useDraft';
+import { dropLastLetters, readUnfinished } from '../screens/EditCake/useDraft';
 import { forgetRestore } from '../screens/Settings/restoring';
 import { eur } from '../domain/format';
 import type { ShownCake } from '../domain/types';
@@ -26,6 +26,7 @@ import styles from './App.module.css';
 import { haveFonts, keepCopy, returnToPlace, started, update, useNewVersion } from './newVersion';
 import { useOldest } from './oldest';
 import { Cake, Deleted, EditCake, loadTheRest, Menu, Pantry, RestoreAgain, Settings } from './parts';
+import { Placeholder } from './Placeholder';
 import { takeReturn } from './returning';
 import { hasSignInError, removeSignInError } from './signInError';
 import status from './Status.module.css';
@@ -44,7 +45,7 @@ export function App({ probe, timing }: { probe?: ReactNode; timing?: Timing }) {
   }, [signInError]);
 
   if (tooOld) return <TooOld />;
-  if (who.kind === 'loading') return <Loading />;
+  if (who.kind === 'loading') return <Placeholder known={false} />;
   if (who.kind === 'signed-out') return <Welcome returnedError={signInError} />;
   return (
     <StoreProvider who={who} timing={timing} fallback={(view) => <NotYet view={view} />}>
@@ -91,15 +92,6 @@ function TooOld() {
   );
 }
 
-/**
- * While her cakes are on their way for the first time. The placeholder in the shape of the page goes
- * here (Placeholder.tsx). For a moment only the pink she comes from, so that nothing flashes by.
- */
-function Loading({ children }: { children?: ReactNode }) {
-  const slow = useAfter(true, 1000);
-  return slow ? <Gate><p>Loading…</p>{children}</Gate> : <div className={styles.start} />;
-}
-
 /** The sign-in page. On a first visit the rest of Fofa comes while she is at Google. */
 function Welcome({ returnedError }: { returnedError: boolean }) {
   useEffect(afterStart, []);
@@ -116,7 +108,10 @@ function afterStart() {
 function NotYet({ view }: { view: Fallback }) {
   // That there is nothing to show is also a start.
   useEffect(() => { if (view !== 'loading') started(); }, [view]);
-  if (view === 'loading') return <Loading><Who /></Loading>;
+  // Beside her cakes: the list waits for it, and would be empty for a moment after the placeholder.
+  const { account } = useAccount();
+  useEffect(() => void readUnfinished(account.id), [account.id]);
+  if (view === 'loading') return <Placeholder known />;
   return (
     <Gate>
       {view === 'private' && <p role="alert" className={styles.problem}>This Fofa is private.</p>}
