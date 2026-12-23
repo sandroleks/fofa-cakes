@@ -122,8 +122,8 @@ test.describe('a panel follows the part of the screen that is left', () => {
     expect(bottom - buttons.bottom).toBeLessThan(20);
   });
 
-  test('where the page itself gets smaller, as on Android, nothing is added', async ({ her: { page } }, info) => {
-    test.skip(info.project.name !== 'phone', 'an Android phone');
+  test('where the page itself gets smaller, as on Android, nothing is added', async ({ her: { page }, browserName }) => {
+    test.skip(browserName !== 'chromium', 'an Android phone');
     await open(page);
     await page.setViewportSize({ width: 440, height: 485 });
     await page.waitForTimeout(250);
@@ -268,4 +268,26 @@ test('the keyboard comes while the panel rises, and neither makes it jump', asyn
   const at = (await panel.boundingBox())!;
   expect(at.y).toBeGreaterThanOrEqual(edge);
   expect(at.y + at.height).toBeLessThanOrEqual(bottom);
+});
+
+test('a panel opened by a tap shows no ring around its first button, and one opened by keyboard does', async ({ her: { page, client } }) => {
+  await seed(client, 'sample');
+  await page.goto('/');
+  await page.getByRole('main').getByRole('link').filter({ hasText: 'cheesecake' }).first().tap();
+  const more = button(page, 'More actions');
+  const ring = () => dialog(page).evaluate(() => {
+    const { outlineStyle, outlineWidth } = getComputedStyle(document.activeElement!);
+    return outlineStyle === 'none' || outlineWidth === '0px' ? 'none' : document.activeElement!.getAttribute('aria-label') ?? document.activeElement!.textContent;
+  });
+  await more.tap();
+  await expect(dialog(page)).toBeVisible();
+  await arrived(page);
+  expect(await ring()).toBe('none');
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(more).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog(page)).toBeVisible();
+  await arrived(page);
+  expect(await ring()).not.toBe('none');
 });

@@ -5,7 +5,6 @@ import { ignoreDoubleTap } from './doubleTap';
 import { holdStep } from './history';
 import { useLeaving } from './leaving';
 import { fadeOut, glide, time, track } from './motion';
-import { byKeyboard } from './pressing';
 import { followRoom } from './seen';
 import { useDragToClose } from './useDragToClose';
 import styles from './Sheet.module.css';
@@ -57,15 +56,13 @@ function OpenSheet({ title, onClose, children, footer }: Omit<SheetProps, 'open'
     const opener = document.activeElement;
     element.showModal();
     ignoreDoubleTap();
-    const first = element.querySelector<HTMLElement>('[data-autofocus]') ?? document.activeElement;
-    // The ring is for those who use a keyboard. Safari shows it after a tap as well.
-    if (first instanceof HTMLElement && element.contains(first)) focusQuietly(first);
+    element.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     const release = holdStep(() => close.current());
     return () => {
       release();
       ignoreDoubleTap();
       element.close();
-      if (opener instanceof HTMLElement && opener.isConnected) focusQuietly(opener);
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     };
   }, []);
 
@@ -115,14 +112,6 @@ function OpenSheet({ title, onClose, children, footer }: Omit<SheetProps, 'open'
       </div>
     </dialog>
   );
-}
-
-/** `:focus-visible` goes by the keyboard here, in every browser. (TypeScript doesn't know the option yet.) */
-function focusQuietly(element: HTMLElement) {
-  const options = { preventScroll: true, focusVisible: byKeyboard() } as FocusOptions;
-  // One that has the focus already would keep its ring.
-  if (element === document.activeElement && !byKeyboard()) element.blur();
-  element.focus(options);
 }
 
 /** How a closed panel leaves: down, faster than it came, and the shade fades with it. In the middle of the screen it only fades. */
