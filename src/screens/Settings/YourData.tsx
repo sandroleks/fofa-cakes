@@ -6,7 +6,7 @@ import { CopyError, isEmptyAccount, readCopy, type Copy } from '../../import/bac
 import { Card } from '../../ui/Card';
 import { ActionRow, ActionRows } from '../ActionRow';
 import { CopyQuestion } from './CopyQuestion';
-import { dayText, momentText, useCopies } from './copies';
+import { dayText, MAY_MISS, useCopies } from './copies';
 import { RestoreSheet } from './RestoreSheet';
 import styles from './Settings.module.css';
 
@@ -14,7 +14,7 @@ export function YourData() {
   const workspace = useWorkspace();
   const { canSave } = useAccount();
   const { notice } = useConnection();
-  const { last, some, due, asOf, step, save, answer } = useCopies();
+  const { last, some, due, mayMiss, step, save, answer } = useCopies();
   const [copy, setCopy] = useState<Copy | null>(null);
   const [wrong, setWrong] = useState('');
 
@@ -38,7 +38,7 @@ export function YourData() {
             <>
               {last && <b>Last copy: {dayText(last)}{due && '. Time for a new one.'}</b>}
               <span>Cakes, ingredients and costs. Nothing deleted or unfinished.</span>
-              {asOf && ` It would be as of ${momentText(asOf)}.`}
+              {mayMiss && step?.kind !== 'asking' && ` ${MAY_MISS}`}
             </>
           ) : 'As soon as you have a cake or an ingredient'}
         />

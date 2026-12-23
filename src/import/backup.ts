@@ -40,15 +40,15 @@ async function checksumOf(content: object): Promise<string> {
 
 /**
  * The text of the file. A deleted ingredient is kept while a cake uses it, because the price of that
- * cake depends on it. `asOf`: when this phone last heard from the database, if that isn't now.
+ * cake depends on it. `mayMiss`: the newest data couldn't be loaded first.
  */
-export async function toBackup(all: Workspace, exportedAt: string, asOf?: string): Promise<string> {
+export async function toBackup(all: Workspace, exportedAt: string, mayMiss = false): Promise<string> {
   const { settings, ingredients, cakes } = whatCounts(all);
   const ingredientIds = idsFor(ingredients);
   const cakeIds = idsFor(cakes);
   const { hourlyRate, box, energy, delivery, markup, menuTitle } = settings;
   const content = {
-    app: 'Fofa', version: VERSION, exportedAt, ...(asOf !== undefined && { asOf }),
+    app: 'Fofa', version: VERSION, exportedAt, ...(mayMiss && { mayMiss }),
     settings: { hourlyRate, box, energy, delivery, markup, menuTitle },
     ingredients: ingredients.map((item) => ({
       id: ingredientIds.get(item.id), name: item.name, price: item.price, amount: item.amount,
@@ -70,8 +70,8 @@ export async function toBackup(all: Workspace, exportedAt: string, asOf?: string
 }
 
 /** The copy, read back as it would be later, and compared with what she has. `problems` should be empty. */
-export async function copyOf(workspace: Workspace, exportedAt: string, asOf?: string): Promise<{ text: string; problems: string[] }> {
-  const text = await toBackup(workspace, exportedAt, asOf);
+export async function copyOf(workspace: Workspace, exportedAt: string, mayMiss = false): Promise<{ text: string; problems: string[] }> {
+  const text = await toBackup(workspace, exportedAt, mayMiss);
   const { settings, ingredients, cakes } = whatCounts(workspace);
   const ingredientIds = idsFor(ingredients);
   const cakeIds = idsFor(cakes);
@@ -92,8 +92,8 @@ export interface Copy {
   data: ImportData;
   /** When it was made. Null when the file doesn't say, as the old app's. */
   savedAt: string | null;
-  /** Made without a connection: how fresh it was. */
-  asOf: string | null;
+  /** The newest data couldn't be loaded first, so changes from another device may be missing. */
+  mayMiss: boolean;
   /** From Fofa itself, so everything in it is just as it was. Not from the old app. */
   own: boolean;
   /** Ingredients she had deleted, that a cake still uses: id in the file -> when. */
@@ -129,13 +129,13 @@ export async function readCopy(file: string): Promise<Copy> {
     throw new CopyError(NOT_A_COPY);
   }
   if (data.cakes.length === 0 && data.ingredients.length === 0) throw new CopyError(NOT_A_COPY);
-  return { data, savedAt: isTime(raw.exportedAt) ? raw.exportedAt : null, asOf: null, own: false, deleted: new Map() };
+  return { data, savedAt: isTime(raw.exportedAt) ? raw.exportedAt : null, mayMiss: false, own: false, deleted: new Map() };
 }
 
 const isTime = (value: unknown): value is string => typeof value === 'string' && !Number.isNaN(Date.parse(value));
 /** Every field that `toBackup` writes. A new one needs a higher VERSION, too. */
 const KNOWN = {
-  file: ['app', 'version', 'exportedAt', 'asOf', 'settings', 'ingredients', 'recipes', 'checksum'],
+  file: ['app', 'version', 'exportedAt', 'mayMiss', 'settings', 'ingredients', 'recipes', 'checksum'],
   settings: ['hourlyRate', 'box', 'energy', 'delivery', 'markup', 'menuTitle'],
   ingredient: ['id', 'name', 'price', 'amount', 'unit', 'note', 'checked', 'deletedAt'],
   recipe: [
@@ -221,7 +221,7 @@ async function readOwn(raw: Record<string, unknown>): Promise<Copy> {
 
   return {
     data: { settings, ingredients, cakes, issues, repairs: [] },
-    savedAt: must(raw.exportedAt, isTime), asOf: raw.asOf === undefined ? null : must(raw.asOf, isTime), own: true, deleted,
+    savedAt: must(raw.exportedAt, isTime), mayMiss: raw.mayMiss === undefined ? false : must(raw.mayMiss, (it): it is true => it === true), own: true, deleted,
   };
 }
 

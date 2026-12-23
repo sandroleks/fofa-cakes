@@ -13,7 +13,7 @@ import { Button } from '../../ui/Button';
 import { navigate } from '../../ui/history';
 import { Sheet } from '../../ui/Sheet';
 import { useToast } from '../../ui/Toast';
-import { dayText, momentText, shortDay } from './copies';
+import { MAY_MISS, momentText } from './copies';
 import { hold, inTurn, memoryOf } from './restoring';
 import styles from './Settings.module.css';
 
@@ -28,8 +28,8 @@ const someOf = (names: string[]) => listed.format(names.length > 4 ? [...names.s
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
-/** By its day, so that it can't be taken for another copy. */
-const nameOf = ({ savedAt }: Copy) => (savedAt ? `the copy of ${shortDay(savedAt)}` : 'the old app’s file');
+/** By its day and time, so that it can't be taken for another copy. */
+const nameOf = ({ savedAt }: Copy) => (savedAt ? `the copy of ${momentText(savedAt)},` : 'the old app’s file');
 
 /** Everything is as in the file. With one of the old app that wasn't clear, that isn't saying much. */
 function success(copy: Copy, { cakes, ingredients }: MoveReport): string {
@@ -151,8 +151,7 @@ export function RestoreSheet({ copy, report: known, again, onClose }: {
             {[cakes.length > 0 && plural(cakes.length, 'cake'), ingredients.length > 0 && plural(ingredients.length, 'ingredient')].filter(Boolean).join(' and ')}
           </p>
           <p className={styles.hint}>
-            {copy.savedAt ? `Saved on ${dayText(copy.savedAt)}` : 'From the old app'}
-            {copy.asOf && `, as of ${momentText(copy.asOf)}`}, with your usual costs.
+            {copy.savedAt ? `Saved on ${momentText(copy.savedAt)}` : 'From the old app'}, with your usual costs.{copy.mayMiss && ` ${MAY_MISS}`}
           </p>
           {cakes.length > 0 && <p className={styles.names}>{someOf(cakes.map(({ name }) => name))}</p>}
         </div>

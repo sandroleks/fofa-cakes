@@ -21,6 +21,8 @@ export function RestoreAgain() {
   const [found, setFound] = useState<{ copy: Copy; report?: MoveReport } | null>(null);
   const [open, setOpen] = useState(false);
   const looking = useRef(false);
+  /** Counts the looks that failed after a panel had been opened and closed meanwhile. */
+  const [turn, setTurn] = useState(0);
 
   useEffect(() => {
     // Again each time a panel has closed: it may have left something.
@@ -44,7 +46,8 @@ export function RestoreAgain() {
       } catch (error) {
         // Still not known. The app says itself when it can't be reached.
         console.error(error);
-        timer = window.setTimeout(() => void look(), AGAIN);
+        if (stopped) setTurn((count) => count + 1); // the next one was turned away while this one looked
+        else timer = window.setTimeout(() => void look(), AGAIN);
       } finally {
         looking.current = false;
       }
@@ -54,7 +57,7 @@ export function RestoreAgain() {
       stopped = true;
       window.clearTimeout(timer);
     };
-  }, [account.id, canSave, refresh, held]);
+  }, [account.id, canSave, refresh, held, turn]);
 
   // A panel takes the focus: never while she types. And never beside another one about a restore,
   // or its "Everything is back" would seem to be about that one.
