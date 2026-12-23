@@ -570,11 +570,13 @@ test.describe('cards, filters and covers', () => {
     await expect(bar).toContainText('Honey cake');
     for (const name of ['Back', 'More actions', 'Edit', 'Share']) await expect(button(page, name)).toBeInViewport({ ratio: 1 });
     await page.setViewportSize({ width: 1280, height: 700 });
-    // On a computer they are at the top, away from the messages at the bottom.
-    expect((await button(page, 'Edit').boundingBox())!.y).toBeLessThan(64);
-    expect((await button(page, 'Share').boundingBox())!.y).toBeLessThan(64);
-    const [more, edit] = [(await button(page, 'More actions').boundingBox())!, (await button(page, 'Share').boundingBox())!];
-    expect(edit.x + edit.width <= more.x || more.x + more.width <= edit.x).toBe(true);
+    // On a computer they stand under the content, and in reach where that is higher than the window.
+    for (const top of [0, 9999]) {
+      await page.evaluate((y) => window.scrollTo(0, y), top);
+      for (const name of ['More actions', 'Edit', 'Share']) await expect(button(page, name)).toBeInViewport({ ratio: 1 });
+    }
+    const [last, edit] = [(await page.getByText('Row 12').boundingBox())!, (await button(page, 'Edit').boundingBox())!];
+    expect(edit.y).toBeGreaterThanOrEqual(last.y + last.height);
     await page.setViewportSize({ width: 390, height: 844 });
     await button(page, 'Back').tap();
     await expect(h1(page, 'Cards')).toBeVisible();

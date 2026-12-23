@@ -47,9 +47,9 @@ export function CakeActions({ cake }: { cake: ShownCake }) {
               />
               <ActionRow
                 icon={Trash2} title="Delete" danger note="You can bring it back for 30 days" disabled={offline}
-                onClick={() => {
+                onClick={(event) => {
                   close();
-                  remove(cake);
+                  remove(cake, event.detail === 0);
                 }}
               />
             </ActionRows>

@@ -5,6 +5,7 @@ import { draftsFor, keepDraft, type Draft } from '../../data/drafts';
 import { useAccount, useSave, useWorkspace } from '../../data/store';
 import { now } from '../../data/twice';
 import type { ShownCake } from '../../domain/types';
+import { focusLost, goOnAt, openName } from '../../ui/goOn';
 import { navigate, useBack } from '../../ui/history';
 import { rowMoves } from '../../ui/rows';
 import { useToast } from '../../ui/Toast';
@@ -25,23 +26,35 @@ export function useCakeHere(id: string): ShownCake | undefined {
   return cake ?? (leaving.has(id) && last.current?.id === id ? last.current : undefined);
 }
 
-/** `text` draws the message. */
-export function useDeleteCake(text: (cake: ShownCake) => ReactNode): (cake: ShownCake) => void {
+/** The card beside this page that is there when its own has gone: the next one, or the last. */
+function nextCard(): string | null {
+  // Without a row that only fades.
+  const cards = [...document.querySelectorAll('[data-both] [data-list] li:not([data-leaving]) a')];
+  const at = cards.findIndex((card) => card.hasAttribute('aria-current'));
+  return at < 0 ? null : (cards[at + 1] ?? cards[at - 1])?.getAttribute('href') ?? null;
+}
+
+/** `text` draws the message. `byKey`: she uses the keyboard, which then goes on in the list beside it. */
+export function useDeleteCake(text: (cake: ShownCake) => ReactNode): (cake: ShownCake, byKey?: boolean) => void {
   const { account } = useAccount();
   const save = useSave();
   const toast = useToast();
   const back = useBack('/');
-  return useCallback((cake) => {
+  return useCallback((cake, byKey = false) => {
     const { id } = cake;
     let undone = false;
     let gone: Draft[] = [];
     leaving.add(id);
     const at = now();
+    const next = byKey ? nextCard() : null;
     rowMoves(id);
     const deleted = save.remove('cakes', id);
     // The list takes the place of this page, so that Back never leads to a cake that isn't there.
     if (cameFrom('/')) back();
     else navigate('/', { replace: true });
+    // Once this page has gone. Going back takes a moment.
+    const card = () => (window.location.pathname === '/' ? document.querySelector<HTMLElement>(`[data-list] a[href="${next}"]`) : null);
+    if (next) goOnAt(card, () => focusLost('[data-open], dialog'));
 
     // Her unsaved versions go only once the cake is really deleted: a refusal must cost her nothing.
     // While it waits for the connection they stay on the phone, unseen.
@@ -76,7 +89,10 @@ export function useDeleteCake(text: (cake: ShownCake) => ReactNode): (cake: Show
           }
         });
         // Beside the list its place is still empty: there it opens again.
-        if (isWide() && window.location.pathname === '/') navigate(`/cakes/${id}`);
+        if (isWide() && window.location.pathname === '/') {
+          navigate(`/cakes/${id}`);
+          goOnAt(openName, () => focusLost('[data-messages]'));
+        }
       },
     });
   }, [account.id, save, toast, back, text]);

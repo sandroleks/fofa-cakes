@@ -31,11 +31,13 @@ export interface CoverPageProps {
   lead?: ReactNode;
   /** One or two full-width buttons that are always in reach. */
   buttons?: ReactNode;
-  /** Under the card; beside it on a computer. */
+  /** What the card's question comes to: right under it. */
+  answer?: ReactNode;
+  /** Under both; beside them on a computer. */
   children?: ReactNode;
 }
 
-export function CoverPage({ list, id, title, subtitle, tint, picture, back, actions, lead, buttons, children }: CoverPageProps) {
+export function CoverPage({ list, id, title, subtitle, tint, picture, back, actions, lead, answer, buttons, children }: CoverPageProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const header = useRef<HTMLElement>(null);
   const edge = useRef<HTMLSpanElement>(null);
@@ -70,9 +72,12 @@ export function CoverPage({ list, id, title, subtitle, tint, picture, back, acti
           </div>
           {lead}
         </Card>
-        <div className={styles.rest}>{children}</div>
+        <div className={styles.rest}>
+          <div className={styles.answer}>{answer}</div>
+          <div className={styles.more}>{children}</div>
+        </div>
       </main>
-      {buttons && <ActionBar beside={Boolean(actions)} bottom={beside}>{buttons}</ActionBar>}
+      {buttons && <ActionBar>{buttons}</ActionBar>}
     </>
   );
 }

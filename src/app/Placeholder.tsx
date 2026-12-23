@@ -39,7 +39,7 @@ export function Placeholder({ known, at }: { known: boolean; at?: string }) {
           <Nav />
           <Sides both>
             <ListSide both><Page {...HEADS['/']!} pink main wide edge aside={cake}><Cards count={5} /></Page></ListSide>
-            {cake ? <OpenSide><div className={styles.head} /><div className={styles.one}><Cards count={1} /></div></OpenSide> : <NothingOpen />}
+            {cake ? <OpenSide><div className={styles.head} /><div className={styles.one}><Cards count={1} /></div></OpenSide> : <OpenSide><NothingOpen /></OpenSide>}
           </Sides>
         </>
       ) : known && head ? (

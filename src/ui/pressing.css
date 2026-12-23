@@ -1,2 +1,2 @@
 /* By pressing.ts: the ring is for those who use a keyboard, not for a finger. */
-[data-finger] :is(button, a, summary):focus-visible { outline: 0; }
+[data-finger] :is(button, a, summary, h1):focus-visible { outline: 0; }

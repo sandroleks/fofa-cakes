@@ -77,7 +77,7 @@ export function Cakes({ open: opened, beside }: { open?: string; beside: boolean
   const rows = useRows<HTMLUListElement>([...unfinished.fresh, ...found].map(({ id }) => id));
 
   const pane = useRef<HTMLDivElement>(null);
-  useListPlace(pane, { beside, ready: unfinished.ready, open: opened });
+  useListPlace(pane, { beside, ready: unfinished.ready, open: opened, searching: text !== '', filtering: filter !== 'all' });
   // What she looks for goes along to the next cake, as the list does.
   useLayoutEffect(() => { if (beside) setQuery(query); }, [opened]);
 
@@ -92,7 +92,7 @@ export function Cakes({ open: opened, beside }: { open?: string; beside: boolean
   return (
     <ListSide ref={pane} both={beside}>
       <Page
-        title="Cakes" pink main wide aside={beside && opened !== undefined}
+        title="Cakes" pink main wide aside={beside && cakes.some(({ id }) => id === opened)}
         actions={!empty && <ButtonLink href="/cakes/new" icon={Plus}>Add cake</ButtonLink>}
         tools={filters && search}
         edge={filters || (search && <div className={styles.search}>{search}</div>) || true}

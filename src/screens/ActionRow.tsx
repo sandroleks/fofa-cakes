@@ -1,7 +1,7 @@
 // Something she can do, as a row in a card or a panel: an icon, what it is, and a few words about
 // it where the name alone doesn't say enough.
 import type { LucideIcon } from 'lucide-react';
-import type { ChangeEvent, ReactNode } from 'react';
+import type { ChangeEvent, MouseEvent, ReactNode } from 'react';
 import { Link } from 'wouter';
 import styles from './ActionRow.module.css';
 
@@ -15,7 +15,7 @@ type Props = {
   note?: ReactNode;
   danger?: boolean;
 } & (
-  | { onClick: () => void; disabled?: boolean; href?: undefined; onFile?: undefined }
+  | { onClick: (event: MouseEvent) => void; disabled?: boolean; href?: undefined; onFile?: undefined }
   | { href: string; onClick?: undefined; onFile?: undefined }
   /** Lets her choose a file. */
   | { onFile: (file: File) => void; href?: undefined; onClick?: undefined }

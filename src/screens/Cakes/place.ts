@@ -20,8 +20,14 @@ window.addEventListener('pagehide', () => {
 /** The top bar, in px: what lies under it isn't seen. */
 const BAR = 74;
 
-/** `ready`: the cakes are there. `open`: the cake beside it. */
-export function useListPlace(pane: RefObject<HTMLElement | null>, { beside, ready, open }: { beside: boolean; ready: boolean; open?: string }) {
+/** `ready`: the cakes are there. `open`: the cake beside it. `searching`, `filtering`: only some of them are shown. */
+export function useListPlace(pane: RefObject<HTMLElement | null>, { beside, ready, open, searching, filtering }: {
+  beside: boolean;
+  ready: boolean;
+  open?: string;
+  searching: boolean;
+  filtering: boolean;
+}) {
   /** The first card in sight, and where it stood, as long as the list is still drawn for the width before. */
   const first = useRef<{ card: Element; top: number } | null>(null);
 
@@ -55,9 +61,13 @@ export function useListPlace(pane: RefObject<HTMLElement | null>, { beside, read
 
   // Opened by its address, or by going back. One she has chosen here is in sight, and nothing moves.
   // Once for each: afterwards she may scroll and search as she likes. It may come after the others.
+  // And once more when she is done with searching, or with a filter.
   const shown = useRef<string>(undefined);
+  const narrowed = useRef({ searching, filtering });
   useLayoutEffect(() => {
-    if (!beside || !open) shown.current = undefined;
+    const was = narrowed.current;
+    narrowed.current = { searching, filtering };
+    if (!beside || !open || (was.searching && !searching) || (was.filtering && !filtering)) shown.current = undefined;
     if (!beside || !ready || !open || shown.current === open) return;
     const card = pane.current!.querySelector('[aria-current]');
     if (!card) return;

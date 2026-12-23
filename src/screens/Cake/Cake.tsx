@@ -1,5 +1,5 @@
 import { Clock, Egg, Package, Pencil, Truck, type LucideIcon } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from 'wouter';
 import { useAccount, useConnection, useTyping, useWorkspace } from '../../data/store';
 import type { CakeCost } from '../../domain/cost';
@@ -16,6 +16,8 @@ import { IconTile } from '../../ui/IconTile';
 import { IngredientTile } from '../../ui/IngredientTile';
 import { NumberField } from '../../ui/NumberField';
 import { Page } from '../../ui/Page';
+import { NothingOpen } from '../../ui/Sides';
+import { BesideList } from '../../ui/wide';
 import { MISSING } from '../missing';
 import styles from './Cake.module.css';
 import { CakeActions } from './CakeActions';
@@ -36,6 +38,7 @@ export function Cake({ id }: { id: string }) {
 }
 
 function Gone() {
+  if (useContext(BesideList)) return <NothingOpen picture={<CakePicture cake={{ name: '', type: 'cake' }} size={200} />}>This cake isn’t here any more.</NothingOpen>;
   return (
     <Page title="This cake isn’t here any more." back="/" pink>
       <p><Link href="/" className={styles.link}>Cakes</Link></p>
@@ -178,7 +181,10 @@ function Priced({ cake }: { cake: ShownCake }) {
   const field = useRef<HTMLInputElement>(null);
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Escape' && typed) dropTyped();
+    if (event.key !== 'Escape' || !typed) return;
+    // That is all it does: she stays in the field.
+    event.preventDefault();
+    dropTyped();
   };
 
   const inUse = (value: number) => known && samePrice(cost.price, value);
@@ -237,8 +243,8 @@ function Priced({ cake }: { cake: ShownCake }) {
           </div>
         </>
       )}
+      answer={<KeepPanel ref={panel} price={cost.price} cost={cost.total} known={known} />}
     >
-      <KeepPanel ref={panel} price={cost.price} cost={cost.total} known={known} />
       <Costs cake={cake} cost={cost} />
     </CoverPage>
   );

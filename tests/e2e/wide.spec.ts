@@ -201,8 +201,35 @@ test.describe('the list beside the cake', () => {
     await expect(choose(page)).toBeVisible();
 
     await page.goto(`/cakes/${crypto.randomUUID()}`);
-    await expect(side(page).getByRole('heading', { name: 'This cake isn’t here any more.' })).toBeVisible();
+    await expect(side(page).getByText('This cake isn’t here any more.')).toBeVisible();
+    await expect(side(page).locator('button, a')).toHaveCount(0);
     await expect(row(page)).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(['Cakes']);
+    await checkPage(page);
+  });
+
+  test('once she looks for nothing any more, the open cake is in sight again, once', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await addCakes(client, many(40));
+    await addCakes(client, ['Pudim'], { type: 'dessert', position: 0 });
+    await page.goto(`/cakes/${await idOf(client, 'Cake number 33')}`);
+    await expect(marked(page)).toBeInViewport({ ratio: 0.9 });
+    const search = page.getByRole('searchbox', { name: 'Find a cake' });
+    const top = () => list(page).evaluate((element) => { element.scrollTo(0, 0); });
+    for (const [narrow, whole] of [
+      [() => search.fill('pudim'), () => button(page, 'Clear search').click()],
+      [() => button(page, 'Desserts').click(), () => button(page, 'All').click()],
+    ] as const) {
+      await top();
+      await narrow();
+      await expect(marked(page)).toHaveCount(0);
+      await whole();
+      await expect(marked(page)).toBeInViewport({ ratio: 0.9 });
+      // Then she scrolls as she likes.
+      await top();
+      await page.waitForTimeout(200);
+      await expect(marked(page)).not.toBeInViewport();
+    }
   });
 
   test('she finds the list where she left it, after the pantry too', async ({ her: { page, client } }) => {
@@ -458,6 +485,96 @@ test.describe('without a finger', () => {
     await expect(name(page)).toBeVisible();
   });
 
+  test('Enter doesn’t take the focus back when she has gone on by herself', async ({ her: { page, client } }) => {
+    await open(page, client);
+    // Its page is still on its way.
+    let go = () => {};
+    const asked = new Promise<void>((resolve) => { go = resolve; });
+    await page.route(/\/assets\/Cake-.*\.js/, async (route) => { await asked; await route.continue(); });
+    await page.reload();
+    await row(page).focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/cakes\//);
+    await page.keyboard.press('Tab');
+    await expect(row(page, OTHER)).toBeFocused();
+    go();
+    await expect(price(page)).toBeVisible();
+    await page.waitForTimeout(400);
+    await expect(row(page, OTHER)).toBeFocused();
+  });
+
+  test('Up and Down move between the cards, and Escape leads from the cake back to its card', async ({ her: { page, client } }) => {
+    await open(page, client);
+    const cards = list(page).getByRole('listitem').getByRole('link');
+    await cards.nth(0).focus();
+    await page.keyboard.press('ArrowUp');
+    await expect(cards.nth(0)).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await expect(cards.nth(2)).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(cards.nth(1)).toBeFocused();
+    await expect(choose(page)).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(side(page).locator('h1')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(marked(page)).toBeFocused();
+    await expect(price(page)).toBeVisible();
+
+    // First what she typed goes, or the panel, and only then she leaves.
+    const before = await price(page).inputValue();
+    await price(page).fill('99');
+    await page.keyboard.press('Escape');
+    await expect(price(page)).toHaveValue(before);
+    await expect(price(page)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(marked(page)).toBeFocused();
+    await button(page, 'More actions').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(button(page, 'More actions')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(marked(page)).toBeFocused();
+  });
+
+  test('after deleting and after Undo the focus is where she goes on', async ({ her: { page, client } }) => {
+    await open(page, client);
+    const names = await list(page).getByRole('listitem').locator('[data-name]').allTextContents();
+    const ring = () => page.evaluate(() => {
+      const { outlineStyle, outlineWidth } = getComputedStyle(document.activeElement!);
+      return outlineStyle !== 'none' && parseFloat(outlineWidth) > 0;
+    });
+    const next = (text: string) => row(page, text);
+    for (const at of [1, names.length - 1]) {
+      await next(names[at]!).focus();
+      await page.keyboard.press('Enter');
+      await expect(name(page, names[at]!)).toBeFocused();
+      await button(page, 'More actions').focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole('button', { name: /^Delete/ }).focus();
+      await page.keyboard.press('Enter');
+      await expect(choose(page)).toBeVisible();
+      // The one that takes its place, or the last there is.
+      await expect(next(names[at + 1] ?? names[at - 1]!)).toBeFocused();
+      expect(await ring()).toBe(true);
+      await undo(page).focus();
+      await page.keyboard.press('Enter');
+      await expect(name(page, names[at]!)).toBeFocused();
+    }
+    // With a mouse nothing gets a ring.
+    await next(names[1]!).click();
+    await button(page, 'More actions').click();
+    await page.getByRole('button', { name: /^Delete/ }).click();
+    await expect(choose(page)).toBeVisible();
+    await page.waitForTimeout(400);
+    expect(await ring()).toBe(false);
+    await undo(page).click();
+    await expect(name(page, names[1]!)).toBeFocused();
+    expect(await ring()).toBe(false);
+  });
+
   test('the focus can be seen at every step, and the pointer shows what can be pressed', async ({ her: { page, client } }) => {
     await open(page, client);
     const id = await idOf(client);
@@ -564,6 +681,42 @@ test.describe('messages', () => {
   });
 });
 
+test.describe('the cake’s page', () => {
+  const inSight = async (page: Page, part: Locator) => expect(part).toBeInViewport({ ratio: 1 });
+
+  test('question, answer and buttons are on the first screen, close together', async ({ her: { page, client } }) => {
+    await open(page, client);
+    await row(page).click();
+    for (const [width, height] of [[1280, 800], [1920, 1080], [1024, 768]] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(price(page)).toBeVisible();
+      const buttons = [page.getByRole('link', { name: 'Edit recipe' }), button(page, 'Ticket')];
+      for (const part of [price(page), keeps(page), ...buttons]) await inSight(page, part);
+      const [card, answer, costs, edit] = [await box(name(page).locator('xpath=ancestor::section')), await box(keeps(page)),
+        await box(page.getByRole('region', { name: 'What it costs you' })), await box(buttons[0]!)];
+      // Right under the question, or level with it.
+      const under = answer.y - card.y - card.height;
+      const level = answer.x > card.x + card.width && answer.y < (await box(price(page))).y;
+      expect(level || (under >= 0 && under <= 24 && Math.abs(answer.x - card.x) < 2), `at ${width}`).toBe(true);
+      // With the content, and not at the bottom of a tall window.
+      if (width >= 1280) {
+        expect(edit.y).toBeGreaterThanOrEqual(costs.y + costs.height - 1);
+        expect(edit.y - costs.y - costs.height, `at ${width}`).toBeLessThanOrEqual(48);
+      }
+    }
+  });
+
+  test('with a very long name “You keep” is in sight at 1024×768 too', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await addCakes(client, [LONG]);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto(`/cakes/${await idOf(client, LONG)}`);
+    await expect(price(page)).toBeVisible();
+    const answer = await box(keeps(page));
+    expect(answer.y + answer.height).toBeLessThanOrEqual((await box(page.getByRole('link', { name: 'Edit recipe' }))).y);
+  });
+});
+
 test.describe('the other screens', () => {
   test('the recipe and the costs stand side by side', async ({ her: { page, client } }) => {
     await open(page, client);
@@ -596,8 +749,11 @@ test.describe('the other screens', () => {
     const search = page.getByRole('combobox', { name: 'Add an ingredient' });
     for (const text of ['Ingredient 11', 'Ingredient 12', 'Ingredient 13', 'Ingredient 14', 'Ingredient 15']) {
       await search.fill(text);
+      // Until the new ones have come from the database, she is offered to add it.
+      await expect(page.getByRole('option').first()).toHaveText(new RegExp(`^${text}`));
       await expect(page.getByRole('option').first()).toBeInViewport({ ratio: 1 });
       await page.keyboard.press('Enter');
+      await expect(page.getByRole('textbox', { name: /^Amount of/ })).toBeFocused();
       await page.keyboard.type('100');
       await page.keyboard.press('Enter');
       await expect(search).toBeFocused();
