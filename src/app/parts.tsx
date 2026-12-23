@@ -67,8 +67,6 @@ declare global {
   interface Window {
     /** Loads the app from the network (index.html), with `all` also its screens. False: there is no connection. */
     startFresh?: (all?: boolean) => Promise<boolean>;
-    /** Says that Fofa has stopped, with "Try again" (index.html). */
-    fofaStopped?: () => void;
   }
 }
 

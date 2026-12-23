@@ -532,6 +532,18 @@ test.describe('someone else’s script in the page', () => {
     expect((await site.asked()).filter((path) => path === '/' || path === '/index.html')).toEqual(['/', '/index.html']); // the second for the copy
   });
 
+  test('and an error of Fofa’s own that it gets over: what has started meanwhile isn’t written over', async ({ her: { page, client }, site }) => {
+    await seed(client, 'sample');
+    // It starts while the rescue is still asking the network, and that doesn't answer well.
+    await site.set({ slow: '/assets/index-.*js|^/index\\.html$', slowBy: 1500, error: '^/index\\.html$' });
+    await page.addInitScript(() => {
+      setTimeout(() => window.dispatchEvent(new ErrorEvent('error', { filename: `${location.origin}/assets/index-x.js` })), 100);
+    });
+    await page.goto(site.url, { waitUntil: 'commit' });
+    await stands(page);
+    expect(await site.asked()).toContain('/index.html');
+  });
+
   test('doesn’t make “Try again” fail', async ({ her: { page, client }, site }) => {
     await seed(client, 'sample');
     await site.set({ foreign: 'gone', cut: '/assets/index-.*js' });
@@ -558,7 +570,7 @@ test.describe('when Fofa stops', () => {
     await tab(page, 'Pantry').tap();
     await expect(told).toBeVisible();
     await button(page, 'Try again').tap();
-    await expect(card(page)).toBeVisible();
+    await expect(page.getByRole('main')).toContainText('White sugar 1 kg');
   });
 
   test('after it had started, it opens again offline', async ({ her: { page, client }, site, context }) => {

@@ -112,13 +112,6 @@
           if (Date.now() - note() < 30000) return couldNotStart();
           window.startFresh(false, asLongAs).then(couldNotStart);
         }
-        // It had started, so its files are good, also without a connection. What she typed is safe.
-        // React calls this when it gives up (main.tsx).
-        window.fofaStopped = function () {
-          setTimeout(function () {
-            say('Something went wrong. Try again.', function () { location.reload(); return wait(5000); });
-          }, 100);
-        };
         window.addEventListener('error', function (event) {
           var from = event.target;
           var file = from.tagName === 'SCRIPT' ? from.src : from.tagName === 'LINK' && from.rel === 'stylesheet' ? from.href : '';
@@ -130,13 +123,15 @@
             setTimeout(function () { if (stands()) failed(stands); }, 500);
           }
         }, true);
-        // Whoever empties Fofa's place: she never looks at a blank page.
-        document.addEventListener('DOMContentLoaded', function () {
-          var root = document.getElementById('root');
-          new MutationObserver(function () {
-            if (!root.firstChild) setTimeout(function () { if (!root.firstChild) window.fofaStopped(); }, 100);
-          }).observe(root, { childList: true });
-        });
+        // React has given up and left nothing, or someone else has emptied Fofa's place: she never looks at
+        // a blank page. It had started, so its files are good, also without a connection. What she typed is safe.
+        // Called right after the place itself, before anything can happen to it.
+        window.watchPlace = function (root) {
+          var stopped = function () {
+            if (!root.firstChild) say('Something went wrong. Try again.', function () { location.reload(); return wait(5000); });
+          };
+          new MutationObserver(function () { if (!root.firstChild) setTimeout(stopped, 100); }).observe(root, { childList: true });
+        };
         // Nothing arrives at all. If it still does, the app takes the place of these words.
         setTimeout(function () { if (!asking) couldNotStart(); }, 20000);
         // See src/app/oldest.ts. Asked here, so that nothing waits for it later.
@@ -146,6 +141,7 @@
   </head>
   <body>
     <div id="root"><div data-start></div></div>
+    <script>window.watchPlace(document.getElementById('root'));</script>
     <script type="module" src="/src/app/main.tsx"></script>
   </body>
 </html>
