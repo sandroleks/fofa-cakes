@@ -257,6 +257,26 @@ test.describe('on a phone', () => {
     test.skip(!['phone', 'iphone'].includes(info.project.name), 'behaviour, not layout');
   });
 
+  test('the best match stays the one that Enter picks, wherever her finger was last', async ({ her: { page, client } }) => {
+    const chosen = page.getByRole('option', { selected: true });
+    await seed(client, 'sample');
+    // The page moves up to show the whole list, so another option each time lies where she has tapped.
+    for (const height of [640, 700, 760, 800, 860]) {
+      await page.setViewportSize({ width: 440, height });
+      await openNew(page);
+      // A text that is left there comes back with the recipe.
+      await search(page).fill('');
+      await search(page).tap();
+      await page.keyboard.type('ma', { delay: 60 });
+      await expect(chosen).toContainText('Mascarpone');
+      await page.waitForTimeout(300);
+      await expect(chosen, String(height)).toContainText('Mascarpone');
+    }
+    await page.keyboard.press('Enter');
+    await expect(rows(page)).toHaveCount(1);
+    await expect(rows(page).first()).toContainText('Mascarpone');
+  });
+
   test('one she turns out to have goes into the recipe, with what she has just paid for it', async ({ her: { page, client } }) => {
     await openNew(page, client);
     await search(page).tap();
