@@ -19,7 +19,7 @@ import { dropStoredSession, forgetRefreshFailure, storedUserId, supabase } from 
 import { createDamaged, type DamagedWork } from './damaged';
 import { clearForms, readForms } from './forms';
 import { clearMenuTexts, readMenuTexts } from './menuText';
-import { clearSettingsForms, isStored, readSettingsForms } from './settingsForms';
+import { clearSettingsForms, readSettingsForms } from './settingsForms';
 import { changeDrafts, dropAllDrafts, dropDraft, dropIfSame, isUnsaved, keepDraft, readDrafts } from './drafts';
 import { withLimit } from './limit';
 import { deviceOutbox } from './outbox';
@@ -595,7 +595,7 @@ export function useSignOut() {
       ...[...stored.damaged, ...damaged].map(({ name }) => name?.trim() || UNREADABLE),
       ...forms.found.map(({ name }) => name),
       ...menuTexts.map(({ cake }) => cake.name),
-      ...settingsForms.filter((one) => !now || !isStored(one, now.settings)).map(({ form }) => (form === 'rate' ? 'your hourly rate' : 'your usual costs')),
+      ...settingsForms.map(({ form }) => (form === 'rate' ? 'your hourly rate' : 'your usual costs')),
       ...(stored.unreadable || forms.damaged > 0 ? [UNREADABLE] : []),
       ...saver.unsaved(),
     ];
