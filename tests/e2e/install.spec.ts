@@ -119,7 +119,8 @@ test.describe('without a connection', () => {
       for (const name of await caches.keys()) {
         const cache = await caches.open(name);
         for (const { url } of await cache.keys()) {
-          const answer = (await cache.match(url))!;
+          const answer = await cache.match(url);
+          if (!answer) continue; // the note about this start, which has gone meanwhile
           const body = await answer.arrayBuffer();
           found.push({ address: url, type: answer.headers.get('content-type') ?? '', size: body.byteLength, text: new TextDecoder().decode(body) });
         }
@@ -129,7 +130,7 @@ test.describe('without a connection', () => {
     const token = await page.evaluate(() => JSON.parse(Object.entries(localStorage).find(([key]) => key.endsWith('-auth-token'))![1]).access_token as string);
     expect(all.length).toBeGreaterThan(30);
     for (const { address, text } of all) {
-      expect(address.slice(site.url.length)).toMatch(/^\/(index\.html|assets\/[\w-]+\.(js|css|png|svg|woff2)|__whole|__used)$/);
+      expect(address.slice(site.url.length)).toMatch(/^\/(index\.html|assets\/[\w-]+\.(js|css|png|svg|woff2)|__whole|__used|__tried)$/);
       for (const secret of [account.email, account.id, token, CAKE, 'secret-']) expect(text, address).not.toContain(secret);
     }
     const size = all.reduce((sum, one) => sum + one.size, 0);
