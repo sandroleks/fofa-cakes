@@ -97,7 +97,7 @@ async function fill(): Promise<void> {
       }
     };
     await Promise.all([next(), next(), next(), next()]);
-    await copy.put(WHOLE, new Response());
+    await copy.put(WHOLE, new Response(String(Date.now())));
     if (!(await caches.has(COPY))) throw new Error('The copy was removed meanwhile');
   } catch (error) {
     // What was whole before is still good for most of a start.

@@ -22,7 +22,7 @@ export interface Site {
   cut?: string;
   /** These never answer. */
   silent?: string;
-  /** These answer after three seconds. */
+  /** These answer after two seconds. */
   slow?: string;
   /** A page instead of the file, as a careless server answers. */
   wrong?: string;
@@ -102,7 +102,7 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
   if (pathname === '/__site') return void tell(site, request, response);
   site.asked.push(pathname);
   if (matches(site.silent, pathname)) return;
-  if (matches(site.slow, pathname)) await new Promise((resolve) => setTimeout(resolve, 3000));
+  if (matches(site.slow, pathname)) await new Promise((resolve) => setTimeout(resolve, 2000));
   if (matches(site.error, pathname)) return void response.writeHead(500, { 'content-type': 'text/html' }).end('<h1>Out of order</h1>');
   if (matches(site.redirect, pathname)) {
     return void response.writeHead(308, { location: pathname.replace(/(index)?\.html$/, '') || '/' }).end();

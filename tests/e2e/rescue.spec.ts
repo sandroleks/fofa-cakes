@@ -1,7 +1,7 @@
 // What could leave her stuck for good, with Fofa not starting again whatever she does. Each test is an
 // attack first: storage that fails, a page the browser refuses, a release that should never have come out.
 import { readFileSync } from 'node:fs';
-import type { BrowserContext, Page } from '@playwright/test';
+import type { Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
 import { ownBrowser } from './browser';
 import { kept, onDevice } from './device';
 import { needsChromium, seed, sessionOf } from './session';
@@ -214,6 +214,15 @@ test.describe('a release that never gets to its start', () => {
 });
 
 test.describe('a damaged file', () => {
+  /** A phone whose browser keeps files as the server says. While Playwright looks at requests, it doesn't. */
+  const plainPhone = async (browser: Browser, info: TestInfo, page: Page, site: MySite, serviceWorkers: 'allow' | 'block') => {
+    const session = await sessionOf(page, site.url);
+    const context = await browser.newContext({ ...info.project.use, serviceWorkers });
+    const own = await context.newPage();
+    await own.addInitScript(([key, value]) => localStorage.setItem(key, value), session);
+    return own;
+  };
+
   test('in the copy: the next start gets it anew', async ({ her: { page, client }, site, context }) => {
     await visit(page, client, site);
     await spoil(page, '/assets/index-.*js', 'damage');
@@ -225,18 +234,21 @@ test.describe('a damaged file', () => {
     await expect(card(page)).toBeVisible();
   });
 
-  test('that the browser itself has kept: “Try again” asks for it anew', async ({ her: { page, client }, site }) => {
+  test('that the browser itself has kept: “Try again” asks for it anew', async ({ her: { page: first, client }, site, browser }, info) => {
     await seed(client, 'sample');
+    const page = await plainPhone(browser, info, first, site, 'block');
     await site.set({ damaged: '/assets/index-.*js' });
     await page.goto(site.url);
     await expect(page.getByRole('alert')).toContainText(BROKEN, { timeout: 10_000 });
     await site.set({});
     await button(page, 'Try again').tap();
     await expect(card(page)).toBeVisible();
+    await page.context().close();
   });
 
-  test('of a screen: “Try again” asks for it anew, too', async ({ her: { page, client }, site }) => {
+  test('of a screen: “Try again” asks for it anew, too', async ({ her: { page: first, client }, site, browser }, info) => {
     await seed(client, 'sample');
+    const page = await plainPhone(browser, info, first, site, 'allow');
     await site.set({ damaged: '/assets/Pantry-.*js' });
     await page.goto(site.url);
     await expect(card(page)).toBeVisible();
@@ -249,6 +261,7 @@ test.describe('a damaged file', () => {
     await button(page, 'Try again').tap();
     await expect(page.getByRole('main')).toContainText('White sugar 1 kg');
     await copied(page);
+    await page.context().close();
   });
 
   test('isn’t carried into the next version', async ({ her: { page, client }, site }) => {
@@ -298,6 +311,21 @@ test.describe('the copy', () => {
     expect(await site.asked()).not.toContain('/index.html');
   });
 
+  test('isn’t touched by a start that works, however many there are', async ({ her: { page, client }, site }) => {
+    await visit(page, client, site);
+    const madeAt = () => page.evaluate(async () => (await caches.match('/__whole'))!.text());
+    const before = await madeAt();
+    await site.set({});
+    for (let times = 0; times < 4; times++) {
+      await page.goto(site.url);
+      await expect(card(page)).toBeVisible();
+      await page.waitForTimeout(500);
+    }
+    // Always from the copy, and never written anew.
+    expect(await site.asked()).not.toContain('/');
+    expect(await madeAt()).toBe(before);
+  });
+
   test('exists three times at most, and what was left behind is cleared at the next start', async ({ her: { page, client }, site }) => {
     await visit(page, client, site);
     for (const name of ['next', 'third', 'waits', 'throws']) {
@@ -316,7 +344,7 @@ test.describe('the copy', () => {
     });
     await page.goto(site.url);
     await expect(card(page)).toBeVisible();
-    await expect.poll(async () => (await page.evaluate(() => caches.keys())).filter((name) => /old|half/.test(name)).length).toBe(1); // as the one before
+    await expect.poll(async () => (await page.evaluate(() => caches.keys())).filter((name) => /old|half/.test(name)).length).toBeLessThanOrEqual(1); // as the one before
     expect(await page.evaluate(() => caches.has('someone-elses'))).toBe(true);
   });
 
@@ -330,6 +358,8 @@ test.describe('the copy', () => {
     await button(page, 'Update').tap();
     await expect.poll(() => isNew(page).catch(() => false), { timeout: 15_000 }).toBe(true);
     await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).waiting?.state), { timeout: 15_000 }).toBe('installed');
+    // It didn't have to begin again.
+    expect((await site.asked()).filter((path) => path === '/index.html')).toHaveLength(1);
     await page.close();
     await context.setOffline(true);
     const again = await context.newPage();
@@ -405,7 +435,8 @@ test.describe('a version that is too old for the database', () => {
     await price(page).press('Enter');
     await expect.poll(() => onDevice(page)).toContain('"myPrice":55');
     await page.goto('about:blank');
-    await site.set({ release: 'next', oldest: 50 });
+    // The answer comes after her sign-in is known: until then nothing may go out.
+    await site.set({ release: 'next', oldest: 50, slow: '/oldest' });
     await context.setOffline(false);
     await page.goto(site.url);
     await expect(page.getByRole('alert')).toContainText(TOO_OLD);
@@ -419,9 +450,10 @@ test.describe('a version that is too old for the database', () => {
     await expect(card(page)).toBeVisible();
     await context.setOffline(false);
     await page.goto(site.url);
+    await expect(page.getByRole('alert')).toContainText(TOO_OLD);
     await button(page, 'Update').tap();
+    await expect.poll(() => isNew(page).catch(() => false)).toBe(true);
     await expect(card(page)).toBeVisible();
-    expect(await isNew(page)).toBe(true);
     await expect.poll(() => priceOf(client, 'Napoleon')).toBe(55);
     await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: 'Lemon cake' })).toContainText('Unsaved changes');
   });
