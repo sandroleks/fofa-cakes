@@ -29,6 +29,8 @@ export interface Site {
   /** These answer after two seconds, or after `slowBy` ms. */
   slow?: string;
   slowBy?: number;
+  /** The page comes in two pieces, the one with Fofa's place in it so many ms later. */
+  pieces?: number;
   /** A page instead of the file, as a careless server answers. */
   wrong?: string;
   /** The sign-in page of a hotel's Wi-Fi, with status 200. */
@@ -160,6 +162,13 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
       : site.foreign && file.endsWith('.html') ? withForeign(readFileSync(file, 'utf8'), site.foreign) : undefined;
   if (extra !== undefined) body = zip ? brotliCompressSync(extra) : Buffer.from(extra);
   if (zip) response.setHeader('content-encoding', 'br');
+  if (site.pieces && file === find(root, '/')) {
+    const text = readFileSync(file, 'utf8');
+    const at = text.indexOf('<div id="root"');
+    response.removeHeader('content-encoding');
+    response.write(text.slice(0, at));
+    return void setTimeout(() => response.end(text.slice(at)), site.pieces);
+  }
   response.setHeader('content-length', body.length);
   if (matches(site.cut, pathname)) {
     response.write(body.subarray(0, Math.floor(body.length / 2)), () => setTimeout(() => response.destroy(), 20));

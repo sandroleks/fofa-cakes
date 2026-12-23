@@ -153,10 +153,20 @@ test.describe('the first moments', () => {
       const { x, y, width, height } = element.getBoundingClientRect();
       return [x, y, width, height].map(Math.round).join(' ');
     };
+    /** The colour that is painted at the top, in the middle of the edge. */
+    const top = () => {
+      for (const element of document.elementsFromPoint(window.innerWidth / 2, 2)) {
+        const { backgroundColor, backgroundImage } = getComputedStyle(element);
+        // Behind the page its pale ground lies as a picture over the colour (base.css).
+        if (backgroundImage !== 'none') return 'a picture';
+        if (backgroundColor !== 'rgba(0, 0, 0, 0)') return backgroundColor;
+      }
+      return 'nothing';
+    };
     const look = () => {
       const head = document.querySelector('h1');
       const now = JSON.stringify({
-        start: Boolean(document.querySelector('[data-start]')),
+        top: document.body && top(),
         // Without its width: the button beside it may still get other words.
         title: head?.textContent ?? '', at: box(head).split(' ').filter((_, index) => index !== 2).join(' '), header: box(head?.closest('header') ?? null), nav: box(document.querySelector('nav')),
         grey: [...document.querySelectorAll('[data-grey]')].some((one) => getComputedStyle(one).visibility === 'visible'),
@@ -170,12 +180,15 @@ test.describe('the first moments', () => {
     };
     look();
   });
-  interface Moment { start: boolean; title: string; at: string; header: string; nav: string; grey: boolean; pink: number; words: boolean; cakes: boolean }
+  const PINK = 'rgb(255, 230, 236)';
+  interface Moment { top: string; title: string; at: string; header: string; nav: string; grey: boolean; pink: number; words: boolean; cakes: boolean }
   const moments = async (page: Page, title = 'Cakes') => {
     await expect(page.getByRole('main').getByRole('listitem').first()).toBeVisible({ timeout: 15_000 });
     const all = (await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).map((one) => JSON.parse(one) as Moment);
-    // Pink first, and then the page she stays on: nothing else in between, and nothing moves.
-    expect(all[0]).toMatchObject({ start: true, title: '' });
+    // Pink from the first frame on, and never anything else in between. Whether that is the page's own pink
+    // or Fofa's already depends on how fast the phone is.
+    expect(all.filter(({ top }) => top !== PINK)).toEqual([]);
+    // Then the page she stays on, and nothing moves.
     const hers = all.filter(({ title }) => title !== '');
     expect(new Set(hers.map(({ title, at, header, nav }) => [title, at, header, nav].join(' | '))).size, JSON.stringify(hers)).toBe(1);
     expect(hers[0]!.title).toBe(title);
@@ -204,6 +217,14 @@ test.describe('the first moments', () => {
     // The pink doesn't get higher or lower when the title comes.
     const [, y, , height] = all.find((one) => one.header)!.header.split(' ').map(Number);
     if (width === 390 && path === '/') for (const { pink } of all) if (pink) expect(pink).toBe(y! + height!);
+  });
+
+  test('a page that comes in two pieces is pink before Fofa has a place in it', async ({ her: { page, client }, site }) => {
+    await seed(client, 'sample');
+    await site.set({ pieces: 800 });
+    await watch(page);
+    await page.goto(site.url);
+    await moments(page);
   });
 
   test('from the icon: pink, and the page, without grey cards', async ({ her: { page, client }, site, context }) => {
