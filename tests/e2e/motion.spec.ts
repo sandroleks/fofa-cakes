@@ -204,6 +204,25 @@ async function finger(page: Page, target: Locator, by: readonly [x: number, y: n
   }
   if (lift) await page.mouse.up();
 }
+/** A finger on the content, as the page hears of it in both engines. Says for each step whether the page took it from the browser. */
+const touch = (target: Locator, by: number[]) => target.evaluate((element, ways) => {
+  const { left, top, width, height } = element.getBoundingClientRect();
+  const [x, y] = [left + width / 2, top + Math.min(height / 2, 40)];
+  const send = (type: string, dy: number) => {
+    const finger = { identifier: 7, clientX: x, clientY: y + dy };
+    const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+      touches: type === 'touchend' || type === 'touchcancel' ? [] : [finger], changedTouches: [finger],
+    });
+    element.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  send('touchstart', 0);
+  const taken = ways.map((dy) => send('touchmove', dy));
+  Object.assign(window, { lift: (how = 'touchend') => send(how, ways.at(-1)!) });
+  return taken;
+}, by);
+const lift = (page: Page, how?: 'touchcancel') => page.evaluate((type) => { (window as unknown as { lift(how?: string): void }).lift(type); }, how);
+
 const steps = (dx: number, dy: number, count = 8) =>
   Array.from({ length: count }, (_, i) => [(dx * (i + 1)) / count, (dy * (i + 1)) / count] as [number, number]);
 
@@ -254,8 +273,13 @@ test.describe('messages', () => {
       await button(page, 'Page undo').tap();
       await expect.poll(() => running(page)).toBe(0);
       const before = await box(toast(page, 'Deleted'));
-      await finger(page, message(page, 'Deleted'), steps(way * 60, 0), { lift: false });
-      expect((await box(toast(page, 'Deleted'))).x - before.x).toBeCloseTo(way * 60, 0);
+      const from = await middle(message(page, 'Deleted'));
+      await finger(page, message(page, 'Deleted'), steps(way * 40, 0), { lift: false });
+      const { x } = await box(toast(page, 'Deleted'));
+      expect((x - before.x) * way).toBeGreaterThan(10);
+      // From there on exactly as far as the finger.
+      await page.mouse.move(from[0] + way * 90, from[1]);
+      expect((await box(toast(page, 'Deleted'))).x - x).toBeCloseTo(way * 50, 0);
       await page.mouse.move(before.x + before.width / 2 + way * 220, before.y + 20, { steps: 4 });
       await page.mouse.up();
       await expect(message(page, 'Deleted')).toHaveCount(0);
@@ -322,11 +346,12 @@ test.describe('controls', () => {
   test('a switch follows the finger, and the nearer side wins', async ({ page }) => {
     const it = control(page, 'On the menu');
     const rest = await box(knob(page, 'On the menu'));
-    await finger(page, it, steps(8, 0), { lift: false });
-    expect((await box(knob(page, 'On the menu'))).x - rest.x).toBeGreaterThan(5);
+    await finger(page, it, steps(16, 0), { lift: false });
+    expect((await box(knob(page, 'On the menu'))).x - rest.x).toBeGreaterThan(12);
     await expect(it).not.toBeChecked();
+    // Back again to less than half of the way: it stays as it was.
+    await page.mouse.move((await middle(it))[0] + 5, (await middle(it))[1]);
     await page.mouse.up();
-    // Less than half of the way: back.
     await expect(it).not.toBeChecked();
     await expect.poll(async () => (await box(knob(page, 'On the menu'))).x).toBeCloseTo(rest.x, 0);
     await finger(page, it, steps(16, 0));
@@ -620,24 +645,6 @@ test.describe('panels', () => {
     await expect(dialog(page)).toBeVisible();
     await arrived(page);
   };
-  /** A finger on the content, as the page hears of it in both engines. Says for each step whether the page took it from the browser. */
-  const touch = (target: Locator, by: number[]) => target.evaluate((element, ways) => {
-    const { left, top, width, height } = element.getBoundingClientRect();
-    const [x, y] = [left + width / 2, top + Math.min(height / 2, 40)];
-    const send = (type: string, dy: number) => {
-      const finger = { identifier: 7, clientX: x, clientY: y + dy };
-      const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
-        touches: type === 'touchend' ? [] : [finger], changedTouches: [finger],
-      });
-      element.dispatchEvent(event);
-      return event.defaultPrevented;
-    };
-    send('touchstart', 0);
-    const taken = ways.map((dy) => send('touchmove', dy));
-    Object.assign(window, { lift: () => send('touchend', ways.at(-1)!) });
-    return taken;
-  }, by);
-  const lift = (page: Page) => page.evaluate(() => { (window as unknown as { lift(): void }).lift(); });
 
   test('one rises in 400 ms with its shade, and can be closed meanwhile', async ({ page }) => {
     await page.goto(`${PARTS}/parts`);
@@ -768,8 +775,8 @@ test.describe('panels', () => {
     const moved = async () => (await box(panel(page))).y - place.y;
     const body = dialog(page).locator('[data-body]');
     const button_ = dialog(page).getByRole('button', { name: 'Long message' });
-    // From the top: the page takes every step from the browser, so that nothing scrolls.
-    expect(await touch(button_, [3, 20, 50])).toEqual([true, true, true]);
+    // From the top: once it is no tap any more, the page takes every step from the browser, so that nothing scrolls.
+    expect(await touch(button_, [3, 20, 50])).toEqual([false, true, true]);
     expect(await moved()).toBeCloseTo(30, 0);
     await page.waitForTimeout(150);
     await lift(page);
@@ -925,3 +932,88 @@ test('while her cakes are on their way, the page’s head is there, and grey car
   await expect(page.getByRole('navigation')).toHaveCount(0);
   await movement.go();
 });
+
+test.describe('a panel over another', () => {
+  const panels = (page: Page) => page.locator('dialog[open] > [data-panel]');
+  const top = async (page: Page, at: number) => (await box(panels(page).nth(at))).y;
+
+  test('pulling the upper one leaves the lower one alone', async ({ page }) => {
+    await page.goto(`${PARTS}/parts`);
+    await button(page, 'Open sheet').tap();
+    await button(page, 'Child sheet').tap();
+    await expect(panels(page)).toHaveCount(2);
+    await arrived(page);
+    const [lower, upper] = [await top(page, 0), await top(page, 1)];
+    await touch(button(page, 'Close both'), [20, 40]);
+    expect(await top(page, 1) - upper).toBeGreaterThan(15);
+    expect(await top(page, 0)).toBeCloseTo(lower, 0);
+    await page.waitForTimeout(150);
+    await lift(page);
+    // Far enough to close: only the upper one does.
+    await expect.poll(() => top(page, 1)).toBeCloseTo(upper, 0);
+    await touch(button(page, 'Close both'), [20, 150]);
+    await page.waitForTimeout(150);
+    await lift(page);
+    await expect(page.locator('dialog[open]')).toHaveCount(1);
+    expect(await top(page, 0)).toBeCloseTo(lower, 0);
+  });
+
+  test('a large poster can be scrolled up and down, and its panel stays', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await page.goto('/menu');
+    await page.getByRole('button', { name: /^Make 1 poster/ }).tap();
+    await button(page, 'Look closer').first().tap();
+    const picture = page.locator('[data-scroll]');
+    await expect(picture).toBeVisible();
+    await arrived(page);
+    await picture.evaluate((element) => element.scrollTo(0, 400));
+    // Playwright may have moved the panel's content to tap the poster.
+    await page.locator('dialog [data-body]').evaluate((element) => element.scrollTo(0, 0));
+    const lower = await top(page, 0);
+    // The browser gets the whole pull, so it scrolls.
+    expect(await touch(picture, [10, 60, 300])).toEqual([false, false, false]);
+    await page.waitForTimeout(150);
+    await lift(page);
+    expect(await top(page, 0)).toBeCloseTo(lower, 0);
+    await expect(page.locator('dialog[open]')).toHaveCount(2);
+    if (page.context().browser()!.browserType().name() !== 'chromium') return;
+    // And with a real finger.
+    const [x, y] = await middle(picture);
+    await slide(page, x, y - 100, 0, 200);
+    await expect.poll(() => picture.evaluate((element) => element.scrollTop)).toBeLessThan(300);
+    await expect(page.locator('dialog[open]')).toHaveCount(2);
+    expect(await top(page, 0)).toBeCloseTo(lower, 0);
+  });
+
+  test('the question over the ingredient form closes alone, and her price stays', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await page.goto(`http://localhost:${Number(process.env.E2E_PORT ?? 5174) + 10}/?ingredient`);
+    await expect(page.getByText('Can save')).toBeVisible({ timeout: 15_000 });
+    await button(page, 'Change flour').tap();
+    await arrived(page);
+    await page.getByLabel('What did you pay?').fill('7,77');
+    await page.getByLabel('Unit').selectOption('piece');
+    await button(page, 'Save').tap();
+    const question = page.getByRole('dialog', { name: 'Change the unit?' });
+    await expect(question).toBeVisible();
+    await arrived(page);
+    await touch(question.getByText(/uses this in/), [20, 250]);
+    await page.waitForTimeout(150);
+    await lift(page);
+    await expect(question).toHaveCount(0);
+    await expect(page.getByLabel('What did you pay?')).toHaveValue('7,77');
+  });
+});
+
+/** A real finger, by Chromium's own protocol: down, `dx` and `dy` further in steps of 2 px, and up. */
+async function slide(page: Page, x: number, y: number, dx: number, dy: number) {
+  const touches = await page.context().newCDPSession(page);
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: [number, number]) => touches.send('Input.dispatchTouchEvent', {
+    type, touchPoints: at ? [{ x: at[0], y: at[1] }] : [],
+  });
+  await send('touchStart', [x, y]);
+  const count = Math.ceil(Math.hypot(dx, dy) / 2);
+  for (let step = 1; step <= count; step += 1) await send('touchMove', [x + (dx * step) / count, y + (dy * step) / count]);
+  await send('touchEnd');
+  await touches.detach();
+}
