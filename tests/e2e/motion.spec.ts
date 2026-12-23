@@ -1353,6 +1353,8 @@ test.describe('what appears because she leaves a field waits for her tap', () =>
     await expect(message).toBeVisible();
     await expect(dialog(page)).toBeVisible();
     await expect(page.getByLabel('What did you pay?')).not.toBeFocused();
+    // As if she had pressed nothing: a price goes by where she went.
+    await expect(dialog(page).getByRole('button', { name: 'Close' })).not.toBeFocused();
   });
 
   test('by keyboard, and with the phone’s keyboard put away, it comes at once', async ({ her: { page, client } }) => {

@@ -72,8 +72,9 @@ function noLinkMenu(event: MouseEvent) {
 if (typeof window !== 'undefined') {
   // Last of all, once everything on the page has heard of it.
   window.addEventListener('mousedown', onMouseDown);
-  // First of all: what she typed is dealt with before what she pressed.
-  window.addEventListener('click', () => leave(true), true);
+  // First of all: what she typed is dealt with before what she pressed. If she has slid off, some
+  // browsers send the click to whatever holds both places: that is no tap on the button.
+  window.addEventListener('click', ({ target }) => leave(Boolean(leaving?.to?.contains(target as Node))), true);
   // The click comes in the same moment, if there is one.
   window.addEventListener('mouseup', () => { setTimeout(() => leave(false)); }, true);
   window.addEventListener('contextmenu', noLinkMenu);
