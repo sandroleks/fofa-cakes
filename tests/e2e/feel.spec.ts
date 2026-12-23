@@ -13,23 +13,29 @@ const scrollTo = (page: Page, top: number) => expect.poll(() => page.evaluate((a
   window.scrollTo(0, at);
   return window.scrollY;
 }, top)).toBe(top);
+const box = async (target: Locator) => (await target.boundingBox())!;
+
 /**
- * Clicks, and says where the page was when the finger went down. On a busy computer Playwright
- * may scroll before it taps, and that is then the place she left.
+ * Presses what is on the glass, as a finger does, and says where the page was. Not `click()`: that
+ * scrolls to its target first. While the slim bar is still on its way up, the only "Add item" is the
+ * one in the header, far above, and Playwright then takes the page back to the top.
  */
 async function clickFrom(page: Page, target: Locator): Promise<number> {
-  await page.evaluate(() => window.addEventListener('pointerdown', () => {
-    Object.assign(window, { tappedAt: window.scrollY });
-  }, { capture: true, once: true }));
-  await target.click();
-  const at = await page.evaluate(() => (window as unknown as { tappedAt: number }).tappedAt);
+  const middle = async () => {
+    const { x, y, width, height } = await box(target);
+    return [x + width / 2, y + height / 2] as const;
+  };
+  await expect.poll(async () => {
+    const [, y] = await middle();
+    return y > 0 && y < page.viewportSize()!.height;
+  }).toBe(true);
+  const at = await scrollY(page);
   // Not at the top, or finding it again would prove nothing.
   expect(at).toBeGreaterThan(100);
+  await page.mouse.click(...await middle());
   return at;
 }
 const log = (page: Page) => page.evaluate(() => (window as unknown as { log: string[] }).log);
-
-const box = async (target: Locator) => (await target.boundingBox())!;
 
 /** A real touch drag, straight down from the middle of `target`. */
 async function drag(page: Page, target: Locator, distance: number, { steps, pause }: { steps: number; pause: number }, lift = true) {
