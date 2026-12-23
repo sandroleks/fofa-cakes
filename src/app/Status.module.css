@@ -3,7 +3,7 @@
   position: fixed;
   z-index: 1;
   right: 12px;
-  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom) + 8px + var(--under));
+  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom) + 8px);
   left: 12px;
   display: flex;
   flex-direction: column;
@@ -11,6 +11,8 @@
   max-width: 480px;
   margin: 0 auto;
 }
+/* They wait until she has typed: seen.ts. Not `hidden`, so that a screen reader still says them. */
+:root[data-over] .notices { opacity: 0; pointer-events: none; }
 .bar {
   display: flex;
   align-items: center;

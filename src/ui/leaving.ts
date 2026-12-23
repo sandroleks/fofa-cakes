@@ -16,7 +16,7 @@ interface Kept {
 }
 
 /** `--under` as well: it is worked out where it is written, at the root, and not again below it. */
-const SEEN = ['--above', '--below', '--pill', '--low', '--lowest', '--under'];
+const SEEN = ['--seen', '--below', '--pill', '--low', '--lowest', '--under'];
 /** Others look for a panel by these, and labels for their fields. */
 const NAMES = ['id', 'for', 'data-panel', 'data-body', 'data-handle', 'data-autofocus', 'data-undo'];
 

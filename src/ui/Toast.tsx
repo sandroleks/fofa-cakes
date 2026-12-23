@@ -5,6 +5,7 @@ import {
 import { useLocation } from 'wouter';
 import { arrive, fadeIn, leave, time } from './motion';
 import styles from './Toast.module.css';
+import { useOver } from './typing';
 
 export interface ToastOptions {
   /** Text only. A component may choose the words by the screen she is on. */
@@ -129,7 +130,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [touched, setTouched] = useState(false);
   const top = sheets.at(-1) ?? null;
   const item = queue.shown;
-  const paused = focused || touched;
+  // While she types it may be out of sight: Undo waits for her.
+  const paused = useOver() || focused || touched;
   const [location] = useLocation();
   const stays = item?.next?.on === location;
 

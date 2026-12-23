@@ -5,10 +5,12 @@ html {
   /* The pressed state answers a tap; the browser's grey flash isn't needed. */
   -webkit-tap-highlight-color: transparent;
   /* What gets the focus stays clear of the top bar and the navigation. */
-  scroll-padding: calc(74px + var(--above)) 0 calc(var(--nav-height) + env(safe-area-inset-bottom) + 12px + var(--under));
+  scroll-padding: 74px 0 calc(var(--nav-height) + env(safe-area-inset-bottom) + 12px);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
+/* Neither is there while she types over the page (seen.ts): then only air, and at the bottom the phone's own bar over the keyboard. */
+:root[data-over] { scroll-padding: calc(12px + env(safe-area-inset-top)) 0 72px; }
 html:has(dialog[open]) { overflow: hidden; }
 body {
   margin: 0;

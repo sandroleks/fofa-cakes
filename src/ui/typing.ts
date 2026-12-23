@@ -10,10 +10,13 @@
 // The keyboard shows only in the height of the window: the app has Android shrink
 // the page for it, and `navigator.virtualKeyboard` then says nothing. So on a
 // touch screen, a window made much shorter while she is in a field (split screen)
-// counts as a keyboard too. A computer's window never does.
+// counts as a keyboard too. A computer's window never does. On an iPhone the field alone counts, as
+// putting the keyboard away also leaves the field there, and its heights are not to be relied on.
+//
+// Where the keyboard lies over the page, the page hears of it as `data-over`: see seen.ts.
 
 import { useSyncExternalStore } from 'react';
-import { followSeen, keyboardOpen } from './seen';
+import { followSeen, IOS, isCovered, keyboardOpen } from './seen';
 
 /** Inputs that bring up no keyboard. */
 const NO_KEYBOARD = new Set([
@@ -76,6 +79,8 @@ export function whenKeyboardGoes(field: HTMLElement, leave: () => void): () => v
 }
 
 let away = false;
+/** And the keyboard lies over the page she types on. */
+let over = false;
 /** A finger is down, or has only just lifted. */
 let pressed = false;
 let release: number | undefined;
@@ -90,8 +95,9 @@ function stopWaiting() {
 
 function update() {
   followSeen();
-  const open = keyboardOpen();
-  const inField = takesText(document.activeElement);
+  const field = document.activeElement;
+  const inField = takesText(field);
+  const open = keyboardOpen() || (IOS && inField);
   const was = away;
   if (open && inField) {
     stopWaiting();
@@ -103,6 +109,15 @@ function update() {
     if (gone && !pressed) {
       stopWaiting();
       away = false;
+    }
+  }
+  // While she is in a panel, the page behind it stays as it is.
+  if (!away || inField) {
+    const isOver = away && isCovered() && field!.closest('dialog') === null;
+    if (isOver !== over) {
+      over = isOver;
+      document.documentElement.toggleAttribute('data-over', over);
+      if (away === was) listeners.forEach((listener) => listener());
     }
   }
   if (away !== was) listeners.forEach((listener) => listener());
@@ -147,6 +162,10 @@ export function watchTyping(listener: () => void): () => void {
 
 /** True while she types with the keyboard open. */
 export const useTyping = (): boolean => useSyncExternalStore(watchTyping, isTyping);
+
+/** True while the keyboard lies over the page she types on, and whatever would stay on the screen has gone from it. */
+export const isOver = () => over;
+export const useOver = (): boolean => useSyncExternalStore(watchTyping, isOver);
 
 const inField = () => {
   const field = document.activeElement;

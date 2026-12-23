@@ -16,7 +16,7 @@ import {
 import { inputText, parseNumber, parsePrice, priceText } from '../domain/format';
 import { Field } from './Field';
 import styles from './NumberField.module.css';
-import { whenKeyboardGoes } from './typing';
+import { isOver, whenKeyboardGoes } from './typing';
 
 interface Typing {
   seen: number | null;
@@ -37,15 +37,18 @@ function keepInSight(field: HTMLInputElement, together: HTMLElement | null): () 
   const screen = window.visualViewport;
   if (!screen) return () => {};
   const reveal = () => {
-    // Safari's address, over what is visible (seen.ts).
-    const pill = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--pill')) || 0;
     if (!together) {
       field.scrollIntoView({ block: 'nearest' });
       return;
     }
+    if (isOver()) {
+      // Always to the same place: at the top, where both fit. The browser knows best where that is.
+      field.parentElement!.scrollIntoView({ block: 'start' });
+      return;
+    }
     const top = (document.querySelector('[data-bar]')?.getBoundingClientRect().bottom ?? 0) + 6;
     const above = field.parentElement!.getBoundingClientRect().top - top;
-    const below = together.getBoundingClientRect().bottom + 8 - (screen.offsetTop + screen.height - pill);
+    const below = together.getBoundingClientRect().bottom + 8 - screen.height;
     // Down until both fit, but never so far that the field itself goes; or up to the field.
     if (below > 0) window.scrollBy(0, Math.min(below, above));
     else if (above < 0) window.scrollBy(0, above);
@@ -56,6 +59,8 @@ function keepInSight(field: HTMLInputElement, together: HTMLElement | null): () 
     requestAnimationFrame(() => { if (document.activeElement === field) reveal(); });
   };
   screen.addEventListener('resize', onResize);
+  // On an iPhone nobody may say that the keyboard has come.
+  requestAnimationFrame(() => { if (isOver() && document.activeElement === field) reveal(); });
   return () => screen.removeEventListener('resize', onResize);
 }
 

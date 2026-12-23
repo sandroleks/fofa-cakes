@@ -223,6 +223,14 @@ export function Editor({ start: opened, unsaved, onOpen }: {
     submit();
   };
 
+  const save = (
+    <Button busy={busy && 'Saving…'} disabled={!canSave} aria-keyshortcuts="Control+Enter" onClick={submit}
+      // The field she is in keeps the focus, so what it shows on leaving doesn't move the button.
+      onMouseDown={(event) => event.preventDefault()}>
+      {saving.again ? 'Try again' : 'Save'}
+    </Button>
+  );
+
   return (
     <div onKeyDownCapture={onKeyDown}>
       <Page
@@ -231,13 +239,7 @@ export function Editor({ start: opened, unsaved, onOpen }: {
         onCancel={saving.cancel}
         pink
         edge
-        actions={(
-          <Button busy={busy && 'Saving…'} disabled={!canSave} aria-keyshortcuts="Control+Enter" onClick={submit}
-            // The field she is in keeps the focus, so what it shows on leaving doesn't move the button.
-            onMouseDown={(event) => event.preventDefault()}>
-            {saving.again ? 'Try again' : 'Save'}
-          </Button>
-        )}
+        actions={save}
       >
         <div className={styles.form}>
           <Card large className={styles.about}>
@@ -337,14 +339,15 @@ export function Editor({ start: opened, unsaved, onOpen }: {
             cake={cake} open={costsOpen} errors={otherErrors} fields={costFields}
             onToggle={() => setCostsOpen(!costsOpen)} onChange={set} onLeave={show}
           />
-          {/* Room to bring the search up to the top while the keyboard takes half of the screen. */}
-          {typing && <div className={styles.room} />}
         </div>
       </Page>
       <Totals
         ingredients={cost.ingredients} suggested={suggested}
+        save={save}
         message={refused || (editing.kept ? undefined : 'This phone can’t keep your changes. Save before you close Fofa.')}
       />
+      {/* Room to bring the search up to the top while the keyboard takes half of the screen. */}
+      {typing && <div className={styles.room} />}
       {form && (
         <IngredientForm
           start={form}

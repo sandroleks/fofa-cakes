@@ -1,11 +1,17 @@
-// The part of the screen she can see while the keyboard is open.
+// The keyboard, where it lies over the page.
 //
 // On Android the page itself gets smaller (`interactive-widget=resizes-content` in index.html), and
 // whatever stands at the bottom moves up with it. Safari leaves the page as high as it was: the
-// keyboard lies over it, and the phone may push the page up as well. Only `visualViewport` tells.
+// keyboard lies over it, and the phone may push the page up as well, by a distance that nobody can
+// rely on: on iOS 26 it is wrong, late, or never told (WebKit 297779, and the owner's own phone).
 //
-// So this measures what is out of sight, above and below, and gives it to the styles: `--above`
-// and `--below`. Both are 0 where the page has got smaller itself, and without a keyboard.
+// So nothing at the top of a page goes by that number, and nothing that stays on the screen while she
+// scrolls is there while she types over the page (`data-over`, set in typing.ts by where the focus is):
+// the bar is part of the page then, the totals stand at its end, and messages wait.
+//
+// Only panels still need to know what is covered, as they rise from the bottom: `--below`. If that is
+// wrong, a panel stands too high or too low, but no part of it can lie over another. `--seen` is how
+// much can be seen, which doesn't depend on where the page was pushed.
 //
 // In a tab, Safari's address floats over the page, just above the keyboard. Nothing tells the page
 // about it, so for once this goes by the browser: only Safari on an iPhone or iPad has
@@ -18,6 +24,9 @@
 const KEYBOARD = 150;
 /** The most that has been visible at each width: the screen without a keyboard. */
 const tallest = new Map<number, number>();
+
+/** An iPhone or iPad, whatever the browser is called. There a field in use means that the keyboard is open, over the page. */
+export const IOS = typeof CSS !== 'undefined' && CSS.supports('-webkit-touch-callout', 'none');
 
 /** How much is visible, whether or not she has zoomed in with two fingers. */
 const height = (view: VisualViewport) => view.height * view.scale;
@@ -58,19 +67,17 @@ export function followRoom(before: () => () => void): () => void {
 function measure(view: VisualViewport): void {
   const root = document.documentElement;
   const open = document.body !== null && keyboardOpen();
-  let [above, below] = [0, 0];
+  let below = 0;
   // Zoomed in, she looks around in the page by herself.
   if (open && view.scale < 1.01) {
-    const { top, bottom } = pageRect();
-    above = Math.max(0, Math.round(view.offsetTop - top));
-    below = Math.max(0, Math.round(bottom - view.offsetTop - view.height));
+    below = Math.max(0, Math.round(pageRect().bottom - view.offsetTop - view.height));
     // Rounding.
-    if (above + below < 2) [above, below] = [0, 0];
+    if (below < 2) below = 0;
   }
   const pill = open && (navigator as { standalone?: boolean }).standalone === false ? PILL : 0;
-  const left = above || below || pill ? height(view) - pill : Infinity;
+  const left = below || pill ? height(view) - pill : Infinity;
   const values = {
-    '--above': above ? `${above}px` : '', '--below': below ? `${below}px` : '', '--pill': pill ? `${pill}px` : '',
+    '--seen': below ? `${Math.round(view.height)}px` : '', '--below': below ? `${below}px` : '', '--pill': pill ? `${pill}px` : '',
     '--low': left <= LOW ? '1' : '', '--lowest': left <= LOWEST ? '1' : '',
   };
   const changed = Object.entries(values).filter(([name, text]) => root.style.getPropertyValue(name) !== text);
@@ -80,13 +87,21 @@ function measure(view: VisualViewport): void {
   after.forEach((done) => done());
 }
 
+/** Whether the keyboard lies over the page, as far as anybody can tell. */
+export const isCovered = (): boolean => IOS || document.documentElement.style.getPropertyValue('--below') !== '';
+
 /** Android brings the field in use into sight by itself. Safari does it before anything has moved. */
 function reveal() {
   const field = document.activeElement;
-  if (field?.matches('input, textarea, select')) field.scrollIntoView({ block: 'nearest' });
+  if (!field?.matches('input, textarea, select')) return;
+  const body = field.closest('[data-body]');
+  // On a page the browser itself knows best what can be seen.
+  if (!body) return field.scrollIntoView({ block: 'nearest' });
+  // In a panel only its content moves, by comparing the two: no word of the browser's is needed for that.
+  const [inside, at] = [body.getBoundingClientRect(), field.getBoundingClientRect()];
+  if (at.top < inside.top + 8) body.scrollTop += at.top - inside.top - 8;
+  else if (at.bottom > inside.bottom - 8) body.scrollTop += Math.min(at.bottom - inside.bottom + 8, at.top - inside.top - 8);
 }
-
-const isCovered = () => document.documentElement.style.getPropertyValue('--below') !== '';
 
 /** Whoever is about to measure something on the page calls this first: the browser's own news can come later. */
 export function followSeen(): void {

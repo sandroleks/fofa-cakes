@@ -1,16 +1,19 @@
-// At the bottom, always in sight: what the cake costs so far, and what to charge for it.
-import type { CSSProperties } from 'react';
+// At the bottom, always in sight: what the cake costs so far, and what to charge for it. Only while the
+// keyboard lies over the page (seen.ts) it is the end of the recipe, with Save, and scrolls with it.
+import type { CSSProperties, ReactNode } from 'react';
 import { eur } from '../../domain/format';
 import { Amount } from '../../ui/Amount';
 import { useTyping } from '../../ui/typing';
 import styles from './Totals.module.css';
 
-export function Totals({ ingredients, suggested, message }: {
+export function Totals({ ingredients, suggested, message, save }: {
   ingredients: number;
   /** Null while it can't be known. */
   suggested: number | null;
   /** Something went wrong with saving, or keeping. */
   message?: string;
+  /** The Save of the bar at the top, once more: only while the keyboard lies over the page, and that bar has scrolled away. */
+  save: ReactNode;
 }) {
   const typing = useTyping();
   return (
@@ -35,6 +38,7 @@ export function Totals({ ingredients, suggested, message }: {
             </div>
           )}
         </dl>
+        <div className={styles.save}>{save}</div>
       </section>
     </>
   );

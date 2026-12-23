@@ -8,7 +8,7 @@
   max-height: 100%;
   margin: 0;
   /* Only the part that can be seen, also above a keyboard that lies over the page. */
-  padding: var(--above) 0 var(--under);
+  padding: 0 0 var(--under);
   /* How high that is decides how compact everything inside is. */
   container-type: size;
   border: 0;
@@ -17,6 +17,8 @@
   /* Not `hidden`: then the field that gets the focus would scroll the whole panel up while it is still below. */
   overflow: clip;
 }
+/* The phone may have pushed the top of the page out of sight: the message stays with the panel then, and leaves it only what can be seen. */
+.sheet > :first-child { margin-top: max(0px, 100cqh - var(--seen)); }
 /* Closed, it is a picture of itself for a moment, on its way out: leaving.ts. */
 .sheet:is([open], [data-leaving]) { display: flex; flex-direction: column; align-items: center; }
 .sheet[data-leaving] { pointer-events: none; }

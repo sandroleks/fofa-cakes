@@ -132,33 +132,8 @@ test.describe('a panel follows the part of the screen that is left', () => {
     expect(485 - buttons.bottom).toBeLessThan(20);
     expect(await page.evaluate(() => {
       const root = getComputedStyle(document.documentElement);
-      return ['--above', '--below', '--pill'].map((name) => parseFloat(root.getPropertyValue(name)));
-    })).toEqual([0, 0, 0]);
-  });
-});
-
-test.describe('the page follows it too', () => {
-  test('the recipe’s totals lie above the keyboard, and the field in use between them and the bar', async ({ her: { page, client } }) => {
-    await imitateSafari(page);
-    await seed(client, 'sample');
-    await page.goto('/cakes/new');
-    const search = page.getByRole('combobox');
-    await search.waitFor();
-    for (const field of [search, page.getByLabel('Your hours')]) {
-      await field.focus();
-      await keyboard(page, 409, 40);
-      const { top, bottom } = await seen(page);
-      const at = await page.evaluate(() => Object.fromEntries(
-        (['[data-bar]', '[data-totals] dl', ':focus'] as const).map((which) => [which, (({ top, bottom }) => ({ top, bottom }))(document.querySelector(which)!.getBoundingClientRect())]),
-      ));
-      expect(at['[data-bar]']!.top).toBeGreaterThanOrEqual(top - 5);
-      expect(at['[data-totals] dl']!.bottom).toBeLessThanOrEqual(bottom - 30);
-      expect(at[':focus']!.top).toBeGreaterThanOrEqual(at['[data-bar]']!.bottom);
-      expect(at[':focus']!.bottom).toBeLessThanOrEqual(at['[data-totals] dl']!.top);
-      await field.blur();
-      await keyboard(page, 0, 0);
-    }
-    expect((await page.locator('[data-totals]').boundingBox())!.y).toBeGreaterThan(700);
+      return ['--below', '--pill'].map((name) => parseFloat(root.getPropertyValue(name)));
+    })).toEqual([0, 0]);
   });
 });
 

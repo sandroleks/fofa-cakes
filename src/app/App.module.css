@@ -1,5 +1,7 @@
 /* Leaves room for the navigation. */
 .shell { padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom)); }
+/* While she types over the page (seen.ts): empty room at the end, so that whatever she is in can be scrolled up above the keyboard. */
+:root[data-over] .shell { padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom) + 60vh); }
 @media (max-width: 1023px) {
   .inside { display: none; }
 }

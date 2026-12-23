@@ -51,8 +51,8 @@
 
   --nav-height: 87px;     /* the bottom navigation, without the safe area */
   /* What the keyboard leaves out of sight, where the page doesn't get smaller by itself: seen.ts. */
-  --above: 0px;
   --below: 0px;
+  --seen: 100cqh;         /* how much can be seen. All of it. */
   --pill: 0px;            /* Safari's address, just above the keyboard */
   --low: 0;               /* 1: little is left. See below. */
   --lowest: 0;

@@ -11,13 +11,15 @@ import type { Cake, CakeLine, Ingredient } from '../../domain/types';
 import { IconButton } from '../../ui/Button';
 import { IngredientTile } from '../../ui/IngredientTile';
 import { Name } from '../../ui/Name';
-import { useTyping, whenKeyboardGoes } from '../../ui/typing';
+import { isOver, useTyping, whenKeyboardGoes } from '../../ui/typing';
 import { mostUsed, nameToShow } from './editing';
 import styles from './IngredientSearch.module.css';
 
 const MOST = 6;
 /** With the keyboard open there is room for at least so many. */
 const IN_SIGHT = 4;
+/** What a keyboard over the page leaves of it, more or less. */
+const HALF = 0.5;
 
 /** A tap here keeps the focus, and so the keyboard, where it is. */
 const keepFocus = (event: SyntheticEvent) => event.preventDefault();
@@ -271,12 +273,21 @@ function useStayInSight({ box, panel, active, open, count }: {
   const typing = useTyping();
   useLayoutEffect(() => {
     if (!active || !typing) return;
-    const field = box.current!.querySelector('form')!.getBoundingClientRect();
+    const form = box.current!.querySelector('form')!;
+    const field = form.getBoundingClientRect();
+    const option = parseFloat(getComputedStyle(box.current!).getPropertyValue('--option'));
+    if (isOver()) {
+      // The bar and the totals are out of the way. Where the top is, the browser knows best.
+      const last = document.querySelector('[data-row]:last-child');
+      const row = last ? field.top - last.getBoundingClientRect().top : 0;
+      const fits = window.innerHeight * HALF >= row + field.height + IN_SIGHT * option;
+      (last && fits ? last : form).scrollIntoView({ block: 'start' });
+      return;
+    }
     const top = (document.querySelector('[data-bar]')?.getBoundingClientRect().bottom ?? 0) + parseFloat(getComputedStyle(box.current!).getPropertyValue('--air'));
     const bottom = document.querySelector('[data-totals]')?.getBoundingClientRect().top ?? window.innerHeight;
     const last = document.querySelector('[data-row]:last-child')?.getBoundingClientRect();
     const row = last ? field.top - last.top : 0;
-    const option = parseFloat(getComputedStyle(box.current!).getPropertyValue('--option'));
     const above = bottom - top - field.height - IN_SIGHT * option >= row ? row : 0;
     // At once: she types on without waiting, and a gentle scroll would still be running when the keyboard moves.
     window.scrollBy(0, field.top - top - above);
