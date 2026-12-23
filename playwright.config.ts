@@ -22,8 +22,10 @@ export default defineConfig({
   use: { baseURL: origin, serviceWorkers: 'block' },
   projects: [
     { name: 'phone', testIgnore: ['artwork.spec.ts'], use: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } },
-    { name: 'small', testIgnore: ['artwork.spec.ts', 'parts.spec.ts', 'feel.spec.ts'], use: { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true } },
-    { name: 'computer', testIgnore: ['artwork.spec.ts', 'parts.spec.ts', 'feel.spec.ts'], use: { viewport: { width: 1280, height: 800 } } },
+    // The owner's iPhone. Only what is about movement: the rest doesn't depend on the engine.
+    { name: 'webkit', testMatch: ['motion.spec.ts'], use: { browserName: 'webkit', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } },
+    { name: 'small', testIgnore: ['artwork.spec.ts', 'parts.spec.ts', 'feel.spec.ts', 'motion.spec.ts'], use: { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true } },
+    { name: 'computer', testIgnore: ['artwork.spec.ts', 'parts.spec.ts', 'feel.spec.ts', 'motion.spec.ts'], use: { viewport: { width: 1280, height: 800 } } },
   ],
   webServer: [
     {

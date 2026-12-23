@@ -11,7 +11,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { useLocation } from 'wouter';
-import { forgetTap } from './doubleTap';
+import { forgetTap, ignoreDoubleTap } from './doubleTap';
 
 interface Entry {
   /** There is an earlier screen of this app to go back to. */
@@ -70,6 +70,12 @@ const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)'
 
 type Direction = 'forward' | 'back' | 'none';
 
+/** The movement between two screens that is on the glass now. */
+let moving: ViewTransition | null = null;
+// While it runs the browser gives no tap to the page. So a finger ends it: the new screen is there at
+// once, and hears of this very tap. It can be scrolled at once, too.
+window.addEventListener('pointerdown', () => moving?.skipTransition(), true);
+
 /** Draws the screen the history now points at. `moved`: the browser has already shown it moving. */
 function draw(direction: Direction, moved = false) {
   const next = { path: window.location.pathname, screen: screenKey() };
@@ -93,6 +99,8 @@ function draw(direction: Direction, moved = false) {
       flushSync(show);
       window.scrollTo(0, top);
     });
+    moving = transition;
+    void transition.finished.finally(() => { if (moving === transition) moving = null; });
     // Skipped transitions, as in a hidden tab, are fine.
     transition.ready.catch(() => {});
   } else {
@@ -154,9 +162,12 @@ export function navigate(to: string | URL, { replace = false }: NavigateOptions 
     closeSheets(0);
     const write = () => {
       const { inApp, key } = entry();
+      const opened = { inApp: true, key: newKey() };
       if (replace) history.replaceState({ inApp, key }, '', to);
-      else if (depth() > 0) history.replaceState({ inApp: true, key: newKey() }, '', to);
-      else history.pushState({ inApp: true, key: newKey() }, '', to);
+      else if (depth() > 0) history.replaceState(opened, '', to);
+      else history.pushState(opened, '', to);
+      // The second tap of a double tap would land on whatever the new screen has in that place.
+      ignoreDoubleTap();
       draw(replace ? 'none' : 'forward');
     };
     if (extra > 0) {

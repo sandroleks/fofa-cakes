@@ -1,12 +1,12 @@
-// The second tap of a double tap. A panel that opens or closes changes what lies under her
-// finger, and without this the second tap would land on it: in a field, on "Close", or on a
-// card of the page behind.
+// The second tap of a double tap. A panel that opens or closes, or a screen that opens, changes
+// what lies under her finger, and without this the second tap would land on it: in a field, on
+// "Close", on a suggested price, or on a card of the page behind.
 //
 // Only taps in the same place are ignored. A quick tap somewhere else is meant, so
 // "Save" and then "Add ingredient" works as fast as she is. What stands inside `data-meant` is
 // never ignored: buttons that can only be used once she sees what they are about.
 
-/** For this long after a panel has opened or closed, in ms. */
+/** For this long after the change, in ms. */
 const WAIT = 350;
 /** A panel that comes later than this after a tap was opened by something else, in ms. */
 const OPENED_BY_TAP = 500;
@@ -46,7 +46,7 @@ export function forgetTap(): void {
   last = null;
 }
 
-/** Call it when a panel opens or closes. After a tap, more taps in that place are ignored for a moment. */
+/** Call it when a panel opens or closes, or a screen opens. After a tap, more taps in that place are ignored for a moment. */
 export function ignoreDoubleTap(): void {
   const now = performance.now();
   // Closed by a key, the back button or a drag: nothing to wait for.
