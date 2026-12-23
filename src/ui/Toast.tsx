@@ -231,8 +231,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** Sideways by more than this it is meant, and no tap, in px. */
-const MEANT = 8;
+/**
+ * Sideways by more than this it is meant, and no tap, in px: until then the browsers send a click, and
+ * a finger on Undo often slides a little.
+ */
+const MEANT = 16;
 /** Faster than this it goes, also after a short way, in px per ms. */
 const FLICK = 0.4;
 
@@ -241,7 +244,7 @@ function useSwipeAway(away: () => void) {
   const go = useRef(away);
   useLayoutEffect(() => { go.current = away; });
   const [swipe] = useState(() => {
-    let drag: { id: number; x: number; y: number; at: number; time: number; speed: number; follows: boolean } | null = null;
+    let drag: { id: number; x: number; y: number; at: number; time: number; speed: number; from: number | null } | null = null;
     let dragged = false;
     let way: string | undefined;
     const back = (element: HTMLElement) => {
@@ -260,15 +263,16 @@ function useSwipeAway(away: () => void) {
       down(event: PointerEvent<HTMLElement>) {
         if (!event.isPrimary) return;
         dragged = false;
-        drag = { id: event.pointerId, x: event.clientX, y: event.clientY, at: event.clientX, time: event.timeStamp, speed: 0, follows: false };
+        drag = { id: event.pointerId, x: event.clientX, y: event.clientY, at: event.clientX, time: event.timeStamp, speed: 0, from: null };
       },
       move(event: PointerEvent<HTMLElement>) {
         if (drag?.id !== event.pointerId) return;
         const [dx, dy] = [event.clientX - drag.x, event.clientY - drag.y];
         const element = event.currentTarget;
-        if (!drag.follows) {
+        if (drag.from === null) {
           if (Math.abs(dx) < MEANT || Math.abs(dx) < Math.abs(dy)) return;
-          drag.follows = true;
+          // It begins to follow where the finger is by now, so that it doesn't jump.
+          drag.from = event.clientX;
           dragged = true;
           element.setPointerCapture(event.pointerId);
           element.getAnimations().forEach((animation) => animation.finish());
@@ -276,14 +280,15 @@ function useSwipeAway(away: () => void) {
         if (event.timeStamp > drag.time) drag.speed = (event.clientX - drag.at) / (event.timeStamp - drag.time);
         drag.at = event.clientX;
         drag.time = event.timeStamp;
-        element.style.transform = `translateX(${dx}px)`;
-        element.style.opacity = String(Math.max(0.2, 1 - Math.abs(dx) / element.offsetWidth));
+        const way = event.clientX - drag.from;
+        element.style.transform = `translateX(${way}px)`;
+        element.style.opacity = String(Math.max(0.2, 1 - Math.abs(way) / element.offsetWidth));
       },
       up(event: PointerEvent<HTMLElement>) {
         if (drag?.id !== event.pointerId) return;
-        const { follows, x, speed, time: moved } = drag;
+        const { from, x, speed, time: moved } = drag;
         drag = null;
-        if (!follows) return;
+        if (from === null) return;
         const dx = event.clientX - x;
         const flicked = Math.abs(speed) > FLICK && Math.sign(speed) === Math.sign(dx) && event.timeStamp - moved < 100;
         if (Math.abs(dx) < event.currentTarget.offsetWidth / 3 && !flicked) return back(event.currentTarget);
@@ -293,9 +298,9 @@ function useSwipeAway(away: () => void) {
       },
       cancel(event: PointerEvent<HTMLElement>) {
         if (drag?.id !== event.pointerId) return;
-        const { follows } = drag;
+        const { from } = drag;
         drag = null;
-        if (follows) back(event.currentTarget);
+        if (from !== null) back(event.currentTarget);
       },
       /** The finger that pulled it presses nothing when it lifts. */
       click(event: MouseEvent) {

@@ -1017,3 +1017,87 @@ async function slide(page: Page, x: number, y: number, dx: number, dy: number) {
   await send('touchEnd');
   await touches.detach();
 }
+
+test.describe('a tap counts, also when the finger slides a little', () => {
+  const log = (page: Page) => page.evaluate(() => (window as unknown as { log: string[] }).log);
+  const WAYS = [0, 2, 4, 6, 8, 9, 10, 12, 14];
+
+  test('on a switch and on Undo', async ({ page }) => {
+    const chromium = page.context().browser()!.browserType().name() === 'chromium';
+    // WebKit has no real finger for tests: its mouse goes the same way.
+    const press = async (target: Locator, dx: number, dy: number) => (chromium
+      ? slide(page, ...await middle(target), dx, dy) : finger(page, target, dx || dy ? steps(dx, dy, 4) : [], { pause: 4 }));
+    await page.goto(`${PARTS}/controls`);
+    const control = page.getByRole('switch', { name: 'On the menu' });
+    await expect(control).toBeVisible();
+    let on = false;
+    const missed: string[] = [];
+    for (const far of WAYS) {
+      for (const dx of [far, -far]) {
+        await press(control, dx, 0);
+        await page.waitForTimeout(60);
+        const now = await control.getAttribute('aria-checked') === 'true';
+        // From 10 px on it can be a pull to the side where it is already.
+        if (now === on) missed.push(`switch, ${on ? 'on' : 'off'}, ${dx} px`);
+        on = now;
+      }
+    }
+    await page.goto(`${PARTS}/parts`);
+    for (const far of WAYS) {
+      for (const dx of [far, -far]) {
+        const before = (await log(page)).length;
+        await button(page, 'Page undo').tap();
+        await arrived(page);
+        await press(button(page, 'Undo'), dx, 0);
+        await page.waitForTimeout(60);
+        if ((await log(page)).length === before) missed.push(`Undo, ${dx} px`);
+      }
+    }
+    expect(missed).toEqual([]);
+  });
+
+  test('on everything else she presses, sideways and down', async ({ page }) => {
+    test.skip(page.context().browser()!.browserType().name() !== 'chromium', 'needs a real finger');
+    test.setTimeout(90_000);
+    const PLACES: [path: string, open: string | null, target: (page: Page) => Locator][] = [
+      ['/cards', null, (on) => card(on, 'Lemon cake')],
+      ['/cards', null, (on) => on.getByRole('button', { name: 'A panel' })],
+      ['/cards', null, (on) => button(on, 'Round ones')],
+      ['/cards', null, (on) => button(on, 'Settings')],
+      ['/controls', null, (on) => button(on, 'Dessert')],
+      ['/parts', 'Open sheet', (on) => button(on, 'Next sheet')],
+      ['/parts', 'Open sheet', (on) => button(on, 'Close')],
+      ['/titled/Footer', '', (on) => button(on, 'Save')],
+    ];
+    const missed: string[] = [];
+    for (const [path, open, target] of PLACES) {
+      for (const [dx, dy] of [[6, 0], [14, 0], [-14, 0], [0, 6], [0, 10], [0, 14], [0, -14]] as const) {
+        await page.goto(`${PARTS}${path}`);
+        if (open) await button(page, open).tap();
+        await expect(target(page)).toBeVisible();
+        await target(page).scrollIntoViewIfNeeded();
+        await arrived(page);
+        const clicks = await page.evaluateHandle(() => {
+          const seen: string[] = [];
+          window.addEventListener('click', (event) => seen.push((event.target as Element).closest('a, button')?.textContent ?? ''), true);
+          return seen;
+        });
+        const name = await target(page).textContent();
+        await page.waitForTimeout(400);
+        await slide(page, ...await middle(target(page)), dx, dy);
+        await page.waitForTimeout(60);
+        if (!(await clicks.jsonValue()).includes(name!)) missed.push(`${name} ${dx}, ${dy}`);
+      }
+    }
+    expect(missed).toEqual([]);
+  });
+
+  test('the content of a panel leaves the first pixels to the tap', async ({ page }) => {
+    await page.goto(`${PARTS}/parts`);
+    await button(page, 'Open sheet').tap();
+    await arrived(page);
+    // Safari gives no click once the page has taken a movement from it.
+    expect(await touch(button(page, 'Next sheet'), [1, 3, 6])).toEqual([false, false, false]);
+    await lift(page);
+  });
+});

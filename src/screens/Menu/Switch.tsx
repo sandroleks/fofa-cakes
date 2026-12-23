@@ -2,8 +2,12 @@ import { Check } from 'lucide-react';
 import { useRef, type MouseEvent, type PointerEvent } from 'react';
 import styles from './Switch.module.css';
 
-/** Sideways by more than this it is dragged, and no tap, in px. */
-const MEANT = 4;
+/** From here on the knob follows the finger, in px. */
+const FOLLOWS = 4;
+/** Up to here it is still a tap: fingers slide a little. */
+const TAP = 10;
+/** The same where the knob had nowhere to go. The browsers send a click for about as long. */
+const TAP_AT_EDGE = 15;
 
 /**
  * On or off, at once: by a tap, or dragged like the phone's own. The tick and the place of the knob
@@ -15,8 +19,8 @@ export function Switch({ label, on, disabled, onChange }: {
   disabled?: boolean;
   onChange: (on: boolean) => void;
 }) {
-  /** `at`: where the knob is, from 0 to 1. Null until it is dragged. */
-  const drag = useRef<{ id: number; x: number; from: number; way: number; at: number | null } | null>(null);
+  /** `at`: where the knob is, from 0 to 1. Null until it is dragged. `far`: the farthest the finger has been. */
+  const drag = useRef<{ id: number; x: number; from: number; way: number; at: number | null; far: number } | null>(null);
   const dragged = useRef(false);
 
   const show = (button: HTMLElement, at: number | null) => {
@@ -29,17 +33,18 @@ export function Switch({ label, on, disabled, onChange }: {
     if (!event.isPrimary || disabled) return;
     dragged.current = false;
     const way = Number.parseFloat(getComputedStyle(event.currentTarget).getPropertyValue('--way'));
-    drag.current = { id: event.pointerId, x: event.clientX, from: Number(on), way, at: null };
+    drag.current = { id: event.pointerId, x: event.clientX, from: Number(on), way, at: null, far: 0 };
   };
   const move = (event: PointerEvent<HTMLElement>) => {
     const now = drag.current;
     if (now?.id !== event.pointerId) return;
     const dx = event.clientX - now.x;
     if (now.at === null) {
-      if (Math.abs(dx) < MEANT) return;
+      if (Math.abs(dx) < FOLLOWS) return;
       dragged.current = true;
       event.currentTarget.setPointerCapture(event.pointerId);
     }
+    now.far = Math.max(now.far, Math.abs(dx));
     now.at = Math.min(1, Math.max(0, now.from + dx / now.way));
     show(event.currentTarget, now.at);
   };
@@ -50,6 +55,11 @@ export function Switch({ label, on, disabled, onChange }: {
     drag.current = null;
     if (now.at === null) return;
     show(event.currentTarget, null);
+    if (lifted && now.far < (now.at === now.from ? TAP_AT_EDGE : TAP)) {
+      // The browser's click says so, as after any tap.
+      dragged.current = false;
+      return;
+    }
     // The nearer side wins.
     const next = now.at >= 0.5;
     if (lifted && next !== on) onChange(next);
