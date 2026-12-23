@@ -28,6 +28,10 @@
       // When Fofa can't start: a file didn't arrive, or the app itself fails. This stands here
       // because nothing else may be there. It asks the network for the app once by itself, and
       // otherwise says what to do. It never touches what she typed or saved.
+      //
+      // Others put things into this page, too: Vercel adds a script to test links, and so may a browser's
+      // add-on. What becomes of those is no concern of ours. And once React has drawn anything, #root is
+      // its own: writing there would break a Fofa that works.
       (function () {
         var NOTE = 'fofa-fresh';
         var asking = false;
@@ -44,6 +48,12 @@
           } catch (refused) {
             return Date.now(); // no way to count: only she tries again
           }
+        }
+        /** Whether the first pink still stands there: nothing of Fofa has been drawn, and nothing said. */
+        function stands() { return document.querySelector('#root > [data-start]:empty') !== null; }
+        function ours(address) {
+          var file = new URL(address, location.href);
+          return file.origin === location.origin && file.pathname.indexOf('/assets/') === 0;
         }
         function say(text, tryAgain) {
           var root = document.getElementById('root');
@@ -70,16 +80,18 @@
         // it starts with asked for anew: one of them may be damaged. `all`: those of the screens, too.
         // Nothing is removed for it. Without a connection nothing happens: the promise says false, and
         // what is on the screen stays.
-        window.startFresh = function (all) {
+        window.startFresh = function (all, asLongAs) {
           return renew('/index.html').then(function (page) {
             if (page.indexOf('id="root"') < 0) return false; // the sign-in page of a hotel, for example
-            return Promise.all(names(page, /\/assets\/[^"']+/g).map(renew)).then(function (files) {
+            var first = names(page, /(src|href)="\/assets\/[^"]+/g).map(function (part) { return part.slice(part.indexOf('/')); });
+            return Promise.all(first.map(renew)).then(function (files) {
               if (!all) return;
               var others = names(files.join(' '), /assets\/[\w-]+\.(js|css)/g).map(function (name) {
                 return renew('/' + name).catch(function () {});
               });
               return Promise.race([Promise.all(others), wait(15000)]);
             }).then(function () {
+              if (asLongAs && !asLongAs()) return false;
               note(Date.now());
               var fresh = new URL(location.href);
               fresh.searchParams.set('fresh', '1');
@@ -90,30 +102,43 @@
           }).catch(function () { return false; });
         };
         function couldNotStart() {
-          say('Fofa couldn’t start. Check your connection and try again.', window.startFresh);
+          asking = false;
+          // It may have started while the network was asked.
+          if (stands()) say('Fofa couldn’t start. Check your connection and try again.', function () { return window.startFresh(); });
         }
-        function failed() {
+        function failed(asLongAs) {
           if (asking) return;
           asking = true;
           if (Date.now() - note() < 30000) return couldNotStart();
-          window.startFresh().then(couldNotStart);
+          window.startFresh(false, asLongAs).then(couldNotStart);
         }
-        function look() {
-          var root = document.getElementById('root');
-          if (!root || asking) return;
-          if (root.querySelector('[data-start]')) failed();
-          // It had started, so its files are good, also without a connection. What she typed is safe.
-          else if (!root.firstChild) say('Something went wrong. Try again.', function () { location.reload(); return wait(5000); });
-        }
+        // It had started, so its files are good, also without a connection. What she typed is safe.
+        // React calls this when it gives up (main.tsx).
+        window.fofaStopped = function () {
+          setTimeout(function () {
+            say('Something went wrong. Try again.', function () { location.reload(); return wait(5000); });
+          }, 100);
+        };
         window.addEventListener('error', function (event) {
           var from = event.target;
-          var needed = from && (from.tagName === 'SCRIPT' || (from.tagName === 'LINK' && from.rel === 'stylesheet'));
-          if (needed && document.querySelector('[data-start]')) failed();
-          else if (needed && !document.getElementById('root')) document.addEventListener('DOMContentLoaded', failed);
-          else setTimeout(look, document.querySelector('[data-start]') ? 500 : 100);
+          var file = from.tagName === 'SCRIPT' ? from.src : from.tagName === 'LINK' && from.rel === 'stylesheet' ? from.href : '';
+          if (file) {
+            if (!ours(file)) return;
+            if (stands()) failed();
+            else if (!document.getElementById('root')) document.addEventListener('DOMContentLoaded', function () { failed(); });
+          } else if (event.filename && ours(event.filename)) {
+            setTimeout(function () { if (stands()) failed(stands); }, 500);
+          }
         }, true);
+        // Whoever empties Fofa's place: she never looks at a blank page.
+        document.addEventListener('DOMContentLoaded', function () {
+          var root = document.getElementById('root');
+          new MutationObserver(function () {
+            if (!root.firstChild) setTimeout(function () { if (!root.firstChild) window.fofaStopped(); }, 100);
+          }).observe(root, { childList: true });
+        });
         // Nothing arrives at all. If it still does, the app takes the place of these words.
-        setTimeout(function () { if (document.querySelector('[data-start]') && !asking) couldNotStart(); }, 20000);
+        setTimeout(function () { if (!asking) couldNotStart(); }, 20000);
         // See src/app/oldest.ts. Asked here, so that nothing waits for it later.
         window.oldest = fetch('/oldest.json', { cache: 'no-store' }).catch(function () {});
       })();

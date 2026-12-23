@@ -480,7 +480,87 @@ test.describe('the copy', () => {
   });
 });
 
+test.describe('someone else’s script in the page', () => {
+  /** Her cakes are there, and stay. */
+  const stands = async (page: Page) => {
+    await expect(card(page)).toBeVisible({ timeout: 10_000 });
+    await page.waitForTimeout(1500);
+    await expect(card(page)).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  };
+  for (const [foreign, what] of [
+    ['gone', 'can’t be loaded'], ['silent', 'never comes'], ['throws', 'throws an error'], ['first', 'can’t be loaded, and stands before Fofa’s own'],
+  ] as const) {
+    test(`that ${what}: Fofa starts, online and offline, and moves to a new version`, async ({ her: { page, client }, site, context }) => {
+      test.slow();
+      await seed(client, 'sample');
+      await site.set({ foreign });
+      await page.goto(site.url, { waitUntil: 'commit' });
+      await stands(page);
+      await kept(page, CAKE);
+      await copied(page);
+      // Every start is known as one that worked, and comes from the copy.
+      await site.set({ foreign });
+      for (let times = 0; times < 3; times++) {
+        await page.goto(site.url, { waitUntil: 'commit' });
+        await stands(page);
+      }
+      expect(await site.asked()).not.toContain('/');
+      await context.setOffline(true);
+      for (let times = 0; times < 3; times++) {
+        await page.goto(site.url, { waitUntil: 'commit' });
+        await stands(page);
+      }
+      await context.setOffline(false);
+      await site.set({ foreign, release: 'next' });
+      await look(page);
+      await button(page, 'Update').tap();
+      await expect.poll(() => isNew(page).catch(() => false)).toBe(true);
+      await stands(page);
+      await context.setOffline(true);
+      await page.goto(site.url, { waitUntil: 'commit' });
+      await stands(page);
+      expect(await isNew(page)).toBe(true);
+    });
+  }
+
+  test('that throws while Fofa is still coming: it waits for its own files, and doesn’t begin again', async ({ her: { page, client }, site }) => {
+    await seed(client, 'sample');
+    await site.set({ foreign: 'throws', slow: '/assets/index-.*js' });
+    await page.goto(site.url, { waitUntil: 'commit' });
+    await stands(page);
+    expect((await site.asked()).filter((path) => path === '/' || path === '/index.html')).toEqual(['/', '/index.html']); // the second for the copy
+  });
+
+  test('doesn’t make “Try again” fail', async ({ her: { page, client }, site }) => {
+    await seed(client, 'sample');
+    await site.set({ foreign: 'gone', cut: '/assets/index-.*js' });
+    await page.goto(site.url);
+    await expect(page.getByRole('alert')).toContainText(BROKEN);
+    await site.set({ foreign: 'gone' });
+    await button(page, 'Try again').tap();
+    await stands(page);
+  });
+});
+
 test.describe('when Fofa stops', () => {
+  test('because its place in the page was emptied, or React gives up: she is told, and it opens again', async ({ her: { page, client }, site, context }) => {
+    await site.set({ release: 'next' });
+    await visit(page, client, site);
+    await context.setOffline(true);
+    const told = page.getByRole('alert').filter({ hasText: 'Something went wrong. Try again.' });
+    // Without any error.
+    await page.evaluate(() => document.getElementById('root')!.replaceChildren());
+    await expect(told).toBeVisible();
+    await button(page, 'Try again').tap();
+    await expect(card(page)).toBeVisible();
+    await page.evaluate(() => { Object.assign(window, { fofaFalls: true }); });
+    await tab(page, 'Pantry').tap();
+    await expect(told).toBeVisible();
+    await button(page, 'Try again').tap();
+    await expect(card(page)).toBeVisible();
+  });
+
   test('after it had started, it opens again offline', async ({ her: { page, client }, site, context }) => {
     await visit(page, client, site);
     await context.setOffline(true);
@@ -615,6 +695,13 @@ test.describe('a version that is too old for the database', () => {
       expect(await onDevice(page)).toContain('"myPrice":55');
     });
   }
+
+  test('is stopped, too, when someone else’s script stands first in the page', async ({ her: { page, client }, site, context }) => {
+    await site.set({ foreign: 'first' });
+    await comesBack(page, client, site, context, { ...CHANGED, foreign: 'first' }, 25);
+    await expect(page.getByRole('alert')).toContainText(TOO_OLD);
+    expect(await priceOf(client)).toBe(null);
+  });
 
   test('is stopped within the day, too, and what waits stays kept', async ({ her: { page, client }, site, context }) => {
     // The answer isn't there yet when her sign-in is: Fofa waits a moment for it.

@@ -260,8 +260,8 @@ async function download(path: string): Promise<Response | null> {
 async function isRight(path: string, answer: Response): Promise<boolean> {
   if (!answer.ok || answer.redirected) return false;
   if (path === PAGE) {
-    // Not by its sum: Vercel adds a line of its own on test links.
-    const needed = (await answer.clone().text()).match(/\/assets\/[^"']+/g) ?? [];
+    // Not by its sum: Vercel adds a line of its own on test links. Only by the files from this address.
+    const needed = [...(await answer.clone().text()).matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(([, name]) => name!);
     return needed.length > 0 && needed.every((name) => SUMS.has(name)) && isFofa(answer);
   }
   const sum = SUMS.get(path);

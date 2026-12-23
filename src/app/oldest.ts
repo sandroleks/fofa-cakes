@@ -14,6 +14,7 @@
 // get out of it. So this version is too old only if the server's page is another one than the page that
 // is running: then there is something to update to.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { runningScript } from './running';
 import { VERSION } from './version';
 
 /** After this long without an answer the app says that it can't be reached, in ms. */
@@ -48,18 +49,12 @@ const read = (asked: Promise<Response | undefined>): Promise<string | undefined>
 ]);
 const isFofa = (page: string) => page.includes('id="root"');
 
-/** The script that is running, as the page names it. Every version has another one. */
-const running = () => {
-  const script = document.querySelector<HTMLScriptElement>('script[type=module][src]');
-  return script && new URL(script.src).pathname;
-};
-
 /** Whether this very version has had a yes within the last day. Not from the future: then the clock was wrong. */
 function saidToday(): boolean {
   try {
     const { version, script, at } = JSON.parse(localStorage.getItem(NOTE) ?? '{}') as { version?: unknown; script?: unknown; at?: unknown };
     const age = Date.now() - Number(at);
-    return version === VERSION && script === running() && age >= 0 && age < DAY;
+    return version === VERSION && script === runningScript() && age >= 0 && age < DAY;
   } catch {
     return false;
   }
@@ -67,7 +62,7 @@ function saidToday(): boolean {
 
 function noteVerdict(verdict: 'fine' | 'too old'): void {
   try {
-    if (verdict === 'fine') localStorage.setItem(NOTE, JSON.stringify({ version: VERSION, script: running(), at: Date.now() }));
+    if (verdict === 'fine') localStorage.setItem(NOTE, JSON.stringify({ version: VERSION, script: runningScript(), at: Date.now() }));
     else localStorage.removeItem(NOTE);
   } catch {
     // Storage refused: it is asked each time.
@@ -89,7 +84,7 @@ async function ask(asked: Promise<Response | undefined>): Promise<Verdict> {
   if (!(oldest > VERSION)) return 'fine';
   const page = await read(get('/index.html'));
   if (page === undefined || !isFofa(page)) return undefined;
-  return page.includes(`"${running()}"`) ? 'fine' : 'too old';
+  return page.includes(`"${runningScript()}"`) ? 'fine' : 'too old';
 }
 
 export interface Oldest {

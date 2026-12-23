@@ -13,7 +13,13 @@ import { loadFor } from './parts';
 
 loadFor(window.location.pathname);
 
-createRoot(document.getElementById('root')!).render(
+createRoot(document.getElementById('root')!, {
+  // Nothing of Fofa is left on the screen then. index.html says so.
+  onUncaughtError(error) {
+    window.reportError(error);
+    window.fofaStopped?.();
+  },
+}).render(
   <StrictMode>
     <Router hook={useAppLocation}>
       <ToastProvider>
