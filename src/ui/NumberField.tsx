@@ -55,12 +55,14 @@ function keepInSight(field: HTMLInputElement, together: HTMLElement | null): () 
   };
   // Again once the page has drawn itself for the smaller screen.
   const onResize = () => {
+    // Where the keyboard lies over the page the news of it can come at any time, also while she scrolls.
+    if (isOver()) return;
     reveal();
     requestAnimationFrame(() => { if (document.activeElement === field) reveal(); });
   };
   screen.addEventListener('resize', onResize);
-  // On an iPhone nobody may say that the keyboard has come.
-  requestAnimationFrame(() => { if (isOver() && document.activeElement === field) reveal(); });
+  // There it is done at once, and once.
+  requestAnimationFrame(() => { if (together && isOver() && document.activeElement === field) reveal(); });
   return () => screen.removeEventListener('resize', onResize);
 }
 

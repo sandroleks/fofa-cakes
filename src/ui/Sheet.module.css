@@ -29,6 +29,18 @@
   pointer-events: none;
   animation: fade var(--time-panel) var(--ease);
 }
+/*
+ * iOS 26 gives the strip behind the clock the colour of what is fixed at the upper edge of the page, if
+ * that is as wide as the page, higher than 10 px, and lower than the page (WebKit, LocalFrameView::
+ * fixedContainerEdges). So the shade's upper edge is a piece of its own, and the strip gets as dark.
+ */
+.strip { display: none; }
+@supports (-webkit-touch-callout: none) {
+  .shade { background: linear-gradient(transparent 12px, var(--backdrop) 12px); }
+  .strip { display: block; position: fixed; top: 0; right: 0; left: 0; height: 12px; background: var(--backdrop); }
+  /* Nothing else may lie there. */
+  .sheet:is([open], [data-leaving]) > :first-child { margin-top: 12px; min-height: calc(76px + env(safe-area-inset-top)); }
+}
 @keyframes fade { from { opacity: 0; } }
 
 /* Below the room for a toast, at the bottom of what is left. */

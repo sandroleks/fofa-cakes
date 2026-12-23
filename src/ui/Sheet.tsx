@@ -78,7 +78,7 @@ function OpenSheet({ title, onClose, children, footer }: Omit<SheetProps, 'open'
     >
       <ToastSlot />
       {/* It lets every tap through: outside the panel is the dialog itself. */}
-      <div ref={shade} className={styles.shade} data-part="shade" />
+      <div ref={shade} className={styles.shade} data-part="shade"><span className={styles.strip} /></div>
       <div ref={panel} className={styles.panel} data-panel data-part="panel" data-scrolled={scrolled || undefined}>
         <div className={styles.grip} {...drag}>
           <span className={styles.handle} data-handle aria-hidden="true" />

@@ -102,6 +102,26 @@ test.describe('while she types, nothing stands loose on the page', () => {
     expect((await bar.boundingBox())!.y).toBeCloseTo(0, 0);
   });
 
+  test('while she searches, every match can be tapped, and the last ones scrolled to', async ({ her: { page, client } }) => {
+    await imitateSafari(page, { standalone: true });
+    await seed(client, 'sample');
+    await page.goto('/cakes/new');
+    const search = page.getByRole('combobox');
+    await search.waitFor();
+    await search.focus();
+    await keyboard(page, COVERED, 130, { says: { offset: 0 } });
+    const options = page.getByRole('option');
+    await expect(options).toHaveCount(6);
+    const free = await options.evaluateAll((all) => all.map((option) => {
+      const { left, top, width, height } = option.getBoundingClientRect();
+      return option.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+    }));
+    expect(free).toEqual(Array(6).fill(true));
+    // Four of them above the keyboard at once.
+    const fourth = (await options.nth(3).boundingBox())!;
+    expect(fourth.y + fourth.height).toBeLessThan(894 - COVERED - 60);
+  });
+
   test('Save is at the end of the recipe meanwhile, and one tap saves', async ({ her: { page, client } }) => {
     await imitateSafari(page, { standalone: true });
     await seed(client, 'sample');
@@ -272,7 +292,9 @@ test.describe('a panel she types in', () => {
           await page.evaluate(([says, quiet]) => {
             const view = window.visualViewport as unknown as { so: object; set(so: object, says: object, quiet: boolean): void };
             view.set({ ...view.so }, says as object, quiet as boolean);
-          }, [{ height: COVERED, offset: Math.abs(by) % 330 }, index % 2 === 0] as const);
+          }, [{ height: COVERED - Math.abs(by) % 60, offset: Math.abs(by) % 330 }, index % 4 === 0] as const);
+          // Whoever listens has had the time to do something wrong.
+          await page.waitForTimeout(60);
           const now = await at(page);
           expect(now.panel, `${wrong}, scrolled by ${by}`).toEqual(place);
           expect(now.behind).toBe(behind);
@@ -306,6 +328,36 @@ test.describe('a panel she types in', () => {
       expect(Math.round(y + height)).toBe(894);
       expect(y).toBeGreaterThanOrEqual(80);
     }
+  });
+
+  test('its shade reaches the strip behind the clock', async ({ her: { page } }) => {
+    await imitateSafari(page, { standalone: true });
+    await FORMS[1]![1](page);
+    await arrived(page);
+    // What iOS 26 finds at the middle of the upper edge, and takes the colour of: see Sheet.module.css.
+    const found = await page.evaluate(() => {
+      const shade = document.querySelector<HTMLElement>('dialog [data-part=shade]')!;
+      const style = document.createElement('style');
+      style.textContent = '* { pointer-events: auto !important; }';
+      document.head.append(style);
+      const top = document.elementFromPoint(220, 2)!;
+      style.remove();
+      const { position, backgroundColor } = getComputedStyle(top);
+      return { inShade: shade.contains(top), position, backgroundColor, width: top.clientWidth, higher: top.clientHeight > 10 };
+    });
+    expect(found).toEqual({ inShade: true, position: 'fixed', backgroundColor: 'rgba(58, 15, 34, 0.45)', width: 440, higher: true });
+    // And no seam between the two pieces.
+    const picture = (await page.screenshot({ clip: { x: 0, y: 6, width: 4, height: 12 }, scale: 'css' })).toString('base64');
+    const rows = await page.evaluate(async (data) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const pen = new OffscreenCanvas(4, 12).getContext('2d')!;
+      pen.drawImage(image, 0, 0);
+      return Array.from({ length: 12 }, (_, y) => [...pen.getImageData(2, y, 1, 1).data]);
+    }, picture);
+    // A picture of one colour is drawn with a grain of one step.
+    expect(rows.filter((row) => row.some((part, index) => Math.abs(part - rows[0]![index]!) > 1))).toEqual([]);
   });
 
   test('pulled down from its top it closes, and scrolled down it only scrolls', async ({ her: { page } }) => {
