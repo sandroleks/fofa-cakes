@@ -14,7 +14,7 @@ export interface SearchFieldProps {
 export function SearchField({ label, value, onChange }: SearchFieldProps) {
   const field = useRef<HTMLInputElement>(null);
   return (
-    <div className={styles.search}>
+    <div className={styles.search} data-field>
       <Search aria-hidden size={22} strokeWidth={1.9} />
       <input
         ref={field}

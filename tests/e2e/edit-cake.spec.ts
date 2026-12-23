@@ -8,7 +8,7 @@ import { newCake } from '../../src/domain/recipe';
 import { DEFAULT_SETTINGS, type Cake } from '../../src/domain/types';
 import { inDatabase, killable } from './browser';
 import { cutOff, expireSession, onDevice, reconnect, sessionFor } from './device';
-import { expect, seed, test } from './session';
+import { expect, readable, seed, test } from './session';
 
 const CAKE = 'Basque cheesecake';
 const SAVE = '**/rest/v1/rpc/save_cake';
@@ -193,6 +193,7 @@ test.describe('on every size', () => {
 
   test('a message never lies over Save', async ({ her: { page, client } }) => {
     await openEdit(page, client);
+    await readable(page);
     for (const width of page.viewportSize()!.width > 1000 ? [1280, 1024] : [390, 360, 320, 195]) {
       await page.setViewportSize({ width, height: 740 });
       await rows(page).nth(1).getByRole('button').click();

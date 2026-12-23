@@ -118,6 +118,7 @@ export function IngredientSearch({
       <div ref={box} className={[styles.box, open && styles.open, error && styles.invalid].filter(Boolean).join(' ')}>
         {/* A form, so that the key of any phone's keyboard works like Enter. */}
         <form
+          data-field
           className={styles.field}
           onSubmit={(event) => {
             event.preventDefault();

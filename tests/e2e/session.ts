@@ -63,6 +63,12 @@ export { expect };
 /** Whatever moves has come to its place, such as a panel that rises. Before that nothing can be measured, or tapped at a place. */
 export const arrived = (page: Page) => page.evaluate(() => Promise.allSettled(document.getAnimations().map((animation) => animation.finished)));
 
+/**
+ * She has seen the new screen: in its first 100 ms a tap does nothing (doubleTap.ts). A test comes to
+ * need this where it changes the size of the window, which ends the movement between two screens at once.
+ */
+export const readable = (page: Page) => page.waitForTimeout(100);
+
 /** Skips a test in Safari's engine, which has no such tool for tests: fingers that move, a slow processor, the clipboard. */
 export function needsChromium(page: Page): void {
   test.skip(page.context().browser()!.browserType().name() !== 'chromium', 'needs a tool that only Chromium has');
