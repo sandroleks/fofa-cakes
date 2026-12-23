@@ -3,7 +3,12 @@
 // of what she was typing, whether she is on her way to another row, and where the focus goes back
 // to when a panel closes. So here a pressed button gets the focus as in every other browser.
 //
+// It also draws the ring of a keyboard's focus around the first button of a panel that a finger has
+// opened. `data-finger` on the page says that she has used her finger, or a mouse, last.
+//
 // It can't be measured before the first press, so this goes by the maker of the browser's engine.
+
+import './pressing.css';
 
 const PRESSED = 'button, a[href], summary';
 /** These know what to do themselves. */
@@ -20,5 +25,10 @@ function focusPressed(event: MouseEvent) {
   event.preventDefault();
 }
 
-// Last of all, once everything on the page has heard of it.
-if (typeof window !== 'undefined' && navigator.vendor.startsWith('Apple')) window.addEventListener('mousedown', focusPressed);
+if (typeof window !== 'undefined' && navigator.vendor.startsWith('Apple')) {
+  // Last of all, once everything on the page has heard of it.
+  window.addEventListener('mousedown', focusPressed);
+  const finger = (last: boolean) => () => document.documentElement.toggleAttribute('data-finger', last);
+  window.addEventListener('pointerdown', finger(true), true);
+  window.addEventListener('keydown', finger(false), true);
+}

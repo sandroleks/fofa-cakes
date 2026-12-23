@@ -2,7 +2,8 @@
 // the field, so the keyboard stays open from one ingredient to the next.
 import { Plus, Search, X } from 'lucide-react';
 import {
-  useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject, type SyntheticEvent,
+  useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent,
+  type ReactNode, type RefObject, type SyntheticEvent,
 } from 'react';
 import { amountText, unitPriceText } from '../../domain/format';
 import { canAddToPantry, inPantry, searchByName } from '../../domain/search';
@@ -50,6 +51,9 @@ export function IngredientSearch({
   /** The option that Enter picks. -1 for none. */
   const [active, setActive] = useState(query.trim() === '' ? -1 : 0);
 
+  /** Where the mouse was last seen over the list, since it opened or changed. */
+  const pointer = useRef<{ x: number; y: number } | null>(null);
+
   const text = query.trim();
   const { found, isNew } = useMemo(() => ({
     found: (text === '' ? mostUsed(ingredients, cakes, lines) : searchByName(inPantry(ingredients), text)).slice(0, MOST),
@@ -64,6 +68,7 @@ export function IngredientSearch({
   const type = (next: string) => {
     onQuery(next);
     setClosed(false);
+    pointer.current = null;
     // Enter picks the best match, but nothing before she has typed.
     setActive(next.trim() === '' ? -1 : 0);
   };
@@ -99,7 +104,13 @@ export function IngredientSearch({
     role: 'option',
     'aria-selected': index === current,
     onClick: () => choose(index),
-    onPointerMove: () => { if (index !== current) setActive(index); },
+    onPointerMove: ({ clientX, clientY }: PointerEvent) => {
+      const before = pointer.current;
+      pointer.current = { x: clientX, y: clientY };
+      // A list that opens under a mouse at rest, or where her finger was last, isn't a choice.
+      if (!before || (before.x === clientX && before.y === clientY)) return;
+      if (index !== current) setActive(index);
+    },
   });
 
   return (
@@ -137,6 +148,7 @@ export function IngredientSearch({
             onKeyDown={onKeyDown}
             onFocus={(event) => {
               setFocused(true);
+              pointer.current = null;
               setClosed(false);
               onFocus();
               const input = event.target;
