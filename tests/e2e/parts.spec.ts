@@ -65,6 +65,46 @@ test.describe('sheets', () => {
     });
   }
 
+  for (const [width, height] of [[195, 370], [180, 320], [360, 330], [390, 844]] as const) {
+    test(`the grip never lies over a title, however long it is (${width}×${height})`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      const lines: number[] = [];
+      for (const title of ['Scale', 'Which price is right?', 'Weight and a long description', 'Cream cheese Philadelphia 300 g saved', 'Supercalifragilisticexpialidocious saved']) {
+        await page.goto(`${PARTS}/titled/${encodeURIComponent(title)}`);
+        await expect(page.getByRole('dialog')).toBeVisible();
+        await page.waitForTimeout(350);
+        const { grip, text, close, visible } = await page.evaluate(() => {
+          const rect = ({ left, right, top, bottom }: DOMRect) => ({ left, right, top, bottom });
+          const range = document.createRange();
+          range.selectNodeContents(document.querySelector('dialog h2')!);
+          return {
+            grip: rect(document.querySelector('[data-handle]')!.getBoundingClientRect()),
+            text: [...range.getClientRects()].map(rect),
+            close: rect(document.querySelector('dialog [aria-label=Close]')!.getBoundingClientRect()),
+            visible: window.innerWidth,
+          };
+        });
+        lines.push(text.length);
+        expect(grip.bottom, title).toBeLessThanOrEqual(text[0]!.top);
+        // As large as a finger, on the screen, and beside the title.
+        expect(close.right - close.left).toBeGreaterThanOrEqual(44);
+        expect(close.bottom - close.top).toBeGreaterThanOrEqual(44);
+        expect(close.right).toBeLessThanOrEqual(visible);
+        for (const line of text) expect(line.right, title).toBeLessThanOrEqual(close.left);
+        // The whole head is there to be dragged, not only the short line.
+        const { x, y } = { x: (grip.left + grip.right) / 2, y: (grip.top + grip.bottom) / 2 };
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x, y + 60, { steps: 6 });
+        await page.waitForTimeout(150);
+        await page.mouse.move(x, height - 2, { steps: 12 });
+        await page.mouse.up();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+      }
+      if (width < 200) expect(lines).toEqual(expect.arrayContaining([1, 2, 3]));
+    });
+  }
+
   test('one sheet replacing another leaves one step', async ({ page }) => {
     await start(page);
     await open(page);

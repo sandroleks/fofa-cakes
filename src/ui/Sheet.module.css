@@ -56,7 +56,7 @@
   gap: 12px;
   padding: 4px calc(var(--gutter) - 8px) 8px var(--gutter);
 }
-.title { font-size: 20px; font-weight: 600; line-height: 1.25; }
+.title { min-width: 0; font-size: 20px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
 .body {
   display: flex;
   flex-direction: column;
@@ -85,14 +85,17 @@
   .sheet[open] > :first-child { min-height: calc(56px + env(safe-area-inset-top)); padding: calc(env(safe-area-inset-top) + 2px) 12px; }
   .handle { position: absolute; top: 4px; left: calc(50% - 20px); margin: 0; }
   .head { padding-top: 2px; padding-bottom: 0; }
-  .title { font-size: 18px; }
+  /* Beside the button there is room for one line under the handle. More lines make their own. */
+  .title { padding: 9px 0; font-size: 18px; }
   .body { padding-top: 4px; }
   .body:not(:last-child) { padding-bottom: 8px; }
   .footer { padding-top: 4px; padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
   .footer button { min-height: var(--tap); }
 }
-/* At twice the text size the buttons lie under each other. */
+/* Twice the text size. The buttons lie under each other. */
 @media (max-width: 260px) {
+  /* The title gets the room of the edges, so that a word like "cheesecake" stays whole. */
+  .head { gap: 4px; padding-right: 6px; }
   .footer > *, .footer > :last-child { flex: 1 1 100%; }
 }
 /* And with the keyboard open as well, everything scrolls together. */
