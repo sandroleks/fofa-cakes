@@ -18,6 +18,7 @@
 .scroll:focus-visible { outline-offset: -3px; }
 /* In the middle when it is lower than the screen, as a ticket is. */
 .scroll > img { display: block; width: 100%; max-width: 760px; height: auto; margin: auto; }
+@media (max-width: 699.98px) { .twice > img { flex: none; width: 200%; max-width: none; } }
 .large .close {
   position: absolute;
   top: calc(10px + env(safe-area-inset-top));

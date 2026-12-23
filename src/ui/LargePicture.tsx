@@ -1,5 +1,5 @@
-// One picture as wide as the screen, to read it before it is sent. It scrolls, and two fingers
-// make it larger still.
+// One picture, large, to read it before it is sent: as wide as the screen, or on a phone twice as
+// wide, from where its text begins. It scrolls, and two fingers make it larger still.
 import { X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { IconButton } from './Button';
@@ -7,8 +7,19 @@ import { ignoreDoubleTap } from './doubleTap';
 import { holdStep } from './history';
 import styles from './LargePicture.module.css';
 
-/** `url` may change while it is open: then she sees the new one. */
-export function LargePicture({ url, name, onClose }: { url: string; name: string; onClose: () => void }) {
+/** Of the picture that stays in sight above and beside the text, in px. */
+const AIR = 24;
+
+export function LargePicture({ url, width, height, name, textAt, onClose }: {
+  /** It may change while this is open: then she sees the new one. */
+  url: string;
+  width: number;
+  height: number;
+  name: string;
+  /** Where the text begins, as parts of the width and the height: for a picture with small letters. */
+  textAt?: readonly [x: number, y: number];
+  onClose: () => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const close = useRef(onClose);
   useEffect(() => { close.current = onClose; });
@@ -23,6 +34,16 @@ export function LargePicture({ url, name, onClose }: { url: string; name: string
       element.close();
     };
   }, []);
+  // After the effect above, which gives everything its size.
+  const scroller = useRef<HTMLDivElement>(null);
+  const start = useRef(textAt);
+  useEffect(() => {
+    const { clientWidth, firstElementChild } = scroller.current!;
+    const { offsetWidth, offsetHeight } = firstElementChild as HTMLElement;
+    if (start.current && offsetWidth > clientWidth) {
+      scroller.current!.scrollTo(start.current[0] * offsetWidth - AIR, start.current[1] * offsetHeight - AIR);
+    }
+  }, []);
   return (
     <dialog
       ref={dialog}
@@ -36,8 +57,8 @@ export function LargePicture({ url, name, onClose }: { url: string; name: string
       }}
       onClose={(event) => event.stopPropagation()}
     >
-      <div className={styles.scroll} data-scroll tabIndex={0} role="group" aria-label="Picture">
-        <img src={url} alt={name} draggable={false} />
+      <div ref={scroller} className={textAt ? `${styles.scroll} ${styles.twice}` : styles.scroll} data-scroll tabIndex={0} role="group" aria-label="Picture">
+        <img src={url} width={width} height={height} alt={name} draggable={false} />
       </div>
       <IconButton label="Close" icon={X} className={styles.close} onClick={() => close.current()} />
     </dialog>

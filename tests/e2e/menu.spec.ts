@@ -863,7 +863,8 @@ test.describe('on a slow connection, her other work on the same cake is never lo
     await button(page, 'Save').tap();
     await set(client, { deleted_at: new Date().toISOString() });
     release();
-    const question = page.getByRole('dialog', { name: 'Basque cheesecake was deleted on another device' });
+    const question = page.getByRole('dialog', { name: 'This cake was deleted on another device', exact: true });
+    await expect(question).toContainText('You can bring Basque cheesecake back with your text.');
     await expect(question).toContainText('1,2 kg');
     await checkPage(page);
     await page.waitForTimeout(400);
@@ -891,7 +892,7 @@ test.describe('on a slow connection, her other work on the same cake is never lo
     release();
     await expect(page.getByText(`${CAKE} saved`)).toBeVisible();
     await button(page, 'Undo').tap();
-    const question = page.getByRole('dialog', { name: 'You deleted Basque cheesecake', exact: true });
+    const question = page.getByRole('dialog', { name: 'You deleted this cake', exact: true });
     await expect(question).toContainText('900 g');
     await expect(question).not.toContainText('another device');
     await checkPage(page);
@@ -900,6 +901,30 @@ test.describe('on a slow connection, her other work on the same cake is never lo
     await expect(card(page)).toContainText('900 g');
     await expect.poll(async () => (await stored(client))?.weightLabel).toBe('900 g');
   });
+
+  for (const [now, says] of [
+    [false, 'You can bring Basque cheesecake back and put it on the menu.'],
+    [true, 'You can bring Basque cheesecake back and take it off the menu.'],
+  ] as const) {
+    test(`a switch on a cake deleted elsewhere: “${says.slice(37)}”`, async ({ her: { page, client } }) => {
+      await seed(client, 'sample');
+      await set(client, { on_menu: now });
+      await open(page);
+      const release = await hold(page);
+      await toggle(page).tap();
+      await set(client, { deleted_at: new Date().toISOString() });
+      release();
+      const question = page.getByRole('dialog', { name: 'This cake was deleted on another device' });
+      await expect(question).toContainText(says);
+      // As the question about a price: one button under the other, the one that keeps her change first.
+      const [yes, no] = [(await button(page, 'Bring it back').boundingBox())!, (await button(page, 'Leave it deleted').boundingBox())!];
+      expect(no.y).toBeGreaterThanOrEqual(yes.y + yes.height + 8);
+      expect(no.width).toBe(yes.width);
+      await page.waitForTimeout(400);
+      await button(page, 'Bring it back').tap();
+      await expect.poll(async () => (await stored(client))?.onMenu).toBe(!now);
+    });
+  }
 
   test('two texts changed on both devices: one question after the other, and none overwrites the other', async ({ her: { page, client } }) => {
     await seed(client, 'sample');
@@ -1037,7 +1062,7 @@ test.describe('posters', () => {
     expect((await shared(page))[0]!.bytes).toEqual(await seen(page));
   });
 
-  test('a tap shows a poster as wide as the screen, with what is true by then', async ({ her: { page, client } }) => {
+  test('a tap shows a poster twice as wide as the screen, from its text on, with what is true by then', async ({ her: { page, client } }) => {
     await add(client, [...SIX, { name: 'Sixth', on_menu: true }]);
     await open(page);
     await make(page).tap();
@@ -1045,14 +1070,17 @@ test.describe('posters', () => {
     await button(page, 'Look closer').first().tap();
     const large = page.getByRole('dialog', { name: 'Menu poster 1 of 2' });
     await expect(large).toBeVisible();
-    const { width } = (await large.getByRole('img').boundingBox())!;
-    expect(width).toBeGreaterThanOrEqual(389);
+    const { x, y, width, height } = (await large.getByRole('img').boundingBox())!;
+    expect(width).toBe(780);
+    // It opens where the text begins, which is at 160 and 455 of 1080 × 1920.
+    expect(x + (160 / 1080) * width).toBeCloseTo(24, 0);
+    expect(y + (455 / 1920) * height).toBeCloseTo(24, 0);
     await checkPage(page);
-    // It scrolls, and two fingers may make it larger still.
+    // It scrolls both ways, and two fingers may make it larger still.
     expect(await large.evaluate((dialog) => {
       const scroller = dialog.querySelector('[data-scroll]')!;
-      return [scroller.scrollHeight > 844 || scroller.scrollHeight >= 690, getComputedStyle(scroller).touchAction];
-    })).toEqual([true, 'auto']);
+      return [scroller.scrollHeight > scroller.clientHeight, scroller.scrollWidth > scroller.clientWidth, getComputedStyle(scroller).touchAction];
+    })).toEqual([true, true, 'auto']);
     const address = await large.getByRole('img').getAttribute('src');
     await set(client, { my_price: 77 }, 'Lemon cake');
     await refresh(page);
@@ -1215,6 +1243,35 @@ test.describe('a ticket', () => {
     await page.goBack();
     await expect(ticket(page)).toHaveCount(0);
     await expect(page.getByRole('heading', { level: 1, name: CAKE })).toBeVisible();
+  });
+
+  test('a double tap on “Ticket” shares nothing, and a tap once she has seen it always counts', async ({ her: { page, client } }) => {
+    await sharing(page, true);
+    await page.addInitScript(() => {
+      const at = { picture: 0, taps: [] as number[], shares: [] as number[] };
+      Object.assign(window, { at });
+      new MutationObserver(() => { if (!at.picture && document.querySelector('dialog img')) at.picture = performance.now(); })
+        .observe(document, { childList: true, subtree: true });
+      window.addEventListener('pointerdown', () => at.taps.push(performance.now()), true);
+      const { share } = navigator;
+      Object.defineProperty(navigator, 'share', { value: (data: ShareData) => { at.shares.push(performance.now()); return share(data); } });
+    });
+    await seed(client, 'sample');
+    await openCake(page);
+    await page.waitForTimeout(500);
+    const { x, y, width, height } = (await button(page, 'Ticket').boundingBox())!;
+    // Again and again in the same place, until one counts.
+    await expect.poll(async () => {
+      await page.touchscreen.tap(x + width / 2, y + height / 2);
+      return (await shared(page)).length;
+    }, { intervals: [30] }).toBeGreaterThan(0);
+    const { picture, taps, shares } = await page.evaluate(() => (window as unknown as { at: { picture: number; taps: number[]; shares: number[] } }).at);
+    // One of them came when the picture was there and she can't have seen it yet.
+    expect(taps.some((tap) => tap > picture && tap < picture + 240)).toBe(true);
+    expect(shares[0]! - picture).toBeGreaterThanOrEqual(240);
+    // The first one after that is the one that counted.
+    const first = taps.find((tap) => tap > picture + 400);
+    expect(first === undefined || shares[0]! < first + 100).toBe(true);
   });
 
   test('it has the price she is just typing', async ({ her: { page, client } }) => {

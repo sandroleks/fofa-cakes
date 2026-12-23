@@ -6,7 +6,7 @@ import { useMenuQuestions, useSave, type MenuQuestion } from '../../data/store';
 import { Button } from '../../ui/Button';
 import { Sheet } from '../../ui/Sheet';
 import { useToast } from '../../ui/Toast';
-import { useCalm } from '../Cake/PriceQuestions';
+import { Question, useCalm } from '../Cake/PriceQuestions';
 import { Texts } from './Texts';
 import type { MenuText } from './useMenuChange';
 
@@ -18,10 +18,10 @@ export function MenuQuestions({ wait }: { wait: boolean }) {
   const key = question && !wait ? question.id : null;
   const [asking, setAsking] = useState<string | null>(null);
   if (asking !== key && (key === null || calm)) setAsking(key);
-  return key !== null && asking === key ? <Question key={key} question={question!} /> : null;
+  return key !== null && asking === key ? <Asked key={key} question={question!} /> : null;
 }
 
-function Question({ question: { mine, theirs, fields, byHer } }: { question: MenuQuestion }) {
+function Asked({ question: { mine, theirs, fields, byHer } }: { question: MenuQuestion }) {
   const save = useSave();
   const toast = useToast();
   const keepMine = () => void save.keepMine(mine, theirs);
@@ -30,29 +30,37 @@ function Question({ question: { mine, theirs, fields, byHer } }: { question: Men
     // Also when she only closed the panel: her text isn't lost without a word.
     if (theirs) toast({ text: 'Kept the other device’s version', about: theirs.id, undo: () => void save.menu(theirs, fields) });
   };
-  const yours = <Texts title="Yours" text={fields} />;
-  const buttons = (no: string, yes: string) => (
-    <>
-      <Button kind="quiet" onClick={giveUp}>{no}</Button>
-      <Button onClick={keepMine}>{yes}</Button>
-    </>
-  );
   if (!theirs) {
+    const { onMenu, ...texts } = fields;
+    const [withText, withSwitch] = [Object.keys(texts).length > 0, onMenu !== undefined];
     return (
-      <Sheet
-        title={byHer ? `You deleted ${mine.name}` : `${mine.name} was deleted on another device`} open onClose={giveUp}
-        footer={buttons('Leave it deleted', 'Bring it back')}
-      >
-        <p>You can bring it back with your change.</p>
-        {yours}
-      </Sheet>
+      <Question
+        title={byHer ? 'You deleted this cake' : 'This cake was deleted on another device'}
+        cake={mine}
+        text={(
+          <>
+            You can bring <b>{mine.name}</b> back{withText && ' with your text'}{withText && withSwitch && ','}
+            {withSwitch && (onMenu ? ' and put it on the menu' : ' and take it off the menu')}.
+          </>
+        )}
+        more={withText && <Texts text={texts} />}
+        yes="Bring it back" onYes={keepMine} no="Leave it deleted" onNo={giveUp} onClose={giveUp}
+      />
     );
   }
   const other = Object.fromEntries(Object.keys(fields).map((key) => [key, theirs[key as keyof MenuText]]));
   return (
-    <Sheet title="Which one is right?" open onClose={giveUp} footer={buttons('Use the other', 'Use mine')}>
+    <Sheet
+      title="Which one is right?" open onClose={giveUp}
+      footer={(
+        <>
+          <Button kind="quiet" onClick={giveUp}>Use the other</Button>
+          <Button onClick={keepMine}>Use mine</Button>
+        </>
+      )}
+    >
       <p>{theirs.name} was also changed on another device.</p>
-      {yours}
+      <Texts title="Yours" text={fields} />
       <Texts title="The other device" text={other} />
     </Sheet>
   );

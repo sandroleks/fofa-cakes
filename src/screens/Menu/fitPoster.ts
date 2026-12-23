@@ -9,6 +9,8 @@ const BETWEEN = '  ·  ';
 const META = '600 26px "IBM Plex Mono",Menlo,monospace';
 const DESCRIPTION = '400 18px "IBM Plex Mono",Menlo,monospace';
 const LETTERS = 70;
+/** Where the first heading stands, as parts of the width and the height. */
+export const TEXT_AT = [160 / 1080, 455 / 1920] as const;
 
 /** Beside a price up to 9999,99 €. */
 export const MOST_WEIGHT = 34;
