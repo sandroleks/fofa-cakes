@@ -59,8 +59,10 @@ export async function keepCopy(): Promise<void> {
     // Never from the browser's own store: it could be an old one.
     registration = await serviceWorker.register('/sw.js', { updateViaCache: 'none' });
   } catch {
-    return; // Refused, or no connection. Fofa works from the network.
+    // Refused, or no connection. Fofa works from the network.
   }
+  // Some that refuse don't say so.
+  if (!registration) return;
   // Once installed, Fofa asks that the phone never clears what she typed to make room. Android and
   // the iPhone decide without a word; elsewhere a browser might ask her, so not there. If the phone
   // says no there is nothing she could do: what she saves is in her account anyway.
