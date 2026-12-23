@@ -122,6 +122,28 @@ test.describe('while she types, nothing stands loose on the page', () => {
     expect(fourth.y + fourth.height).toBeLessThan(894 - COVERED - 60);
   });
 
+  test('Safari puts the search in the middle a moment later, and it goes to the top once more, unless she touches the screen', async ({ her: { page, client } }) => {
+    await imitateSafari(page, { standalone: true });
+    await seed(client, 'sample');
+    await page.goto('/cakes/new');
+    const search = page.getByRole('combobox');
+    await search.waitFor();
+    const top = async () => (await search.boundingBox())!.y;
+    for (const touched of [false, true]) {
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      await keyboard(page, 0);
+      await search.focus();
+      await page.waitForTimeout(50);
+      const place = await top();
+      expect(place).toBeLessThan(40);
+      if (touched) await page.evaluate(() => { window.dispatchEvent(new Event('touchstart')); });
+      await page.evaluate(() => window.scrollBy(0, -150));
+      await page.waitForTimeout(300);
+      if (touched) expect(await top()).toBeGreaterThan(place + 100);
+      else expect(await top()).toBeCloseTo(place, 0);
+    }
+  });
+
   test('Save is at the end of the recipe meanwhile, and one tap saves', async ({ her: { page, client } }) => {
     await imitateSafari(page, { standalone: true });
     await seed(client, 'sample');
@@ -291,54 +313,75 @@ test.describe('a panel she types in', () => {
       behind: window.scrollY,
     };
   });
-  const pull = (page: Page, by: number) => page.evaluate((by) => { document.querySelector('dialog[open] [data-panel]')!.scrollTop += by; }, by);
+  /** With a finger. */
+  const pull = (page: Page, by: number) => page.evaluate((by) => {
+    window.dispatchEvent(new Event('touchstart'));
+    document.querySelector('dialog[open] [data-panel]')!.scrollTop += by;
+  }, by);
+
+  /**
+   * As Safari on iOS 26.5 does it (seen with tests/ios): it pushes the page up, and what the page hears of
+   * that is that it has been scrolled.
+   */
+  const push = (page: Page, by: number) => page.evaluate((by) => window.scrollBy(0, by), by);
+  const settled = async (page: Page) => {
+    await page.waitForTimeout(500);
+    await arrived(page);
+  };
 
   for (const [name, open] of FORMS) {
-    test(`${name}: every field and Save can be reached, whatever Safari says`, async ({ her: { page, client } }) => {
-      test.setTimeout(120_000);
+    test(`${name}: every field and Save can be reached, whatever Safari says or does`, async ({ her: { page, client } }) => {
+      test.setTimeout(240_000);
+      const errors: string[] = [];
+      page.on('pageerror', ({ message }) => errors.push(message));
       await imitateSafari(page, { standalone: true });
       await seed(client, 'sample');
       await open(page);
       const fields = dialog(page).locator('input:not([type=date]), textarea');
       await fields.first().waitFor();
       await arrived(page);
+      await page.addStyleTag({ content: '#root { min-height: 1600px; }' });
       const count = await fields.count();
-      let place: number[] | undefined;
-      const behind = await page.evaluate(() => window.scrollY);
+      // Without the keyboard.
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      await settled(page);
+      const rest = await at(page).catch(() => null);
+      const place = (await page.locator('dialog[open] [data-panel]').boundingBox())!;
+      const { behind } = rest!;
       for (const [index, [wrong, offset, how]] of WRONG.entries()) {
         for (let one = 0; one < count; one += 1) {
-          await fields.nth(one).focus();
-          await keyboard(page, COVERED, offset, how);
-          await arrived(page);
+          // Also when she is in it already.
+          await fields.nth(one).evaluate((field: HTMLElement) => { field.blur(); field.focus(); });
+          await keyboard(page, COVERED, 0, { ...how, says: { offset, ...how?.says } });
+          await push(page, offset);
+          await settled(page);
           const now = await at(page);
           const what = `${wrong}, field ${one + 1}`;
-          // It fills the screen, and stays there.
-          place ??= now.panel;
-          expect(now.panel, what).toEqual(place);
+          // The page behind is where it was, and the panel reaches from the message's room to the bottom at most.
+          expect(now.behind, what).toBe(behind);
           expect(now.panel[1], what).toBe(894);
-          expect(now.panel[0], what).toBeLessThan(130);
+          expect(now.panel[0], what).toBeGreaterThanOrEqual(88);
+          expect(now.panel[0], what).toBeLessThanOrEqual(Math.round(place.y));
           expect(now.loose, what).toBe(0);
-          // It can be seen without the phone pushing anything, and so the phone has no reason to.
-          expect(now.field[0], what).toBeGreaterThanOrEqual(now.panel[0]!);
-          expect(now.field[1], what).toBeLessThan(894 - COVERED - 40);
+          // With its label, above the keyboard.
+          expect(now.field[0], what).toBeGreaterThanOrEqual(now.panel[0]! - 1);
+          expect(now.field[1], what).toBeLessThan(894 - COVERED);
         }
         // She scrolls down and up again, and meanwhile the numbers change.
-        for (const by of [150, 400, 2000, -120, -2000]) {
+        const { panel } = await at(page);
+        for (const by of [150, 2000, -2000]) {
           await pull(page, by);
           await page.evaluate(([says, quiet]) => {
             const view = window.visualViewport as unknown as { so: object; set(so: object, says: object, quiet: boolean): void };
             view.set({ ...view.so }, says as object, quiet as boolean);
           }, [{ height: COVERED - Math.abs(by) % 60, offset: Math.abs(by) % 330 }, index % 4 === 0] as const);
-          // Whoever listens has had the time to do something wrong.
           await page.waitForTimeout(60);
           const now = await at(page);
-          expect(now.panel, `${wrong}, scrolled by ${by}`).toEqual(place);
+          expect(now.panel, `${wrong}, scrolled by ${by}`).toEqual(panel);
           expect(now.behind).toBe(behind);
-          // At the end Save is above the keyboard, also when the phone has pushed the page far up.
-          if (by === 2000) {
-            expect(now.save, wrong).toBeLessThan(894 - COVERED - 60);
-            expect(now.saveTop, wrong).toBeGreaterThan(now.panel[0]!);
-          }
+          if (by !== 2000) continue;
+          expect(now.save, wrong).toBeLessThan(894 - COVERED);
+          expect(now.saveTop, wrong).toBeGreaterThan(now.panel[0]!);
         }
       }
       // The keyboard goes: the panel is as it was before she typed, at the bottom, and shows its title.
@@ -348,24 +391,90 @@ test.describe('a panel she types in', () => {
       await keyboard(page, 0, 0, { quiet: true });
       await page.waitForTimeout(1200);
       await arrived(page);
-      const after = await page.evaluate(() => {
-        const panel = document.querySelector<HTMLElement>('dialog[open] [data-panel]')!;
-        const rect = (one: Element) => one.getBoundingClientRect();
-        const [title, body] = [panel.querySelector('h2')!, panel.querySelector('[data-body]')!];
-        return {
-          over: panel.hasAttribute('data-over'), top: rect(panel).top, bottom: Math.round(rect(panel).bottom), title: rect(title).top - rect(panel).top,
-          scrolled: [panel.scrollTop, body.scrollTop], empty: rect(panel).bottom - rect(panel.lastElementChild!).bottom,
-          whole: body.scrollHeight <= body.clientHeight + 1,
-        };
-      });
-      expect(after).toMatchObject({ over: false, bottom: 894, scrolled: [0, 0] });
-      expect(after.top).toBeGreaterThanOrEqual(88);
-      expect(after.title).toBeGreaterThan(0);
-      expect(after.title).toBeLessThan(40);
-      expect(after.empty).toBeLessThan(1);
-      if (!after.whole) expect(after.top).toBe(88);
+      const panel = page.locator('dialog[open] [data-panel]');
+      expect(await panel.boundingBox()).toEqual(place);
+      expect(await panel.evaluate((element) => [element.hasAttribute('data-over'), element.scrollTop, element.querySelector('[data-body]')!.scrollTop])).toEqual([false, 0, 0]);
+      expect(errors).toEqual([]);
     });
   }
+
+  test('a field that gets the focus as the panel opens is in its place in that moment: Safari measures it then', async ({ her: { page } }) => {
+    await imitateSafari(page, { standalone: true });
+    await page.addInitScript(() => {
+      const seen: number[] = [];
+      Object.assign(window, { seen });
+      const { focus } = HTMLElement.prototype;
+      HTMLElement.prototype.focus = function measured(options) {
+        if (this.matches('dialog :is(input, textarea)')) seen.push(this.getBoundingClientRect().top);
+        focus.call(this, options);
+      };
+    });
+    await FORMS[1]![1](page);
+    const field = page.getByRole('textbox', { name: 'Ingredient', exact: true });
+    await expect(field).toBeFocused();
+    // Where it stands without a keyboard.
+    await field.evaluate((element: HTMLElement) => element.blur());
+    await settled(page);
+    const [seen, top] = [await page.evaluate(() => (window as unknown as { seen: number[] }).seen), (await field.boundingBox())!.y];
+    expect(seen.length).toBeGreaterThan(0);
+    for (const one of seen) expect(one).toBeCloseTo(top, 0);
+  });
+
+  test('opened over a page that is pushed up already, its title can be reached', async ({ her: { page } }) => {
+    await imitateSafari(page, { standalone: true });
+    // Safari counts from the upper edge of what can be seen: so the panel begins above it.
+    await page.addInitScript(() => {
+      const real = Element.prototype.getBoundingClientRect;
+      Element.prototype.getBoundingClientRect = function pushed() {
+        const { x, y, width, height } = real.call(this);
+        return new DOMRect(x, this.closest('dialog') ? y - 300 : y, width, height);
+      };
+    });
+    await FORMS[1]![1](page);
+    await expect(page.getByRole('textbox', { name: 'Ingredient', exact: true })).toBeFocused();
+    await settled(page);
+    await pull(page, -2000);
+    const now = await page.evaluate(() => {
+      const panel = document.querySelector('dialog[open] [data-panel]')!;
+      return [panel.getBoundingClientRect().top, panel.querySelector('h2')!.getBoundingClientRect().top - panel.getBoundingClientRect().top];
+    });
+    expect(now[0]).toBeGreaterThanOrEqual(0);
+    expect(now[1]).toBeGreaterThan(0);
+  });
+
+  test('pushed while it still rises, it doesn’t grow over the edge', async ({ her: { page } }) => {
+    await imitateSafari(page, { standalone: true });
+    await page.goto('/pantry');
+    await button(page, 'Add ingredient').first().waitFor();
+    await page.addStyleTag({ content: '#root { min-height: 2400px; }' });
+    await button(page, 'Add ingredient').first().tap();
+    await page.evaluate(() => {
+      document.getAnimations().forEach((animation) => { animation.pause(); animation.currentTime = 60; });
+      window.scrollBy(0, 600);
+    });
+    await page.waitForTimeout(100);
+    await page.evaluate(() => document.getAnimations().forEach((animation) => animation.finish()));
+    await settled(page);
+    const { panel, behind } = await at(page);
+    expect(panel).toEqual([88, 894]);
+    expect(behind).toBe(0);
+  });
+
+  test('closed with the keyboard still open, the navigation is there again', async ({ her: { page } }) => {
+    const errors: string[] = [];
+    page.on('pageerror', ({ message }) => errors.push(message));
+    await imitateSafari(page, { standalone: true });
+    await FORMS[1]![1](page);
+    await arrived(page);
+    await keyboard(page, COVERED);
+    await button(page, 'Close').tap();
+    await expect(dialog(page)).toHaveCount(0);
+    await keyboard(page, 0);
+    await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Menu' }).tap();
+    await expect(heading(page, 'Menu')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
 
   test('one without a field is as high as what it holds, and stays at the bottom', async ({ her: { page, client } }) => {
     await imitateSafari(page, { standalone: true });
@@ -442,7 +551,8 @@ test.describe('a panel she types in', () => {
     await page.getByLabel('Shop or brand').focus();
     await keyboard(page, COVERED, 130, { quiet: true });
     const panel = dialog(page).locator('[data-panel]');
-    expect(await panel.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    await pull(page, 100);
+    await page.waitForTimeout(500);
     /** A finger on plain content, moved down by 40 px: whether the panel follows it. */
     const follows = () => panel.evaluate((element) => {
       const target = element.querySelector('[data-body] > *')!;

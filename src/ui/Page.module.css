@@ -35,6 +35,8 @@
  */
 :root[data-over] .bar { position: relative; top: 0; }
 :root[data-over] .bar[data-collapsed]::after { content: none; }
+/* It goes away above the large title, and needs none of its own. */
+:root[data-over] .small { visibility: hidden; }
 /* The row is 44 px high, and so are the actions in it. */
 .bar .actions :is(button, a) { min-height: var(--tap); }
 /* A button that stays on screen needs no scrolling to be reached. */

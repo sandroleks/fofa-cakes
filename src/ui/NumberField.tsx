@@ -16,6 +16,7 @@ import {
 import { inputText, parseNumber, parsePrice, priceText } from '../domain/format';
 import { Field } from './Field';
 import styles from './NumberField.module.css';
+import { toTop } from './seen';
 import { isOver, whenKeyboardGoes } from './typing';
 
 interface Typing {
@@ -42,8 +43,8 @@ function keepInSight(field: HTMLInputElement, together: HTMLElement | null): () 
       return;
     }
     if (isOver()) {
-      // Always to the same place: at the top, where both fit. The browser knows best where that is.
-      field.parentElement!.scrollIntoView({ block: 'start' });
+      // Always to the same place: at the top, with its label, where both fit.
+      toTop(field.labels?.[0] ?? field.parentElement!);
       return;
     }
     const top = (document.querySelector('[data-bar]')?.getBoundingClientRect().bottom ?? 0) + 6;

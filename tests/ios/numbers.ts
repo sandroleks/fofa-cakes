@@ -1,6 +1,6 @@
-// What Safari says, on the screen and in node_modules/.numbers.log. `?hud=0` hides it on the screen.
-import { VARIANTS, variant } from './seen';
+export {};
 
+// What Safari says, on the screen and in node_modules/.numbers.log. `?hud=0` hides it on the screen.
 const asked = new URLSearchParams(location.search).get('hud');
 if (asked) localStorage.setItem('hud', asked);
 
@@ -23,7 +23,7 @@ function numbers() {
     panel: place(panel), panelScroll: panel ? round(panel.scrollTop) : null, bodyScroll: round(panel?.querySelector('[data-body]')?.scrollTop ?? 0), dialogScroll: round(dialog?.scrollTop ?? 0),
     title: place(panel?.querySelector('h2')), label: place(field?.labels?.[0]), field: place(field), save: place(save),
     bar: place(document.querySelector('[data-bar]')),
-    over: [...document.querySelectorAll('[data-over], [data-page], [data-still]')].map((one) => one.localName).join(' '),
+    over: [...document.querySelectorAll('[data-over]')].map((one) => one.localName).join(' '),
   };
 }
 
@@ -42,8 +42,8 @@ function look() {
   const text = JSON.stringify(now);
   if (text !== before || events.length > 0) {
     before = text;
-    void fetch('/numbers', { method: 'POST', body: JSON.stringify({ at: Math.round(performance.now() - start), variant, standalone: (navigator as { standalone?: boolean }).standalone ?? null, path: location.pathname, events: events.splice(0), ...now }) }).catch(() => {});
-    box.textContent = [`panel=${variant} (${VARIANTS.join(' ')})`, ...Object.entries(now).map(([name, value]) => `${name} ${Array.isArray(value) ? value.join('…') : value}`)].join('\n');
+    void fetch('/numbers', { method: 'POST', body: JSON.stringify({ at: Math.round(performance.now() - start), standalone: (navigator as { standalone?: boolean }).standalone ?? null, path: location.pathname, events: events.splice(0), ...now }) }).catch(() => {});
+    box.textContent = [...Object.entries(now).map(([name, value]) => `${name} ${Array.isArray(value) ? value.join('…') : value}`)].join('\n');
   }
   if (localStorage.getItem('hud') !== '0') {
     if (!box.isConnected) document.body.append(box);
@@ -62,5 +62,6 @@ window.visualViewport!.addEventListener('resize', note('view resize'));
 window.visualViewport!.addEventListener('scroll', note('view scroll'));
 window.addEventListener('resize', note('resize'));
 window.addEventListener('scroll', note('scroll'));
+window.addEventListener('error', ({ message }) => { events.push(`ERROR ${message}`); });
 document.addEventListener('focusin', note('focusin'));
 document.addEventListener('focusout', note('focusout'));

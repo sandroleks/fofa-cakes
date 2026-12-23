@@ -104,6 +104,7 @@ export function Page({ title, back: arrow, cancel, onCancel, actions, pink, main
         {edge && edge !== true && <div className={`${styles.column} ${styles.edge}`}>{edge}</div>}
         <div className={[styles.column, styles.content, edge === true && styles.over].filter(Boolean).join(' ')}>{children}</div>
       </main>
+      <div data-foot />
     </>
   );
 }
