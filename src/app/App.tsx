@@ -33,9 +33,10 @@ import status from './Status.module.css';
 /** `probe` and `timing` are for the browser tests' page. */
 export function App({ probe, timing }: { probe?: ReactNode; timing?: Timing }) {
   const asked = useWho();
-  const { asking, tooOld } = useOldest();
+  const { asking, late, tooOld, again } = useOldest();
   // As long as it isn't known whether this version may save: her cakes from this phone, and nothing sent.
-  const who = useMemo(() => (asking && asked.kind === 'signed-in' ? { ...asked, kind: 'checking' as const, late: false } : asked), [asking, asked]);
+  const who = useMemo(() => (asking && asked.kind === 'signed-in'
+    ? { ...asked, kind: 'checking' as const, late, recheck: async () => again() } : asked), [asking, late, asked, again]);
   const [signInError] = useState(hasSignInError);
 
   useEffect(() => {

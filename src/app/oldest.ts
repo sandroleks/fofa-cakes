@@ -2,63 +2,106 @@
 // app, and the database may have changed since. The server says which version is the oldest that still
 // works, in a small file that nobody keeps (public/oldest.json).
 //
-// Until it has answered, nothing is sent; she sees her cakes and can type meanwhile. Without an answer,
-// as without a connection, nothing is blocked. Nor is a page that has just come from the network: there
-// is nothing newer, so the number is a mistake, and she would never get out of it. (The build refuses
-// such a number, see vite.config.ts.)
-import { useEffect, useState } from 'react';
+// Until the server has said yes, nothing is sent, however slow or broken the connection is. She sees her
+// cakes and can type meanwhile; it waits on the phone like anything she does without a connection.
+//
+// A number above this version isn't enough to stop her. It may be a mistake, and then she would never
+// get out of it. So this version is too old only if the server's page is another one than the page that
+// is running: then there is something to update to.
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { VERSION } from './version';
 
-/** How long the answer is waited for, in ms. */
-const WAIT = 3000;
-/** When she comes back to Fofa after this long, it asks again, in ms. */
-const AGAIN = 60 * 1000;
+/** After this long without an answer the app says that it can't be reached, in ms. */
+const LATE = 5000;
+/** An answer that takes longer than this doesn't come any more, in ms. */
+const LIMIT = 10_000;
+/** Then it asks again, after this pause, in ms. */
+const AGAIN = 10_000;
+/** When she comes back to Fofa after this long, it asks once more, in ms. */
+const BACK = 60 * 1000;
 
 declare global {
   interface Window {
     /** Asked for in index.html, beside the app itself. */
-    oldest?: Promise<unknown>;
-    /** This page came from the network, not from the copy on the phone (index.html). */
-    fromNetwork?: boolean;
+    oldest?: Promise<Response | undefined>;
   }
 }
 
-const ask = () => fetch('/oldest.json', { cache: 'no-store' }).then((answer): unknown => answer.json()).catch(() => null);
-const numberIn = (answer: unknown) =>
-  (typeof answer === 'object' && answer !== null && 'oldest' in answer ? Number(answer.oldest) || 0 : 0);
+/** Undefined when there was no answer, or none that comes from Fofa's server. */
+type Verdict = 'fine' | 'too old' | undefined;
 
-/** `asking`: not known yet, so nothing may be sent. */
-export function useOldest(): { asking: boolean; tooOld: boolean } {
-  const [state, setState] = useState({ asking: true, tooOld: false });
+const get = (path: string) => fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(LIMIT) }).catch(() => undefined);
+const isFofa = (page: string) => page.includes('id="root"');
+
+async function ask(asked: Promise<Response | undefined>): Promise<Verdict> {
+  const answer = await Promise.race([asked, new Promise<undefined>((resolve) => { window.setTimeout(resolve, LIMIT); })]);
+  const text = await answer?.text().catch(() => undefined);
+  if (!answer || text === undefined) return undefined;
+  // No such file: the server gives the start page for an address it doesn't know.
+  if (answer.status === 404 || (answer.ok && isFofa(text))) return 'fine';
+  if (!answer.ok) return undefined;
+  let oldest: number;
+  try {
+    oldest = Number((JSON.parse(text) as { oldest?: unknown }).oldest);
+  } catch {
+    return undefined; // the sign-in page of a hotel
+  }
+  if (!(oldest > VERSION)) return 'fine';
+  const newest = await get('/index.html');
+  const page = newest?.ok ? await newest.text().catch(() => '') : '';
+  if (!isFofa(page)) return undefined;
+  const script = document.querySelector<HTMLScriptElement>('script[type=module][src]');
+  return script && page.includes(`"${new URL(script.src).pathname}"`) ? 'fine' : 'too old';
+}
+
+export interface Oldest {
+  /** The server hasn't said yes yet, so nothing may be sent. */
+  asking: boolean;
+  /** It has been asked for so long that she should know. */
+  late: boolean;
+  tooOld: boolean;
+  /** She doesn't want to wait for the next try. */
+  again(): void;
+}
+
+export function useOldest(): Oldest {
+  const [state, setState] = useState({ asking: true, late: false, tooOld: false });
+  const look = useRef<(first?: Promise<Response | undefined>) => void>(() => {});
   useEffect(() => {
-    let asked = 0;
-    let limit = VERSION;
-    let isFirst = true;
-    const look = (answer: Promise<unknown>) => {
-      asked = Date.now();
-      setState((old) => (old.asking ? old : { ...old, asking: true }));
-      const settle = () => setState((old) => (old.asking ? { ...old, asking: false } : old));
-      const timer = window.setTimeout(settle, WAIT);
-      // Also when it comes late.
-      void answer.then((found) => {
-        window.clearTimeout(timer);
-        const oldest = numberIn(found);
-        if (isFirst && window.fromNetwork) limit = Math.max(limit, oldest);
-        isFirst = false;
-        if (oldest > limit) setState({ asking: false, tooOld: true });
-        else settle();
-      });
+    let turn = 0;
+    let since = 0;
+    let timer: number | undefined;
+    look.current = async (first) => {
+      const mine = ++turn;
+      since = Date.now();
+      window.clearTimeout(timer);
+      setState((old) => ({ ...old, asking: true }));
+      timer = window.setTimeout(() => setState((old) => ({ ...old, late: true })), LATE);
+      const verdict = await ask(first ?? get('/oldest.json'));
+      if (mine !== turn) return;
+      window.clearTimeout(timer);
+      if (verdict) setState({ asking: false, late: false, tooOld: verdict === 'too old' });
+      else {
+        setState((old) => ({ ...old, late: true }));
+        timer = window.setTimeout(() => look.current(), AGAIN);
+      }
     };
-    look(window.oldest ?? ask());
-    const back = () => { if (document.visibilityState === 'visible' && Date.now() - asked > AGAIN) look(ask()); };
+    look.current(window.oldest);
+    const back = () => { if (document.visibilityState === 'visible' && Date.now() - since > BACK) look.current(); };
     // What she did without a connection goes out now, however long that was.
-    const online = () => look(ask());
+    const online = () => {
+      setState((old) => ({ ...old, late: false })); // it may well work now
+      look.current();
+    };
     document.addEventListener('visibilitychange', back);
     window.addEventListener('online', online);
     return () => {
+      turn += 1;
+      window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', back);
       window.removeEventListener('online', online);
     };
   }, []);
-  return state;
+  const again = useCallback(() => look.current(), []);
+  return { ...state, again };
 }

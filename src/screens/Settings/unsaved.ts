@@ -1,8 +1,8 @@
 // What she typed in Settings and hasn't saved. Undo brings it back after she left it, also from another
 // screen. When the page itself went away, it is there again as soon as she opens Settings.
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { dropSettingsForm, keepSettingsForm, readSettingsForms, type KeptSettings } from '../../data/settingsForms';
-import { useAccount } from '../../data/store';
+import { dropSettingsForm, isStored, keepSettingsForm, readSettingsForms, type KeptSettings } from '../../data/settingsForms';
+import { useAccount, useWorkspace } from '../../data/store';
 import { navigate } from '../../ui/history';
 
 /** Kept here until the form it belongs to takes it. */
@@ -38,13 +38,16 @@ type Typed = Pick<KeptSettings, 'values' | 'from'>;
 /** `take` gets what was in the form when the page went away, unless she has begun anew meanwhile. */
 export function useFoundAgain(form: 'rate' | 'costs', take: (typed: Typed) => void): void {
   const { account } = useAccount();
-  const latest = useRef(take);
-  useEffect(() => { latest.current = take; });
+  const { settings } = useWorkspace();
+  const latest = useRef({ take, settings });
+  useEffect(() => { latest.current = { take, settings }; });
   useEffect(() => {
     let left = false;
     void readSettingsForms(account.id).then((all) => {
       const kept = all.find((one) => one.form === form);
-      if (kept && !left) latest.current(kept);
+      if (!kept || left) return;
+      if (isStored(kept, latest.current.settings)) void dropSettingsForm(account.id, form);
+      else latest.current.take(kept);
     });
     return () => { left = true; };
   }, [account.id, form]);
@@ -56,16 +59,18 @@ export function useFoundAgain(form: 'rate' | 'costs', take: (typed: Typed) => vo
  */
 export function useKeeping(form: 'rate' | 'costs', typed: Typed | null): () => void {
   const { account } = useAccount();
+  const { settings } = useWorkspace();
+  const unsaved = typed && !isStored(typed, settings) ? typed : null;
   const kept = useRef(false);
   const drop = () => {
     if (kept.current) void dropSettingsForm(account.id, form);
     kept.current = false;
   };
   useEffect(() => {
-    if (typed) {
+    if (unsaved) {
       kept.current = true;
-      keepSettingsForm(account.id, { form, values: typed.values, from: typed.from });
+      keepSettingsForm(account.id, { form, values: unsaved.values, from: unsaved.from });
     } else drop();
-  }, [account.id, form, typed]);
+  }, [account.id, form, unsaved]);
   return drop;
 }

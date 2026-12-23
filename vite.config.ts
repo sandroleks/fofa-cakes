@@ -24,7 +24,7 @@ export default defineConfig({
           // Said below.
         }
         if (Number.isInteger(oldest) && Number(oldest) >= 1 && Number(oldest) <= version) return;
-        throw new Error(`public/oldest.json must hold a whole number from 1 to ${version}, the VERSION in src/app/version.ts. Anything higher asks everyone for an update that doesn’t exist.`);
+        throw new Error(`public/oldest.json must hold a whole number from 1 to ${version}, the VERSION in src/app/version.ts. Anything higher asks for an update that doesn’t exist.`);
       },
     },
     VitePWA({

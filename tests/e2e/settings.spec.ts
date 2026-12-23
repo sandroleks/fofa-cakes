@@ -360,10 +360,21 @@ test.describe('her usual costs', () => {
     await seed(client, 'sample');
     await page.goto('/');
     await button(page, 'Settings').tap();
+    await expect(main(page)).toContainText('It changes the cost of every cake.');
     await rate(page).fill('14');
+    await expect(main(page).getByText('Not saved yet')).toHaveCount(0);
     await page.reload();
     await expect(rate(page)).toHaveValue('14,00');
+    // Under the field, in the quiet colour, until it is saved or as it was.
+    const line = main(page).getByText('Not saved yet', { exact: true });
+    await expect(line).toBeVisible();
+    await expect(rate(page)).toHaveAccessibleDescription(/Not saved yet$/);
+    await expect(line).toHaveCSS('color', 'rgb(112, 74, 89)');
+    await rate(page).fill('12');
+    await expect(line).toHaveCount(0);
+    await rate(page).fill('14');
     await button(page, 'Save').tap();
+    await expect(line).toHaveCount(0);
     await expect.poll(async () => (await settingsOf(client)).hourlyRate).toBe(14);
     await settle(page);
     await button(page, 'Done').tap();
@@ -410,6 +421,35 @@ test.describe('her usual costs', () => {
     } finally {
       await second.kill();
     }
+  });
+
+  test('what is stored by now doesn’t come back, nor is it asked about', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await page.goto('/settings');
+    await rate(page).fill('14');
+    await costsRow(page).tap();
+    await costs(page).getByLabel('Delivery').fill('4');
+    await expect.poll(() => inDatabase(page, 'fofa-settings-forms', 'forms')).toMatch(/"hourlyRate":14.*"delivery":4|"delivery":4.*"hourlyRate":14/);
+    // Another device sets the same, while Fofa is closed here.
+    await page.goto('about:blank');
+    const { error } = await client.from('settings').update({ hourly_rate: 14, delivery: 4 }).gte('hourly_rate', 0);
+    expect(error).toBeNull();
+    await page.goto('/');
+    await expect(main(page)).toContainText(CAKE);
+    await page.waitForTimeout(800); // what she has stored now is on this phone
+    await button(page, 'Settings').tap();
+    await expect(rate(page)).toHaveValue('14,00');
+    await page.waitForTimeout(500);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    // And later, when it has changed once more, the old value stays away.
+    await client.from('settings').update({ hourly_rate: 16, delivery: 6 }).gte('hourly_rate', 0);
+    await page.reload();
+    await expect(rate(page)).toHaveValue('16,00');
+    await page.waitForTimeout(500);
+    await expect(rate(page)).toHaveValue('16,00');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await button(page, 'Sign out').tap();
+    await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
   });
 
   test('signing out names a rate she is typing, and leaves nothing of it', async ({ her: { page, client } }) => {

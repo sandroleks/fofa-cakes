@@ -30,12 +30,19 @@ export function useRate(saveButton: RefObject<HTMLButtonElement | null>) {
   const [shown, setShown] = useState(false);
   const [resets, setResets] = useState(0);
   const [changed, setChanged] = useState<{ effects: Effects<ShownCake>; undo: () => void } | null>(null);
-  useBroughtBack<Typed>('rate', setTyped);
-  useFoundAgain('rate', ({ values, from }) => setTyped((old) => old ?? { rate: values.hourlyRate ?? null, from }));
+  /** What is in the field came back, so it says that it isn't saved. */
+  const [cameBack, setCameBack] = useState(false);
+  const takeBack = (back: Typed) => {
+    setTyped(back);
+    setCameBack(true);
+  };
+  useBroughtBack<Typed>('rate', takeBack);
+  useFoundAgain('rate', ({ values, from }) => { if (!typed) takeBack({ rate: values.hourlyRate ?? null, from }); });
 
   // Until she types, the field follows what is stored, also when another device changes it.
   const value = typed ? typed.rate : settings.hourlyRate;
   const dirty = value !== settings.hourlyRate;
+  if (cameBack && !dirty) setCameBack(false);
 
   const giveUp = useKeeping('rate', useMemo(() => (typed && dirty ? { values: { hourlyRate: typed.rate }, from: typed.from } : null), [typed, dirty]));
 
@@ -81,6 +88,7 @@ export function useRate(saveButton: RefObject<HTMLButtonElement | null>) {
       ref: field, value, resetKey: resets,
       // She can always finish what she began.
       readOnly: !canSave && notice !== null && !dirty,
+      hint: cameBack ? 'Not saved yet' : 'It changes the cost of every cake.',
       error: shown && !isCost(value) && 'Enter a rate like 12,00.',
       // The list of new prices opens under the same press of Enter, which must not close it again.
       onKeyDown: onlyHere,
@@ -99,7 +107,7 @@ export function HourlyRate({ rate: { field, submit, changed, closeChanges } }: {
       <NumberField
         {...field}
         label="Your hourly rate" format="price" big unit="€" enterKeyHint="done" maxLength={10}
-        hint="It changes the cost of every cake." onEnter={submit}
+        onEnter={submit}
       />
       {changed && (
         <PriceChanges

@@ -32,8 +32,6 @@
         var NOTE = 'fofa-fresh';
         var asking = false;
         var url = new URL(location.href);
-        // Just now, and not from the copy: there is nothing newer (src/app/oldest.ts).
-        window.fromNetwork = url.searchParams.has('fresh') || !(navigator.serviceWorker && navigator.serviceWorker.controller);
         if (url.searchParams.has('fresh')) {
           url.searchParams.delete('fresh');
           history.replaceState(history.state, '', url);
@@ -117,7 +115,7 @@
         // Nothing arrives at all. If it still does, the app takes the place of these words.
         setTimeout(function () { if (document.querySelector('[data-start]') && !asking) couldNotStart(); }, 20000);
         // See src/app/oldest.ts. Asked here, so that nothing waits for it later.
-        window.oldest = fetch('/oldest.json', { cache: 'no-store' }).then(function (answer) { return answer.json(); }).catch(function () {});
+        window.oldest = fetch('/oldest.json', { cache: 'no-store' }).catch(function () {});
       })();
     </script>
   </head>

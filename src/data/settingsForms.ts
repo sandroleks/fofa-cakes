@@ -21,6 +21,10 @@ const isKept = (value: unknown): value is KeptSettings => isObject(value) && (va
   && isSettings(value.from) && typeof value.at === 'string';
 const place = keptTwice<KeptSettings>('fofa-settings-forms', 'forms', isKept, ({ at }) => at);
 
+/** Whether it is what she has stored by now, from here or another device: then there is nothing to keep. */
+export const isStored = ({ values }: Pick<KeptSettings, 'values'>, settings: Settings): boolean =>
+  Object.entries(values).every(([name, value]) => value === settings[name as keyof Settings]);
+
 /** Safe from the moment of the call. */
 export function keepSettingsForm(accountId: string, kept: Omit<KeptSettings, 'at'>): void {
   void place.put(accountId, kept.form, { ...kept, at: now() }).later;

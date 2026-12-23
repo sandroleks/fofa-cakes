@@ -4,8 +4,10 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { ownBrowser } from './browser';
 import { kept, onDevice } from './device';
+import type { Site } from './server';
 import { needsChromium, seed, sessionOf } from './session';
 import {
   addCakes, BROKEN, button, CAKE, card, checkPage, copied, copies, expect, heading, isNew, look, price, priceOf, ready, release, tab, test, visit, type MySite,
@@ -557,20 +559,80 @@ test.describe('a version that is too old for the database', () => {
     await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: 'Lemon cake' })).toContainText('Unsaved changes');
   });
 
-  test('is noticed when she comes back to Fofa, and a silent or strange answer holds nothing up', async ({ her: { page, client }, site }) => {
+  /** She has finished a price without a connection, and Fofa is closed. Another release has come, and the database with it. */
+  const comesBack = async (page: Page, client: SupabaseClient, site: MySite, context: BrowserContext, state: Site) => {
     await visit(page, client, site);
-    for (const strange of [{ silent: '/oldest' }, { missing: '/oldest' }, { error: '/oldest' }]) {
-      await site.set(strange);
+    await card(page).tap();
+    await price(page).fill('55');
+    await context.setOffline(true);
+    await price(page).press('Enter');
+    await expect.poll(() => onDevice(page)).toContain('"myPrice":55');
+    await page.goto('about:blank');
+    await site.set({ release: 'next', oldest: 50, ...state });
+    await context.setOffline(false);
+    await page.goto(site.url);
+  };
+
+  for (const [what, trouble] of [['hangs', { silent: '^/$' }], ['is out of order', { error: '^/$' }]] as const) {
+    test(`never saves, also when the server ${what} right after “Update”`, async ({ her: { page, client }, site, context }) => {
+      test.slow();
+      await comesBack(page, client, site, context, {});
+      await expect(page.getByRole('alert')).toContainText(TOO_OLD);
+      await site.set({ release: 'next', oldest: 50, ...trouble });
+      await button(page, 'Update').tap();
+      // The page hangs, so the worker helps out with the copy: the old version again.
+      await expect.poll(() => site.asked(), { timeout: 15_000 }).toContain('/');
+      await page.waitForTimeout(9000);
+      expect(await isNew(page)).toBe(false);
+      expect(await priceOf(client)).toBe(null);
+      await expect(page.getByRole('alert')).toContainText(TOO_OLD);
+      await site.set({ release: 'next', oldest: 50 });
+      await button(page, 'Update').tap();
+      await expect.poll(() => isNew(page).catch(() => false), { timeout: 15_000 }).toBe(true);
+      await expect.poll(() => priceOf(client), { timeout: 15_000 }).toBe(55);
+    });
+  }
+
+  for (const [what, trouble] of [
+    ['never comes', { silent: '/oldest' }], ['is an error', { error: '/oldest' }], ['is a hotel’s page', { hotel: '/oldest' }],
+    ['can’t be compared with the newest page', { error: '^/index' }],
+  ] as const) {
+    test(`never saves while the answer ${what}, and Fofa asks again by itself`, async ({ her: { page, client }, site, context }) => {
+      test.slow();
+      await comesBack(page, client, site, context, trouble);
+      // She can look, and type.
+      await expect(card(page)).toBeVisible();
+      await page.waitForTimeout(8000);
+      expect(await priceOf(client)).toBe(null);
+      await site.set({ release: 'next', oldest: 50 });
+      await expect(page.getByRole('alert').filter({ hasText: TOO_OLD })).toBeVisible({ timeout: 35_000 });
+      expect(await priceOf(client)).toBe(null);
+    });
+  }
+
+  test('a version that isn’t goes on saving as soon as the answer comes, and without that file at once', async ({ her: { page, client }, site }) => {
+    test.slow();
+    await visit(page, client, site);
+    for (const [trouble, sum] of [[{ missing: '/oldest' }, 48], [{ silent: '/oldest' }, 49]] as const) {
+      await site.set(trouble);
       await page.goto(site.url);
       await card(page).tap();
-      const next = await priceOf(client) === 48 ? 49 : 48;
-      await price(page).fill(String(next));
+      await price(page).fill(String(sum));
       await price(page).press('Enter');
-      await expect.poll(() => priceOf(client), { timeout: 8000 }).toBe(next);
+      if ('silent' in trouble) {
+        await page.waitForTimeout(2000);
+        expect(await priceOf(client)).toBe(48);
+        await site.set({});
+      }
+      await expect.poll(() => priceOf(client), { timeout: 35_000 }).toBe(sum);
       await expect(page.getByText(TOO_OLD)).toHaveCount(0);
     }
     expect(await page.evaluate(async () => (await Promise.all((await caches.keys()).map((name) => caches.match('/oldest.json', { cacheName: name })))).filter(Boolean))).toEqual([]);
-    await site.set({ oldest: 50 });
+  });
+
+  test('is noticed when she comes back to Fofa', async ({ her: { page, client }, site }) => {
+    await visit(page, client, site);
+    await site.set({ release: 'next', oldest: 50 });
     await page.evaluate(() => {
       const { now } = Date;
       Date.now = () => now() + 5 * 60 * 1000;
@@ -586,34 +648,36 @@ test.describe('a version that is too old for the database', () => {
     await context.setOffline(true);
     await price(page).press('Enter');
     await expect.poll(() => onDevice(page)).toContain('"myPrice":48');
-    await site.set({ oldest: 50 });
+    await site.set({ release: 'next', oldest: 50 });
     await context.setOffline(false);
     await expect(page.getByRole('alert').filter({ hasText: TOO_OLD })).toBeVisible();
     await page.waitForTimeout(1500);
     expect(await priceOf(client)).toBe(null);
   });
 
-  test('a number that is too high by mistake locks nobody out', async ({ her: { page, client }, site }) => {
-    // The first visit comes from the network: there is nothing newer.
+  test('a number that is too high by mistake locks nobody out: there is nothing newer', async ({ her: { page, client }, site }) => {
     await seed(client, 'sample');
     await site.set({ oldest: 5000 });
-    await page.goto(site.url);
-    await expect(card(page)).toBeVisible();
-    await page.waitForTimeout(500);
-    await expect(page.getByText(TOO_OLD)).toHaveCount(0);
-    await copied(page);
-    // A start from the copy can't know that, so it asks for the update once.
+    // From the network, and then from the copy.
+    for (const sum of [48, 49]) {
+      await page.goto(site.url);
+      await card(page).tap();
+      await price(page).fill(String(sum));
+      await price(page).press('Enter');
+      await expect.poll(() => priceOf(client), { timeout: 8000 }).toBe(sum);
+      await expect(page.getByText(TOO_OLD)).toHaveCount(0);
+      await copied(page);
+    }
+    // An older copy asks for the update, and then goes on.
+    await site.set({ release: 'next', oldest: 5000 });
     await page.goto(site.url);
     await expect(page.getByRole('alert')).toContainText(TOO_OLD);
     await button(page, 'Update').tap();
+    await expect.poll(() => isNew(page).catch(() => false)).toBe(true);
     await card(page).tap();
-    await price(page).fill('48');
+    await price(page).fill('50');
     await price(page).press('Enter');
-    await expect.poll(() => priceOf(client), { timeout: 8000 }).toBe(48);
-    // A number that rises meanwhile is another matter.
-    await site.set({ oldest: 5001 });
-    await page.evaluate(() => { window.dispatchEvent(new Event('online')); });
-    await expect(page.getByRole('alert').filter({ hasText: TOO_OLD })).toBeVisible();
+    await expect.poll(() => priceOf(client), { timeout: 8000 }).toBe(50);
   });
 
   test('a number that is too high never gets out: the build refuses it', async ({}, info) => {
