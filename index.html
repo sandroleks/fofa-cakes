@@ -40,7 +40,7 @@
             return Date.now(); // no way to count: only she tries again
           }
         }
-        function say(text) {
+        function say(text, tryAgain) {
           var root = document.getElementById('root');
           if (!root) return;
           root.innerHTML = '<div data-start role="alert"><p></p><button type="button">Try again</button></div>';
@@ -48,47 +48,73 @@
           var button = root.querySelector('button');
           button.onclick = function () {
             button.disabled = true;
-            window.startFresh().then(function () { button.disabled = false; });
+            tryAgain().then(function () { button.disabled = false; });
           };
         }
-        // The app from the network, past the copy on the phone (sw.ts knows this mark). Without a
+        function wait(time) { return new Promise(function (resolve) { setTimeout(resolve, time); }); }
+        // From the server, whatever this phone has kept of it. The browser then keeps the new one. The mark is for sw.ts.
+        function renew(path) {
+          return fetch(path, { cache: 'reload', headers: { 'x-fofa-renew': '1' } }).then(function (answer) {
+            if (!answer.ok) throw new Error(path);
+            return answer.text();
+          });
+        }
+        function names(text, files) { return Array.from(new Set(text.match(files) || [])); }
+        // The app from the network, past the copy on the phone (sw.ts knows this mark), with every file
+        // it starts with asked for anew: one of them may be damaged. `all`: those of the screens, too.
+        // The copy goes only once the rest is there, and is made again after the start. Without a
         // connection nothing happens: the promise says false, and what is on the screen stays.
-        window.startFresh = function () {
-          return fetch('/index.html', { cache: 'no-store' }).then(function (answer) { return answer.ok ? answer.text() : ''; })
-            .then(function (text) {
-              if (text.indexOf('id="root"') < 0) return false; // the sign-in page of a hotel, for example
+        window.startFresh = function (all) {
+          return renew('/index.html').then(function (page) {
+            if (page.indexOf('id="root"') < 0) return false; // the sign-in page of a hotel, for example
+            return Promise.all(names(page, /\/assets\/[^"']+/g).map(renew)).then(function (files) {
+              if (!all) return;
+              var others = names(files.join(' '), /assets\/[\w-]+\.(js|css)/g).map(function (name) {
+                return renew('/' + name).catch(function () {});
+              });
+              return Promise.race([Promise.all(others), wait(15000)]);
+            }).then(function () {
+              if (!window.caches) return;
+              return Promise.race([wait(3000), caches.keys().then(function (copies) {
+                return Promise.all(copies.map(function (name) { return name.indexOf('fofa-app-') === 0 && caches.delete(name); }));
+              }).catch(function () {})]);
+            }).then(function () {
               note(Date.now());
               var fresh = new URL(location.href);
               fresh.searchParams.set('fresh', '1');
               history.replaceState(history.state, '', fresh);
               location.reload();
               return new Promise(function () {});
-            })
-            .catch(function () { return false; });
+            });
+          }).catch(function () { return false; });
         };
+        function couldNotStart() {
+          say('Fofa couldn’t start. Check your connection and try again.', window.startFresh);
+        }
         function failed() {
           if (asking) return;
           asking = true;
-          var tell = function () { say('Fofa couldn’t start. Check your connection and try again.'); };
-          if (Date.now() - note() < 30000) return tell();
-          window.startFresh().then(tell);
+          if (Date.now() - note() < 30000) return couldNotStart();
+          window.startFresh().then(couldNotStart);
         }
         function look() {
           var root = document.getElementById('root');
           if (!root || asking) return;
           if (root.querySelector('[data-start]')) failed();
-          // It had started. What she typed is safe, but this page is over.
-          else if (!root.firstChild) say('Something went wrong. Try again.');
+          // It had started, so its files are good, also without a connection. What she typed is safe.
+          else if (!root.firstChild) say('Something went wrong. Try again.', function () { location.reload(); return wait(5000); });
         }
         window.addEventListener('error', function (event) {
           var from = event.target;
           var needed = from && (from.tagName === 'SCRIPT' || (from.tagName === 'LINK' && from.rel === 'stylesheet'));
           if (needed && document.querySelector('[data-start]')) failed();
           else if (needed && !document.getElementById('root')) document.addEventListener('DOMContentLoaded', failed);
-          else setTimeout(look, document.querySelector('[data-start]') ? 3000 : 100);
+          else setTimeout(look, document.querySelector('[data-start]') ? 500 : 100);
         }, true);
         // Nothing arrives at all. If it still does, the app takes the place of these words.
-        setTimeout(function () { if (document.querySelector('[data-start]') && !asking) say('Fofa couldn’t start. Check your connection and try again.'); }, 20000);
+        setTimeout(function () { if (document.querySelector('[data-start]') && !asking) couldNotStart(); }, 20000);
+        // See src/app/oldest.ts. Asked here, so that nothing waits for it later.
+        window.oldest = fetch('/oldest.json', { cache: 'no-store' }).then(function (answer) { return answer.json(); }).catch(function () {});
       })();
     </script>
   </head>

@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, Route, Switch, useLocation } from 'wouter';
 import { draftsFor } from '../data/drafts';
 import {
@@ -23,7 +23,8 @@ import { useUndoOffered } from '../ui/Toast';
 import { TopLine, useTopLinePlace } from '../ui/TopLine';
 import { useInField } from '../ui/typing';
 import styles from './App.module.css';
-import { keepCopy, returnToPlace, update, useNewVersion } from './newVersion';
+import { keepCopy, returnToPlace, started, update, useNewVersion } from './newVersion';
+import { useOldest } from './oldest';
 import { Cake, Deleted, EditCake, loadTheRest, Menu, Pantry, RestoreAgain, Settings } from './parts';
 import { takeReturn } from './returning';
 import { hasSignInError, removeSignInError } from './signInError';
@@ -31,13 +32,17 @@ import status from './Status.module.css';
 
 /** `probe` and `timing` are for the browser tests' page. */
 export function App({ probe, timing }: { probe?: ReactNode; timing?: Timing }) {
-  const who = useWho();
+  const asked = useWho();
+  const { asking, tooOld } = useOldest();
+  // As long as it isn't known whether this version may save: her cakes from this phone, and nothing sent.
+  const who = useMemo(() => (asking && asked.kind === 'signed-in' ? { ...asked, kind: 'checking' as const, late: false } : asked), [asking, asked]);
   const [signInError] = useState(hasSignInError);
 
   useEffect(() => {
     if (signInError) removeSignInError();
   }, [signInError]);
 
+  if (tooOld) return <TooOld />;
   if (who.kind === 'loading') return <Loading />;
   if (who.kind === 'signed-out') return <Welcome returnedError={signInError} />;
   return (
@@ -61,7 +66,34 @@ function Gate({ children }: { children: ReactNode }) {
   );
 }
 
-/** For a moment only the pink she comes from, so that no words flash by. */
+/** The database has changed since this version. What she typed stays on this phone, and is sent by the next one. */
+function TooOld() {
+  const [updating, setUpdating] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(started, []);
+  const goOn = async () => {
+    setUpdating(true);
+    setFailed(false);
+    if (window.startFresh) await window.startFresh();
+    else window.location.reload();
+    setUpdating(false);
+    setFailed(true);
+  };
+  return (
+    <Gate>
+      <div role="alert" className={styles.notice}>
+        <p>This Fofa is too old. Update to go on.</p>
+        {failed && <p className={styles.problem}>Couldn’t update. Check your connection and try again.</p>}
+      </div>
+      <Button full busy={updating && 'Updating…'} onClick={goOn}>Update</Button>
+    </Gate>
+  );
+}
+
+/**
+ * While her cakes are on their way for the first time. The placeholder in the shape of the page goes
+ * here (Placeholder.tsx). For a moment only the pink she comes from, so that nothing flashes by.
+ */
 function Loading({ children }: { children?: ReactNode }) {
   const slow = useAfter(true, 1000);
   return slow ? <Gate><p>Loading…</p>{children}</Gate> : <div className={styles.start} />;
@@ -75,11 +107,14 @@ function Welcome({ returnedError }: { returnedError: boolean }) {
 
 /** What the first screen didn't need: the other screens, and then the copy for starting without a connection. */
 function afterStart() {
+  started();
   void loadTheRest().then(keepCopy);
 }
 
 /** Signed in, with nothing of hers to show. */
 function NotYet({ view }: { view: Fallback }) {
+  // That there is nothing to show is also a start.
+  useEffect(() => { if (view !== 'loading') started(); }, [view]);
   if (view === 'loading') return <Loading><Who /></Loading>;
   return (
     <Gate>
@@ -167,6 +202,12 @@ function useOnce(on: boolean): [show: boolean, close: () => void] {
   }
   return [on && !done, () => setDone(true)];
 }
+
+/**
+ * Only for the last release at an address that Fofa leaves: an installed app keeps starting from its
+ * copy, so sending the address on isn't enough. It comes after everything about unsaved changes.
+ */
+const MOVED_TO: string | undefined = import.meta.env.VITE_MOVED_TO;
 
 /** The screens that only show: whatever she types has a screen or a panel of its own. */
 const LISTS = ['/', '/pantry', '/menu'];
@@ -355,6 +396,13 @@ function useNotice(connection: 'offline' | 'unreachable' | null): Notice | null 
     };
   }
   if (saving) return { line: 'Saving…', title: 'Saving…', text: <p>Saving…</p>, more: <p>Your change to {listed.format(names)} is on its way.</p> };
+  if (MOVED_TO && calm) {
+    return {
+      line: 'Fofa has moved', title: 'Fofa has moved',
+      text: <p>Fofa has moved. Go on at its new address.</p>,
+      buttons: () => <Button kind="outline" onClick={() => window.location.assign(MOVED_TO)}>Open</Button>,
+    };
+  }
   if (newVersion && calm) {
     return {
       line: 'A new version is ready', title: 'A new version is ready',

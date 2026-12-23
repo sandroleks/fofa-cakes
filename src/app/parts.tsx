@@ -21,16 +21,20 @@ function part<Props extends object>(load: () => Promise<ComponentType<Props>>, u
     throw error;
   });
   function Here(props: Props) {
-    const [state, setState] = useState<'coming' | 'there' | 'failed'>('coming');
+    const [state, setState] = useState<'coming' | 'slow' | 'there' | 'failed'>('coming');
     useEffect(() => {
       if (Screen) return;
       let left = false;
       get().then(() => { if (!left) setState('there'); }, () => { if (!left) setState('failed'); });
-      return () => { left = true; };
+      const slow = window.setTimeout(() => setState((now) => (now === 'coming' ? 'slow' : now)), 1000);
+      return () => {
+        left = true;
+        window.clearTimeout(slow);
+      };
     }, []);
     // Not `lazy`: that shows the header for a moment also when the screen is there already.
     if (Screen) return <Screen {...props} />;
-    return useHeader ? <Header use={useHeader} of={props}>{state === 'failed' && <Failed />}</Header> : null;
+    return useHeader ? <Header use={useHeader} of={props}>{state === 'failed' ? <Failed /> : state === 'slow' && <p>Loading…</p>}</Header> : null;
   }
   return Object.assign(Here, { load: get });
 }
@@ -45,8 +49,8 @@ function Failed() {
   const [trying, setTrying] = useState(false);
   const tryAgain = async () => {
     setTrying(true);
-    // A browser doesn't ask twice for the same file: the page has to be loaded again.
-    if (window.startFresh) await window.startFresh();
+    // A browser doesn't ask twice for the same file: the page has to be loaded again, and the file with it.
+    if (window.startFresh) await window.startFresh(true);
     else window.location.reload();
     setTrying(false);
   };
@@ -60,8 +64,8 @@ function Failed() {
 
 declare global {
   interface Window {
-    /** Loads the app from the network (index.html). False: there is no connection. */
-    startFresh?: () => Promise<boolean>;
+    /** Loads the app from the network (index.html), with `all` also its screens. False: there is no connection. */
+    startFresh?: (all?: boolean) => Promise<boolean>;
   }
 }
 
@@ -99,6 +103,7 @@ const idle = () => new Promise<void>((resolve) => {
 export async function loadTheRest(): Promise<void> {
   for (const { load } of [Cake, EditCake, Pantry, Menu, Settings, Deleted]) {
     await idle();
-    await load().catch(() => {});
+    // One that never answers doesn't hold up the others, nor the copy for starting without a connection.
+    await Promise.race([load().catch(() => {}), new Promise((resolve) => { window.setTimeout(resolve, 10_000); })]);
   }
 }

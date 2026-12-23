@@ -1,10 +1,17 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig } from 'vitest/config';
 
+/** Where this build goes. */
+let out = 'dist';
+
 export default defineConfig({
   plugins: [
     react(),
+    { name: 'where', configResolved: ({ root, build }) => { out = resolve(root, build.outDir); } },
     VitePWA({
       // The service worker is ours, and so is registering it: see src/app/sw.ts and newVersion.ts.
       strategies: 'injectManifest',
@@ -20,6 +27,12 @@ export default defineConfig({
         // format of a font: every phone that can run Fofa reads woff2.
         globPatterns: ['index.html', 'assets/*.{js,css,png,svg,woff2}'],
         globIgnores: ['**/*-{vietnamese,cyrillic-ext,greek,symbols2}-*'],
+        // So that the worker can tell a damaged file from the real one.
+        manifestTransforms: [(files) => ({
+          manifest: files.map((file) => ({
+            ...file, revision: createHash('sha256').update(readFileSync(join(out, file.url))).digest('hex'),
+          })),
+        })],
       },
       manifest: {
         id: '/', name: 'Fofa', short_name: 'Fofa', description: 'Cake costs and prices.', lang: 'en',

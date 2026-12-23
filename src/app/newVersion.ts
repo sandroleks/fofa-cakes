@@ -16,22 +16,44 @@ let ready = false;
 let updating = false;
 const listeners = new Set<() => void>();
 
-function found() {
-  ready = true;
+function offer(there: boolean) {
+  ready = there;
   listeners.forEach((listener) => listener());
+}
+
+/**
+ * Tells a worker that this page has started. It says whether this is its version: then a waiting one
+ * moves in without a word, because nothing changes for her. Undefined without an answer.
+ */
+function tell(worker: ServiceWorker): Promise<boolean | undefined> {
+  const script = document.querySelector<HTMLScriptElement>('script[type=module][src]');
+  if (!script) return Promise.resolve(undefined);
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = ({ data }) => resolve(data === true);
+    worker.postMessage({ started: new URL(script.src).pathname }, [port2]);
+    window.setTimeout(resolve, 5000);
+  });
+}
+
+/**
+ * As soon as anything of Fofa stands on the screen. Without this word the worker takes the start for
+ * one that failed, and after two of them it asks the network for another version (sw.ts).
+ */
+export function started(): void {
+  const worker = navigator.serviceWorker?.controller;
+  if (worker) void tell(worker);
 }
 
 /** Keeps a copy of this version on the phone, and looks for newer ones. */
 export async function keepCopy(): Promise<void> {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator) || registration) return;
   const { serviceWorker } = navigator;
-  // On a first visit there is nothing older to replace.
-  let had = serviceWorker.controller !== null;
   serviceWorker.addEventListener('controllerchange', () => {
     if (updating) window.location.reload();
-    // She updated in another tab. This one goes on as it is until she says so.
-    else if (had) found();
-    had = true;
+    // She updated in another tab: this one goes on as it is until she says so. Or it is this very
+    // version, as after a first visit.
+    else if (serviceWorker.controller) void tell(serviceWorker.controller).then((mine) => { if (mine !== undefined) offer(!mine); });
   });
   try {
     // Never from the browser's own store: it could be an old one.
@@ -39,14 +61,22 @@ export async function keepCopy(): Promise<void> {
   } catch {
     return; // Refused, or no connection. Fofa works from the network.
   }
-  // Once installed, Fofa asks that the phone never clears what she typed to make room. Android
-  // agrees without a word; elsewhere a browser might ask her, so not there.
+  // Once installed, Fofa asks that the phone never clears what she typed to make room. Android and
+  // the iPhone decide without a word; elsewhere a browser might ask her, so not there. If the phone
+  // says no there is nothing she could do: what she saves is in her account anyway.
   if (window.matchMedia('(display-mode: standalone)').matches) navigator.storage.persist().catch(() => {});
 
+  const arrived = async (worker: ServiceWorker) => {
+    const { controller } = serviceWorker;
+    if (!controller) return;
+    if (!(await tell(worker))) offer(worker.state === 'installed');
+    // The one in use clears away what nobody needs any more.
+    void tell(controller);
+  };
   const follow = (worker: ServiceWorker | null) => worker?.addEventListener('statechange', () => {
-    if (worker.state === 'installed' && serviceWorker.controller) found();
+    if (worker.state === 'installed') void arrived(worker);
   });
-  if (registration.waiting && serviceWorker.controller) found();
+  if (registration.waiting) void arrived(registration.waiting);
   follow(registration.installing);
   registration.addEventListener('updatefound', () => follow(registration!.installing));
 
