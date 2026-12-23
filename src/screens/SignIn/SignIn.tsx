@@ -47,7 +47,7 @@ export function SignIn({ returnedError }: { returnedError: boolean }) {
           <span>{opening ? 'Opening Google…' : 'Sign in with Google'}</span>
         </button>
         {problem && <p role="alert" className={styles.problem}>{problem}</p>}
-        <p className={styles.safe}>Your recipes and prices come with you to any phone.</p>
+        <p className={styles.warm}><span>You bake with love.</span> <span>Fofa does the maths.</span></p>
       </div>
     </main>
   );

@@ -630,7 +630,7 @@ test.describe('the sign-in page', () => {
     for (const width of [320, 360, 390, 440]) {
       await page.setViewportSize({ width, height: 800 });
       await page.goto('/');
-      for (const text of ['Know what your cakes are worth.', 'Your recipes and prices come with you to any phone.']) {
+      for (const text of ['Know what your cakes are worth.', 'You bake with love.', 'Fofa does the maths.']) {
         const line = page.getByText(text, { exact: true });
         await expect(line).toBeVisible();
         const lines = await line.evaluate((element) => {

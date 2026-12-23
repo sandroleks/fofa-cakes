@@ -30,7 +30,7 @@ test('the sign-in page fits without scrolling, passes the accessibility check, a
   await page.goto('/');
   const google = page.getByRole('button', { name: 'Sign in with Google' });
   await expect(google).toBeInViewport({ ratio: 1 });
-  await expect(page.getByText('Your recipes and prices come with you')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText('Fofa does the maths.')).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => [document.documentElement.scrollWidth <= innerWidth, document.documentElement.scrollHeight <= innerHeight])).toEqual([true, true]);
   expect((await google.boundingBox())!.height).toBeGreaterThanOrEqual(48);
   await page.waitForTimeout(800);
