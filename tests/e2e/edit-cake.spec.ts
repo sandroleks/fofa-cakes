@@ -254,7 +254,7 @@ test.describe('on every size', () => {
 
 test.describe('on a phone', () => {
   test.beforeEach(({}, info) => {
-    test.skip(info.project.name !== 'phone', 'behaviour, not layout');
+    test.skip(!['phone', 'iphone'].includes(info.project.name), 'behaviour, not layout');
   });
 
   test('something new goes into the pantry and the recipe without leaving', async ({ her: { page, client } }) => {
@@ -1335,8 +1335,10 @@ test.describe('on a phone', () => {
     expect((await loadWorkspace(client)).cakes.map(({ name }) => name)).toEqual([CAKE, 'Evening cake', 'Second cake']);
   });
 
-  test('on a small phone with the keyboard: the row she added, the search and four matches', async ({ her: { page, client } }) => {
-    await entering(page, client, [360, 640]);
+  test('on a small phone with the keyboard: the row she added, the search and four matches', async ({ her: { page, client } }, info) => {
+    // Safari's address needs some of an iPhone's screen.
+    const height = info.project.name === 'iphone' ? 380 : 340;
+    await entering(page, client, [360, height + 300]);
     await page.keyboard.type('a');
     await expect(options(page).nth(3)).toBeVisible();
     await expect.poll(async () => {
@@ -1344,7 +1346,7 @@ test.describe('on a phone', () => {
       const last = (await rows(page).last().boundingBox())!;
       const fourth = (await options(page).nth(3).boundingBox())!;
       const total = (await totals(page).boundingBox())!;
-      return [last.y >= bar.y + bar.height, fourth.y + fourth.height <= total.y, total.y + total.height <= 340];
+      return [last.y >= bar.y + bar.height, fourth.y + fourth.height <= total.y, total.y + total.height <= height];
     }).toEqual([true, true, true]);
     await expect(totals(page)).toContainText('Suggested price');
   });

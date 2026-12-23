@@ -10,7 +10,7 @@ import { DEFAULT_SETTINGS, type Ingredient, type ShownCake } from '../../src/dom
 import { inDatabase, killable } from './browser';
 import { api, cutOff, onDevice, reconnect, sessionFor } from './device';
 import type {} from './harness/main';
-import { expect, seed, test } from './session';
+import { expect, seed, needsChromium, test } from './session';
 
 const HARNESS = `http://localhost:${Number(process.env.E2E_PORT ?? 5174) + 10}`;
 const CAKE = 'Basque cheesecake';
@@ -109,6 +109,7 @@ test('a change shows at once, and a refused one goes back', async ({ her: { page
 test('a price and a tap on a switch straight after are both saved, on a slow phone', async ({ her: { page, client } }) => {
   await open(page, client, `?cake=${encodeURIComponent(CAKE)}`);
   const before = await stored(client);
+  needsChromium(page);
   const cpu = await page.context().newCDPSession(page);
   await cpu.send('Emulation.setCPUThrottlingRate', { rate: 6 });
   const gate = await hold(page, SAVE);
@@ -414,7 +415,7 @@ test('a request that hangs is given up on, and sent again', async ({ her: { page
   const cancelled = page.waitForEvent('requestfailed', (request) => request.url().includes('save_cake'));
   await change(page, { myPrice: 48 });
   expect(await outcome(page)).toBe('waiting');
-  expect((await cancelled).failure()?.errorText).toContain('ABORTED');
+  expect((await cancelled).failure()?.errorText).toMatch(/ABORTED|cancelled/);
   await expect(row(page)).toContainText('48');
   await page.getByRole('button', { name: 'Try now' }).click();
   await expect(notice(page, WAITING)).toHaveCount(0);
@@ -904,7 +905,7 @@ test.describe('a price', () => {
 
   test('on a phone that refuses all storage, typing says to keep Fofa open', async ({ her: { page, client } }) => {
     await page.addInitScript(() => {
-      indexedDB.open = () => { throw new Error('No storage here.'); };
+      IDBFactory.prototype.open = () => { throw new Error('No storage here.'); };
       const { setItem } = Storage.prototype;
       Storage.prototype.setItem = function (key, value) {
         if (key.startsWith('fofa-') && this === localStorage) throw new Error('No storage here.');
@@ -1056,7 +1057,7 @@ test('a waiting change is never sent as whoever signed in next', async ({ her: {
 test('when the phone refuses storage, it says to keep the app open', async ({ her: { page, client } }) => {
   await seed(client, 'sample');
   await page.addInitScript(() => {
-    indexedDB.open = () => { throw new Error('No storage here.'); };
+    IDBFactory.prototype.open = () => { throw new Error('No storage here.'); };
     const { setItem } = Storage.prototype;
     Storage.prototype.setItem = function (key, value) {
       if (key.startsWith('fofa-') && this === localStorage) throw new Error('No storage here.');

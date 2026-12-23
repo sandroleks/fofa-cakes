@@ -60,6 +60,14 @@ export const test = base.extend<{ her: Her }>({
 
 export { expect };
 
+/** Whatever moves has come to its place, such as a panel that rises. Before that nothing can be measured, or tapped at a place. */
+export const arrived = (page: Page) => page.evaluate(() => Promise.allSettled(document.getAnimations().map((animation) => animation.finished)));
+
+/** Skips a test in Safari's engine, which has no such tool for tests: fingers that move, a slow processor, the clipboard. */
+export function needsChromium(page: Page): void {
+  test.skip(page.context().browser()!.browserType().name() !== 'chromium', 'needs a tool that only Chromium has');
+}
+
 /** Fills her account with the old app's example data. */
 export async function seed(client: SupabaseClient, what: 'sample'): Promise<void> {
   if (what !== 'sample') throw new Error(`Unknown seed: ${what}`);

@@ -9,7 +9,7 @@ import { shownKeep } from '../../src/domain/price';
 import type { Ingredient } from '../../src/domain/types';
 import { inDatabase, killable } from './browser';
 import { kept } from './device';
-import { expect, seed, test } from './session';
+import { arrived, expect, seed, test } from './session';
 
 const CAKE = 'Basque cheesecake';
 const CHEESE = 'Cream cheese Philadelphia 300 g';
@@ -51,7 +51,7 @@ async function costWith(client: SupabaseClient, change: Partial<Ingredient>, nam
 async function checkPage(page: Page) {
   const widths = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
   expect(widths[0]).toBeLessThanOrEqual(widths[1]!);
-  await page.evaluate(() => Promise.allSettled(document.getAnimations().map((animation) => animation.finished)));
+  await arrived(page);
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(violations).toEqual([]);
 }
@@ -111,6 +111,8 @@ async function tapTwice(page: Page, x: number, y: number, pause = 120) {
   await page.touchscreen.tap(x, y);
 }
 async function middle(target: ReturnType<Page['locator']>): Promise<[number, number]> {
+  await target.waitFor();
+  await arrived(target.page());
   const { x, y, width, height } = (await target.boundingBox())!;
   return [x + width / 2, y + height / 2];
 }

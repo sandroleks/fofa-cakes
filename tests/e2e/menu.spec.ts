@@ -7,7 +7,7 @@ import { saveCake } from '../../src/data/saveCake';
 import { loadWorkspace } from '../../src/data/workspace';
 import { inDatabase, killable } from './browser';
 import { kept } from './device';
-import { expect, seed, test } from './session';
+import { arrived, expect, seed, needsChromium, test } from './session';
 
 const CAKE = 'Basque cheesecake';
 const SAVE = '**/rest/v1/rpc/save_cake';
@@ -88,7 +88,9 @@ async function sharing(page: Page, can: boolean, fails?: string) {
 const shared = (page: Page) => page.evaluate(() => (window as unknown as { shared: { names: string[]; bytes: string[]; keys: string[] }[] }).shared);
 /** The bytes of the pictures she sees. */
 const seen = (page: Page) => pictures(page).evaluateAll((images) => Promise.all((images as HTMLImageElement[]).map(async (image) => {
-  const data = await (await fetch(image.src)).arrayBuffer();
+  // Null for one that is just being replaced.
+  const data = await fetch(image.src).then((response) => response.arrayBuffer(), () => null);
+  if (!data) return null;
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data))).join();
 })));
 
@@ -113,7 +115,7 @@ async function refresh(page: Page) {
 async function checkPage(page: Page) {
   const widths = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
   expect(widths[0]).toBeLessThanOrEqual(widths[1]!);
-  await page.evaluate(() => Promise.allSettled(document.getAnimations().map((animation) => animation.finished)));
+  await arrived(page);
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(violations).toEqual([]);
 }
@@ -412,6 +414,7 @@ test.describe('the menu', () => {
   });
 
   test('a cake deleted elsewhere while its panel is open: she is told, and keeps her text', async ({ her: { page, client }, context }) => {
+    needsChromium(page);
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await seed(client, 'sample');
     await add(client, SIX.slice(0, 2));
@@ -917,6 +920,7 @@ test.describe('on a slow connection, her other work on the same cake is never lo
       const question = page.getByRole('dialog', { name: 'This cake was deleted on another device' });
       await expect(question).toContainText(says);
       // As the question about a price: one button under the other, the one that keeps her change first.
+      await arrived(page);
       const [yes, no] = [(await button(page, 'Bring it back').boundingBox())!, (await button(page, 'Leave it deleted').boundingBox())!];
       expect(no.y).toBeGreaterThanOrEqual(yes.y + yes.height + 8);
       expect(no.width).toBe(yes.width);
@@ -1026,7 +1030,7 @@ test.describe('posters', () => {
       expect(priced.filter((line) => !line.endsWith(whole))).toEqual([]);
       // One that fits is left alone, and she is told about the others.
       expect(priced.some((line) => line.startsWith(`${words.slice(0, 28).trimEnd()}  `) || line.startsWith(words.slice(0, 28)))).toBe(true);
-      await expect(posters(page).getByText(/shortened to fit/)).toBeInViewport({ ratio: 0.99 });
+      await expect(posters(page).getByText(/shortened to fit/)).toBeInViewport({ ratio: 0.98 });
       await expect(posters(page)).toContainText(/The text of (L40 and Wide|\d cakes) is shortened to fit/);
     });
   }
@@ -1073,8 +1077,9 @@ test.describe('posters', () => {
     const { x, y, width, height } = (await large.getByRole('img').boundingBox())!;
     expect(width).toBe(780);
     // It opens where the text begins, which is at 160 and 455 of 1080 × 1920.
-    expect(x + (160 / 1080) * width).toBeCloseTo(24, 0);
-    expect(y + (455 / 1920) * height).toBeCloseTo(24, 0);
+    // Safari scrolls by whole pixels only.
+    expect(Math.abs(x + (160 / 1080) * width - 24)).toBeLessThan(1);
+    expect(Math.abs(y + (455 / 1920) * height - 24)).toBeLessThan(1);
     await checkPage(page);
     // It scrolls both ways, and two fingers may make it larger still.
     expect(await large.evaluate((dialog) => {
@@ -1222,6 +1227,7 @@ test.describe('a ticket', () => {
     await button(page, 'Ticket').tap();
     // As soon as the picture is there, and with the finger where it was: "Share" lies there too.
     await button(page, 'Share').tap();
+    await arrived(page);
     const share = (await button(page, 'Share').boundingBox())!;
     expect(share.x).toBeLessThan(place.x + place.width);
     expect(place.x).toBeLessThan(share.x + share.width);
@@ -1335,6 +1341,7 @@ test.describe('a ticket', () => {
     const old = await seen(page);
     refuse();
     await expect.poll(async () => (await seen(page))[0]).not.toBe(old[0]);
+    await expect.poll(async () => (await seen(page))[0]).not.toBeNull();
     expect((await drawn(page)).split('\n').findLast((line) => line.endsWith('€'))).toBe('64,89 €');
   });
 

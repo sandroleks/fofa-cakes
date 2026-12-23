@@ -26,6 +26,9 @@
 
 .empty { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 440px; margin: 0 auto; text-align: center; }
 .stage { display: grid; place-items: center; align-self: stretch; margin: -8px -8px 12px; padding: 8px 0 18px; border-radius: 20px; background: var(--tint-pink); }
+/* Safari lets a drawing out of its place, as at very large text. */
+.stage { grid-template-columns: minmax(0, 1fr); }
+.stage svg { max-width: 100%; }
 .empty p { padding: 0 8px 8px; font-size: 18px; font-weight: 600; text-wrap: balance; }
 
 .still { padding: 20px 0 0; color: var(--muted); font-size: 16px; text-align: center; }

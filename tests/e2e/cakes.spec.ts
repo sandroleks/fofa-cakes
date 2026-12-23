@@ -436,13 +436,15 @@ test.describe('the price', () => {
     expect(count.saves).toBe(1);
   });
 
-  test('by keyboard, the focus stays on the chip she used', async ({ her: { page, client } }) => {
+  test('by keyboard, the focus stays on the chip she used', async ({ her: { page, client }, browserName }) => {
+    // Safari's Tab leaves out buttons, unless she holds Option (or has chosen otherwise).
+    const option = browserName === 'webkit' ? 'Alt+' : '';
     await open(page, client);
     await chip(page, '65 €').focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => price(client)).toBe(65);
     await expect(chip(page, '65 €')).toBeFocused();
-    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press(`${option}Shift+Tab`);
     await expect(chip(page, '64,89 €')).toBeFocused();
     await page.keyboard.press('Space');
     await expect.poll(() => price(client)).toBeNull();
