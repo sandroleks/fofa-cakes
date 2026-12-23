@@ -484,7 +484,7 @@ describe('a screen that takes the problem itself', () => {
     const { saver, answer, device, calls } = setup();
     saver.enter(screen);
     const conflict = async () => {
-      const result = saver.cake({ ...lemon, myPrice: 48 }, { screen, onProblem: () => {} });
+      const result = saver.cake({ ...lemon, name: 'Lemon tart' }, { screen, onProblem: () => {} });
       await settle();
       await answer(theirs(2));
       return await result as Extract<SaveProblem, { kind: 'changed-elsewhere' }>;
@@ -497,7 +497,7 @@ describe('a screen that takes the problem itself', () => {
     saver.setSending(false);
     await saver.keepMine(mine, other);
     // Answered, although it can't be sent yet: a restart must not ask again.
-    expect([...device.entries.values()]).toMatchObject([{ failed: undefined, change: { cake: { myPrice: 48, version: 2 } } }]);
+    expect([...device.entries.values()]).toMatchObject([{ failed: undefined, change: { cake: { name: 'Lemon tart', myPrice: 55, version: 2 } } }]);
     // And giving up never touches what is on its way.
     await saver.giveUp({ ...mine, after: [...device.entries.keys()][0]! });
     expect(device.entries.size).toBe(1);
@@ -1220,9 +1220,9 @@ describe('delete and Undo', () => {
 });
 
 describe('her version over theirs', () => {
-  it('is saved over the changed cake, and its draft goes', async () => {
+  it('is saved over the changed recipe, with their price, and its draft goes', async () => {
     const { saver, versions, answer, device } = setup();
-    const first = saver.cake({ ...lemon, myPrice: 48 });
+    const first = saver.cake({ ...lemon, name: 'Lemon tart' });
     await settle();
     await answer(theirs(7));
     const problem = await first as Extract<SaveProblem, { kind: 'changed-elsewhere' }>;
@@ -1231,29 +1231,8 @@ describe('her version over theirs', () => {
     expect(versions()).toEqual([1, 7]);
     expect(device.kept()).toHaveLength(1);
     await answer(saved(8));
-    await expect(result).resolves.toMatchObject({ kind: 'saved', cake: { myPrice: 48, version: 8 } });
+    await expect(result).resolves.toMatchObject({ kind: 'saved', cake: { name: 'Lemon tart', myPrice: 55, version: 8 } });
     expect(device.kept()).toEqual([]);
-  });
-
-  it('brings back a cake deleted elsewhere, and saves hers', async () => {
-    const { saver, shown, sent, versions, answer, last } = setup();
-    const result = saver.keepMine({ ...lemon, myPrice: 48 }, null);
-    expect(shown().myPrice).toBe(48);
-    await settle();
-    expect(last().change).toMatchObject({ type: 'restore', over: true });
-    await answer({ kind: 'saved', version: 3, cake: { ...lemon, version: 3 } });
-    expect(sent()).toEqual(['restore', 'cake']);
-    expect(versions()).toEqual([3]);
-    await answer(saved(4));
-    await expect(result).resolves.toMatchObject({ kind: 'saved', cake: { version: 4 } });
-  });
-
-  it('asks again when someone else brought it back first', async () => {
-    const { saver, versions, answer } = setup();
-    void saver.keepMine({ ...lemon, myPrice: 48 }, null);
-    await settle();
-    await answer({ kind: 'saved', cake: { ...lemon, version: 5, myPrice: 60 } });
-    expect(versions()).toEqual([1]);
   });
 });
 
@@ -2029,6 +2008,25 @@ describe('a cake that she deleted herself, or meant to', () => {
     await answer({ kind: 'saved', version: 3, cake: { ...lemon, version: 3 } });
     await answer(saved(4));
     expect(shown()).toMatchObject({ weightLabel: '1 kg', version: 4 });
+    expect(texts()).toEqual([]);
+  });
+
+  it('comes back with a price that was waiting, when the other device had deleted it too', async () => {
+    const { saver, shown, answer, texts, device } = asking();
+    void saver.price(shown(), 70);
+    void saver.menu(shown(), { weightLabel: '1 kg' });
+    void saver.remove('cakes', 'lemon');
+    await settle();
+    await answer(gone);
+    await answer(gone);
+    await answer();
+    expect(device.entries.size).toBe(0);
+    void saver.restore('cakes', 'lemon');
+    await settle();
+    await answer({ kind: 'saved', version: 4, cake: { ...lemon, version: 4 } });
+    await answer(saved(5));
+    await answer(saved(6));
+    expect(shown()).toMatchObject({ myPrice: 70, weightLabel: '1 kg', version: 6 });
     expect(texts()).toEqual([]);
   });
 

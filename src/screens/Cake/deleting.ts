@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { draftsFor, keepDraft, type Draft } from '../../data/drafts';
 import { useAccount, useSave, useWorkspace } from '../../data/store';
-import { sameCake } from '../../domain/recipe';
+import { now } from '../../data/twice';
 import type { ShownCake } from '../../domain/types';
 import { navigate, useBack } from '../../ui/history';
 import { useToast } from '../../ui/Toast';
 import { cameFrom } from '../EditCake/opening';
+import { comeBack, draftsBack, goneWith } from '../EditCake/unfinished';
 import { dropUnfinished } from '../EditCake/useDraft';
 
 /** Cakes whose page is on its way out. */
@@ -33,6 +34,7 @@ export function useDeleteCake(text: (cake: ShownCake) => ReactNode): (cake: Show
     let undone = false;
     let gone: Draft[] = [];
     leaving.add(id);
+    const at = now();
     const deleted = save.remove('cakes', id);
     // The list takes the place of this page, so that Back never leads to a cake that isn't there.
     if (cameFrom('/')) back();
@@ -44,7 +46,7 @@ export function useDeleteCake(text: (cake: ShownCake) => ReactNode): (cake: Show
       // The app says that it couldn't be deleted, in the place of this message.
       if (kind === 'refused') withdraw();
       if (kind !== 'saved' || undone) return;
-      const found = await draftsFor(account.id, id);
+      const found = goneWith(await draftsFor(account.id, id), at);
       if (undone) return;
       gone = found;
       for (const draft of found) {
@@ -58,17 +60,15 @@ export function useDeleteCake(text: (cake: ShownCake) => ReactNode): (cake: Show
       about: id,
       undo: () => {
         undone = true;
-        for (const { cake: unsaved, source, base } of gone) void keepDraft(account.id, unsaved, source, undefined, base);
+        const back = draftsFor(account.id, id).then((there) => {
+          gone = comeBack(gone, there);
+          for (const { cake: unsaved, source, base } of gone) void keepDraft(account.id, unsaved, source, undefined, base);
+        });
         void save.restore('cakes', id).then(async (restored) => {
+          await back;
           if (restored.kind !== 'saved' || !restored.cake || gone.length === 0) return;
-          // Deleting and restoring gave the cake a new version. Hers goes on from that one, or saving
-          // it would ask her about a change that nobody made.
-          const { version } = restored.cake;
-          const now = await draftsFor(account.id, id);
-          for (const { cake: unsaved, source, base } of gone) {
-            const untouched = now.some((draft) => draft.source === source && sameCake(draft.cake, unsaved));
-            if (!untouched || unsaved.version !== cake.version) continue;
-            void keepDraft(account.id, { ...unsaved, version }, source, undefined, base && { ...base, version });
+          for (const draft of draftsBack(gone, await draftsFor(account.id, id), cake, restored.cake)) {
+            void keepDraft(account.id, draft.cake, draft.source, undefined, draft.base);
           }
         });
       },

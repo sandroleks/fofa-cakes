@@ -250,11 +250,12 @@ describe('a waiting delete and Undo', () => {
   });
 });
 
-describe('her version of a cake deleted elsewhere', () => {
+describe('her price on a cake deleted elsewhere', () => {
   it('is brought back and saved, also when the connection fails in between', async () => {
     const { client, saver, cake, waits, again, now, texts } = await twoDevices();
     await remove(client, 'cakes', cake.id);
-    const problem = await saver.cake({ ...cake, myPrice: 48 });
+    saver.askPrices();
+    const problem = await saver.price(cake, 48);
     if (problem.kind !== 'changed-elsewhere') throw new Error(problem.kind);
     expect(problem.theirs).toBeNull();
     await waits('is not sent', () => saver.keepMine(problem.mine, problem.theirs));

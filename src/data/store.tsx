@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { costCake, type CakeCost, type CostInput } from '../domain/cost';
 import { samePrice } from '../domain/price';
+import { madeFrom } from '../domain/versions';
 import type { Cake, Ingredient, Settings, ShownCake } from '../domain/types';
 import { forget, remember, remembered, whoIsHere, type Account, type Who } from './account';
 import { cachePersister, closeCache, ownsCache, purgeCaches } from './cache';
@@ -390,7 +391,7 @@ function Loaded({ who, timing, fallback, children }: StoreProps) {
       // As she sees them: the suggested price may show the same as the one she typed.
       const [stored, hers] = [workspace.costOf(cake), workspace.costOf({ ...cake, myPrice: price })];
       const isSame = cake.myPrice === price || (stored.problems.length === 0 && samePrice(stored.price, hers.price));
-      if (isSame) void saver.giveUp({ ...cake, after: id });
+      if (isSame) void saver.giveUp(madeFrom(cake, id));
     }
   }, [failures, workspace, saver]);
 

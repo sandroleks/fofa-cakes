@@ -638,6 +638,32 @@ test.describe('on a phone', () => {
     expect(await stored(client, 'New name')).toMatchObject({ myPrice: 70 });
   });
 
+  test('a price she takes back while the recipe is open stays taken back, also when she saves twice on a bad line', async ({ her: { page, client } }) => {
+    await seed(client, 'sample');
+    await elsewhere(client, { myPrice: 65 });
+    await page.goto('/');
+    await page.getByRole('main').getByRole('link').filter({ hasText: CAKE }).click();
+    const price = page.getByLabel('What will you charge?');
+    await price.fill('70');
+    await price.press('Enter');
+    await expect.poll(async () => (await stored(client)).myPrice).toBe(70);
+    await page.getByRole('link', { name: 'Edit recipe' }).click();
+    await nameField(page).fill('First');
+    await undo(page).tap();
+    await expect.poll(async () => (await stored(client)).myPrice).toBe(65);
+
+    await page.route(SAVE, (route) => route.abort());
+    await save(page).tap();
+    await expect(button(page, 'Try again')).toBeVisible();
+    await nameField(page).fill('First and more');
+    await button(page, 'Try again').tap();
+    await expect(button(page, 'Try again')).toBeEnabled();
+    await page.unroute(SAVE);
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect.poll(async () => (await loadWorkspace(client)).cakes.map(({ name, myPrice }) => [name, myPrice])).toEqual([['First and more', 65]]);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
   test('a price from another device stays too, when she saves the recipe', async ({ her: { page, client } }) => {
     await openEdit(page, client);
     await nameField(page).fill('New name');

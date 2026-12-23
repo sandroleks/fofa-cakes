@@ -1,6 +1,7 @@
 // How changes relate: what a newer one contains, and what becomes of one when
 // another device changed the same. Nothing here knows about storage or sending.
 import type { Cake, ShownCake } from '../domain/types';
+import { madeFrom, onVersion } from '../domain/versions';
 import { clashing, hersOf, isFields, putOn, type CakeChange, type Fields, type MenuFields } from './fields';
 import { rowOf, type Change } from './layers';
 import type { Entry } from './outbox';
@@ -75,5 +76,5 @@ export function questionOf({ id, change, failed }: Entry): Question | undefined 
   if (!isFields(change) || failed?.kind !== 'changed-elsewhere') return undefined;
   const theirs = failed.theirs as Cake | null;
   const fields = hersOf(change);
-  return { id, mine: { ...(theirs ?? change.cake), ...fields, after: id }, theirs, fields, ...(failed.byHer && { byHer: true }) };
+  return { id, mine: madeFrom(onVersion(theirs ?? change.cake, fields), id), theirs, fields, ...(failed.byHer && { byHer: true }) };
 }

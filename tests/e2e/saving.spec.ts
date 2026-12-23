@@ -501,14 +501,13 @@ for (const [what, fields, otherPhone] of [
   });
 }
 
-test('her version of a cake deleted elsewhere can be kept', async ({ her: { page, client } }) => {
+test('her price on a cake deleted elsewhere can be kept', async ({ her: { page, client } }) => {
   await open(page, client);
   const { id } = await stored(client);
   await client.from('cakes').update({ deleted_at: new Date().toISOString() }).eq('id', id);
   const kinds = await page.evaluate(async (name) => {
     const { workspace, save } = window.fofa;
-    const mine = { ...workspace.cakes.find((cake) => cake.name === name)!, myPrice: 48 };
-    const first = await save.cake(mine);
+    const first = await save.price(workspace.cakes.find((cake) => cake.name === name)!, 48);
     if (first.kind !== 'changed-elsewhere') return [first.kind];
     return [first.kind, first.theirs, (await save.keepMine(first.mine, first.theirs)).kind];
   }, CAKE);

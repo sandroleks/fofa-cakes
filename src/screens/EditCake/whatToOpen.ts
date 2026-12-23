@@ -3,6 +3,7 @@
 import type { Draft } from '../../data/drafts';
 import { newCake } from '../../domain/recipe';
 import type { Settings, ShownCake } from '../../domain/types';
+import { madeFrom } from '../../domain/versions';
 import { isNewer, isOlder, onStored } from './editing';
 import type { Opening } from './opening';
 import { unfinishedOnly } from './unfinished';
@@ -87,7 +88,7 @@ export function goOnWith({ cake, source, base }: Draft, { cakes, drafts, setting
   const rest = { source, failed, unsaved: true, toSearch: cake.lines.length > 0 };
   const onto = stored && onStored(cake, base, stored);
   return onto
-    ? { ...rest, cake: failed ? { ...onto, after: failed } : onto, base: stored, began: stored }
+    ? { ...rest, cake: failed ? madeFrom(onto, failed) : onto, base: stored, began: stored }
     : { ...rest, cake, base: stored ?? newCake(cake.id, settings), began: base };
 }
 

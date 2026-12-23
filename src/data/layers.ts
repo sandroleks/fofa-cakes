@@ -1,6 +1,7 @@
 // What she can change, and how a change looks on top of the workspace.
 // Nothing here knows about React, storage or the network.
 import { bareCake, type Cake, type Ingredient, type Settings, type ShownCake } from '../domain/types';
+import { asStored } from '../domain/versions';
 import type { Result } from './changes';
 import type { Fields } from './fields';
 import type { Workspace } from './workspace';
@@ -111,7 +112,7 @@ export function confirm(workspace: Workspace, change: Change, at: string, result
     if (change.type === 'cake' && workspace.cakes.some((cake) => cake.id === change.cake.id && cake.version > version)) {
       return workspace;
     }
-    return lay(workspace, change, at, (cake) => ({ ...bareCake(cake), version }));
+    return lay(workspace, change, at, (cake) => asStored(cake, version));
   }
   const { theirs } = result;
   if (change.type === 'settings') return { ...workspace, settings: theirs as Settings };
