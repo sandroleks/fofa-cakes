@@ -8,6 +8,7 @@ import '../ui/base.css';
 import { useAppLocation } from '../ui/history';
 import { ToastProvider } from '../ui/Toast';
 import { App } from './App';
+import './install';
 import { loadFor } from './parts';
 
 loadFor(window.location.pathname);
