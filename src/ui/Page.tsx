@@ -72,7 +72,7 @@ export function Page({ title, back: arrow, cancel, onCancel, actions, pink, main
     <>
       {/* The top row stays. Once the big title has scrolled away it shows a small one. */}
       {hasBar && (
-        <div className={`${styles.bar} ${tone}`} data-bar data-collapsed={collapsed || undefined}
+        <div className={`${styles.bar} ${tone}`} data-bar data-head data-collapsed={collapsed || undefined}
           data-cover={cancel === undefined ? undefined : actions ? 'beside' : ''} data-width={wide ? 'wide' : 'column'}>
           <div className={`${styles.column} ${styles.row}`}>
             {back && <Back href={back} cancel={cancel !== undefined} onPress={onCancel} />}
@@ -87,7 +87,7 @@ export function Page({ title, back: arrow, cancel, onCancel, actions, pink, main
           </div>
         </div>
       )}
-      <header className={[styles.header, tone, hasBar && styles.below, edge && styles.edged].filter(Boolean).join(' ')}>
+      <header data-head className={[styles.header, tone, hasBar && styles.below, edge && styles.edged].filter(Boolean).join(' ')}>
         <div className={`${styles.column} ${styles.titleRow}`}>
           <h1 ref={heading} className={styles.title}>{title}</h1>
           {/* Keeps its room while the bar has the buttons, so nothing moves. */}

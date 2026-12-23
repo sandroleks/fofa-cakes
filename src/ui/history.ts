@@ -74,6 +74,17 @@ const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)'
 
 type Direction = 'forward' | 'back' | 'none';
 
+/** Tells the styles how high the head of the new screen is, and its colour: see `::view-transition` in base.css. */
+function noteHead() {
+  const { style } = document.documentElement;
+  const heads = [...document.querySelectorAll('[data-head]')].map((element) => {
+    const { backgroundColor, visibility } = getComputedStyle(element);
+    return { colour: backgroundColor, bottom: visibility === 'hidden' ? 0 : element.getBoundingClientRect().bottom };
+  }).filter(({ colour }) => colour !== 'rgba(0, 0, 0, 0)');
+  style.setProperty('--head', heads[0]?.colour ?? 'transparent');
+  style.setProperty('--head-height', `${Math.max(0, ...heads.map(({ bottom }) => bottom))}px`);
+}
+
 /** The movement between two screens that is on the glass now. */
 let moving: ViewTransition | null = null;
 // While it runs the browser gives no tap to the page. So a finger ends it: the new screen is there at
@@ -112,6 +123,7 @@ function draw(direction: Direction, { moved = false, again = false } = {}) {
       dropPictures();
       flushSync(show);
       window.scrollTo(0, top);
+      noteHead();
     });
     moving = transition;
     void transition.finished.finally(() => { if (moving === transition) moving = null; });

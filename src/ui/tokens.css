@@ -57,6 +57,13 @@
   --low: 0;               /* 1: little is left. See below. */
   --lowest: 0;
   --under: calc(var(--below) + var(--pill));
+  /*
+   * What lies behind the whole page: `--canvas` above it, the colour of the page's head, and from
+   * `--canvas-top` on `--canvas-rest`. See base.css. CoverPage and the sign-in page have others.
+   */
+  --canvas: var(--pink);
+  --canvas-top: 0px;
+  --canvas-rest: var(--ground);
   --side: 200px;          /* the navigation column from 1024 px */
   --column: 720px;        /* the widest a page's content gets */
   --wide: 960px;          /* the same for a page of cards */
