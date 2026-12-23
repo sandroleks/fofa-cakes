@@ -137,18 +137,39 @@ export function createCanvas(width: number, height: number) {
   return { canvas, ctx };
 }
 
+const unquoted = (name: string) => name.replace(/["']/g, '');
+
+const failedOf = (families: Set<string>): string[] =>
+  [...document.fonts]
+    .filter((face) => face.status === 'error')
+    .map((face) => unquoted(face.family))
+    .filter((family) => families.has(family));
+
+/**
+ * Safari never answers `document.fonts.load` when a download fails: it only marks the font. So
+ * this looks, and fails for it. `loading` is what she waits for.
+ */
+async function unlessFailed(families: Set<string>, loading: Promise<unknown>): Promise<void> {
+  let timer: number | undefined;
+  const failing = new Promise<never>((_, reject) => {
+    timer = window.setInterval(() => {
+      const [failed] = failedOf(families);
+      if (failed) reject(new Error(`Font could not be downloaded: ${failed}`));
+    }, 100);
+  });
+  try {
+    await Promise.race([loading, failing]);
+  } finally {
+    window.clearInterval(timer);
+  }
+}
+
 /**
  * A font that failed to download stays failed for as long as the page is open.
  * Writing its @font-face rules again makes the browser treat it as new.
  */
 function renewFailedFonts(families: Set<string>): void {
-  const unquoted = (name: string) => name.replace(/["']/g, '');
-  const failed = new Set(
-    [...document.fonts]
-      .filter((face) => face.status === 'error')
-      .map((face) => unquoted(face.family))
-      .filter((family) => families.has(family)),
-  );
+  const failed = new Set(failedOf(families));
   if (!failed.size) return;
 
   for (const sheet of document.styleSheets) {
@@ -184,13 +205,14 @@ export async function loadFonts(fonts: string[], text: string): Promise<void> {
     import('@fontsource/ibm-plex-mono/600.css'),
   ]);
   // The first quoted name in each is the face we ship; the rest are stand-ins.
-  renewFailedFonts(new Set(fonts.map((font) => /"([^"]+)"/.exec(font)?.[1] ?? '')));
-  await Promise.all(
+  const families = new Set(fonts.map((font) => /"([^"]+)"/.exec(font)?.[1] ?? ''));
+  renewFailedFonts(families);
+  await unlessFailed(families, Promise.all(
     fonts.map(async (font) => {
       const faces = await document.fonts.load(font, text);
       if (!faces.length) throw new Error(`Font is not available: ${font}`);
     }),
-  );
+  ));
 }
 
 /**
