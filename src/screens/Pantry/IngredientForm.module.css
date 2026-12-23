@@ -33,7 +33,7 @@
 .question { color: var(--muted); }
 
 /* A small phone with its keyboard open: name, price, package and the line below are in sight together. */
-@media (max-height: 480px) {
+@container (max-height: 480px) {
   .form { --field-height: 46px; gap: 8px; padding-top: 0; }
   .form :is(label) { font-size: 14px; line-height: 1.3; }
   .form :is(label) + * { margin-top: -3px; }

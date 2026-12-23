@@ -89,13 +89,17 @@
 }
 
 /* A small phone with the keyboard open: four matches fit, with the row she has just added above them. */
-@media (max-height: 460px) and (max-width: 1023.98px) {
-  .box { --option: 44px; --air: 2px; }
-  .field { height: 44px; border-radius: 16px; }
-  .open .field { border-radius: 16px 16px 0 0; }
-  .option { padding-block: 2px; }
-  .name { display: block; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1023.98px) {
+  @container style(--low: 1) {
+    .box { --option: 44px; --air: 2px; }
+    .field { height: 44px; border-radius: 16px; }
+    .open .field { border-radius: 16px 16px 0 0; }
+    .option { padding-block: 2px; }
+    .name { display: block; text-overflow: ellipsis; white-space: nowrap; }
+  }
 }
-@media (max-height: 400px) and (max-width: 1023.98px) {
-  .box { --option: 40px; }
+@media (max-width: 1023.98px) {
+  @container style(--lowest: 1) {
+    .box { --option: 40px; }
+  }
 }

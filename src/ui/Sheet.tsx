@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { IconButton } from './Button';
 import { ignoreDoubleTap } from './doubleTap';
 import { holdStep } from './history';
+import './seen';
 import { useDragToClose } from './useDragToClose';
 import styles from './Sheet.module.css';
 import { ToastSlot } from './Toast';
@@ -82,11 +83,12 @@ function OpenSheet({ title, onClose, children, footer }: Omit<SheetProps, 'open'
         </div>
         <div
           className={styles.body}
+          data-body
           onScroll={(event) => {
             if (event.target === event.currentTarget) setScrolled(event.currentTarget.scrollTop > 0);
           }}
         >
-          {children}
+          <div className={styles.content}>{children}</div>
         </div>
         {footer && <div className={styles.footer}>{footer}</div>}
       </div>

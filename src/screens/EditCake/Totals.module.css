@@ -4,7 +4,8 @@
   right: 0;
   bottom: 0;
   left: 0;
-  padding-bottom: env(safe-area-inset-bottom);
+  /* Its colour goes on behind a keyboard that lies over the page. */
+  padding-bottom: calc(env(safe-area-inset-bottom) + var(--under));
   border-radius: 26px 26px 0 0;
   background: var(--text);
   color: var(--page);
@@ -47,14 +48,16 @@
 .bar[data-typing] .suggested dd { font-size: clamp(14px, 50cqi / var(--letters) * 1.75, 25px); }
 
 /* On a small phone: one line. */
-@media (max-height: 460px) and (max-width: 1023.98px) {
-  .bar[data-typing] { border-radius: 0; }
-  .bar[data-typing] .amounts { align-items: center; padding: 4px 16px; }
-  .bar[data-typing] .amounts > div { display: flex; align-items: center; gap: 8px; }
-  .bar[data-typing] dd { font-size: 17px; line-height: 30px; }
-  .bar[data-typing] .suggested dd { font-size: clamp(14px, 45cqi / var(--letters) * 1.75, 23px); }
-  .bar[data-typing] dt[data-short] > span { display: none; }
-  .bar[data-typing] dt[data-short]::before { content: attr(data-short); }
+@media (max-width: 1023.98px) {
+  @container style(--low: 1) {
+    .bar[data-typing] { border-radius: 0; }
+    .bar[data-typing] .amounts { align-items: center; padding: 4px 16px; }
+    .bar[data-typing] .amounts > div { display: flex; align-items: center; gap: 8px; }
+    .bar[data-typing] dd { font-size: 17px; line-height: 30px; }
+    .bar[data-typing] .suggested dd { font-size: clamp(14px, 45cqi / var(--letters) * 1.75, 23px); }
+    .bar[data-typing] dt[data-short] > span { display: none; }
+    .bar[data-typing] dt[data-short]::before { content: attr(data-short); }
+  }
 }
 
 .room { display: none; }

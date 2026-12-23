@@ -66,14 +66,16 @@
 }
 
 /* A small phone with the keyboard open: a closed row is one line. */
-@media (max-height: 460px) and (max-width: 1023.98px) {
-  .row:not(.open) { padding: 3px 9px; }
-  .row:not(.open) .what { gap: 10px; }
-  .row:not(.open) .what > span:first-child { zoom: 0.8; }
-  .row:not(.open) .text { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-  .row:not(.open) .name { display: block; text-overflow: ellipsis; white-space: nowrap; }
-  .row:not(.open) .cost { flex: none; }
-  .row:not(.open) .amount { min-height: 36px; font-size: 17px; }
+@media (max-width: 1023.98px) {
+  @container style(--low: 1) {
+    .row:not(.open) { padding: 3px 9px; }
+    .row:not(.open) .what { gap: 10px; }
+    .row:not(.open) .what > span:first-child { zoom: 0.8; }
+    .row:not(.open) .text { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .row:not(.open) .name { display: block; text-overflow: ellipsis; white-space: nowrap; }
+    .row:not(.open) .cost { flex: none; }
+    .row:not(.open) .amount { min-height: 36px; font-size: 17px; }
+  }
 }
 
 /* Very large text: the unit goes under its field, where it covers no digits. */
